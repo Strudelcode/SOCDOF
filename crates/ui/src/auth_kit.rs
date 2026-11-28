@@ -378,23 +378,69 @@ pub fn hint(ui: &mut Ui, theme: &Theme, text: &str) {
 
 /// Draws a field label with the required marker (`text-xs font-semibold`, rose asterisk).
 pub fn field_label(ui: &mut Ui, theme: &Theme, label: &str, required: bool) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 3.0;
-        ui.label(
-            RichText::new(label)
-                .size(12.0)
-                .family(semibold())
-                .color(theme.palette.text),
+    // `text-xs` is a 16 point line in the reference; allocating the row instead of letting the font
+    // metrics decide keeps the label at that height in every renderer.
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 16.0), egui::Sense::hover());
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        FontId::new(12.0, semibold()),
+        theme.palette.text,
+    );
+    let text_y = rect.top() + (rect.height() - galley.size().y) * 0.5;
+    ui.painter().galley(
+        Pos2::new(rect.left(), text_y),
+        galley.clone(),
+        theme.palette.text,
+    );
+    if required {
+        let star = ui.painter().layout_no_wrap(
+            "*".to_owned(),
+            FontId::new(12.0, semibold()),
+            theme.palette.danger,
         );
-        if required {
+        ui.painter().galley(
+            Pos2::new(rect.left() + galley.size().x + 3.0, text_y),
+            star,
+            theme.palette.danger,
+        );
+    }
+}
+
+/// Draws a field label with a muted hint on the right of the same row (`flex items-center
+/// justify-between` of the reference, used by the password strength line).
+pub fn field_label_with_hint(
+    ui: &mut Ui,
+    theme: &Theme,
+    label: &str,
+    hint: &str,
+    hint_color: Color32,
+) {
+    let width = ui.available_width();
+    let hint_galley =
+        ui.painter()
+            .layout_no_wrap(hint.to_owned(), FontId::new(11.0, semibold()), hint_color);
+    ui.allocate_ui_with_layout(
+        Vec2::new(width, 18.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
             ui.label(
-                RichText::new("*")
+                RichText::new(label)
                     .size(12.0)
                     .family(semibold())
-                    .color(theme.palette.danger),
+                    .color(theme.palette.text),
             );
-        }
-    });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    RichText::new(hint)
+                        .size(11.0)
+                        .family(semibold())
+                        .color(hint_color),
+                );
+            });
+            let _ = hint_galley;
+        },
+    );
 }
 
 /// Draws a one point divider line.
@@ -553,7 +599,7 @@ pub fn input(
                     .desired_width(f32::INFINITY)
                     .text_color(theme.palette.text)
                     .font(FontId::new(14.0, egui::FontFamily::Proportional))
-                    .margin(Margin::symmetric(16.0, 11.0)),
+                    .margin(Margin::symmetric(16.0, 13.0)),
             )
         });
     let response = inner.inner;
@@ -619,7 +665,7 @@ pub fn password_input(
             field_fill(theme),
             Stroke::new(1.0_f32, hairline(theme)),
             12.0,
-            11.0,
+            13.0,
         )
     };
     let inner = egui::Frame::none()
@@ -1465,9 +1511,15 @@ pub fn segmented(
     picked
 }
 
-/// Draws one selectable app tile and reports activation.
+/// Height of a module row of the wizard, measured from the reference's `min-h-[68px]` row.
+pub const MODULE_TILE_HEIGHT: f32 = 70.0;
+/// Height of a template card of the wizard, measured from the reference's `min-h-[76px]` card.
+pub const TEMPLATE_TILE_HEIGHT: f32 = 94.0;
+
+/// Draws one selectable module row in the reference's layout: the icon on the left, the copy beside
+/// it and the check mark in the top right corner.
 #[allow(clippy::too_many_arguments)]
-pub fn app_tile(
+pub fn module_tile(
     ui: &mut Ui,
     theme: &Theme,
     focus: &mut FocusState,
@@ -1488,19 +1540,77 @@ pub fn app_tile(
         title,
         description,
         selected,
+        TileLayout::module(),
     )
 }
 
-/// Width below which a wizard tile stacks its icon row and its copy.
-///
-/// Next to a 40 point icon and the 20 point check mark a phone tile only keeps a narrow text column,
-/// and the title used to wrap under the badge. Below this width the title and description move to
-/// their own rows, above it they stay beside the icon like the reference.
-pub const TILE_STACK_WIDTH: f32 = 210.0;
+/// Draws one selectable template card: a taller row with the icon beside the title and the
+/// description underneath, like the reference's `min-h-[76px] p-3` card.
+#[allow(clippy::too_many_arguments)]
+pub fn template_tile(
+    ui: &mut Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    salt: &str,
+    icon: Icon,
+    tint: Color32,
+    title: &str,
+    description: &str,
+    selected: bool,
+) -> bool {
+    tile(
+        ui,
+        theme,
+        focus,
+        salt,
+        icon,
+        tint,
+        title,
+        description,
+        selected,
+        TileLayout::template(),
+    )
+}
 
-/// Whether a tile of the given width stacks the copy below the icon row.
-pub fn tile_stacks(width: f32) -> bool {
-    width < TILE_STACK_WIDTH
+/// Geometry of one wizard tile (`min-h-[68px] p-2.5` module row or `min-h-[76px] p-3` card).
+///
+/// The reference draws the icon left of the copy in both cases; only the icon, the title size and
+/// the row height differ. The values are the ones measured from the live reference at 1280x800.
+#[derive(Clone, Copy)]
+struct TileLayout {
+    height: f32,
+    padding: f32,
+    icon: f32,
+    gap: f32,
+    title: f32,
+    check: f32,
+    round_check: bool,
+}
+
+impl TileLayout {
+    fn module() -> Self {
+        Self {
+            height: MODULE_TILE_HEIGHT,
+            padding: 11.0,
+            icon: 28.0,
+            gap: 10.0,
+            title: 12.0,
+            check: 16.0,
+            round_check: false,
+        }
+    }
+
+    fn template() -> Self {
+        Self {
+            height: TEMPLATE_TILE_HEIGHT,
+            padding: 12.0,
+            icon: 36.0,
+            gap: 10.0,
+            title: 13.0,
+            check: 16.0,
+            round_check: true,
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1514,18 +1624,14 @@ fn tile(
     title: &str,
     description: &str,
     selected: bool,
+    layout: TileLayout,
 ) -> bool {
     let id = ui.make_persistent_id(("socdof-tile", salt));
     let focused = focus.register(id);
-    // Two title rows and up to three description rows are what the copy needs; the tile is tall
-    // enough to show them all, so no label is cut mid word.
-    const TITLE_ROWS: usize = 2;
-    const DESCRIPTION_ROWS: usize = 5;
-    // The two column grid leaves little room next to the icon and the check mark, so a full
-    // description needs four to five lines; every tile is sized for that instead of clipping.
-    let height = 136.0;
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), layout.height),
+        Sense::click(),
+    );
     if response.clicked() {
         focus.set_focus(Some(id));
     }
@@ -1553,107 +1659,87 @@ fn tile(
         ),
     );
 
-    // One tile style for every selection grid of the wizard: same icon size, same title size and
-    // the same check marker, whether it picks a template or an app.
-    let tile_size = 40.0;
-    // Next to the icon the tile only keeps a narrow column once the check mark has its space, and a
-    // title there would be painted underneath the badge. Narrow tiles therefore stack the copy
-    // below the icon row and use the full width; wide tiles keep the reference side-by-side layout.
-    let stacked = tile_stacks(rect.width());
-    let icon_size = if stacked { 34.0 } else { tile_size };
     let icon_rect = Rect::from_min_size(
-        Pos2::new(rect.left() + 14.0, rect.top() + 14.0),
-        Vec2::splat(icon_size),
+        Pos2::new(rect.left() + layout.padding, rect.top() + layout.padding),
+        Vec2::splat(layout.icon),
     );
-    paint_tile(ui.painter(), icon_rect, tint, icon, icon_size * 0.44);
+    paint_tile(ui.painter(), icon_rect, tint, icon, layout.icon * 0.44);
 
-    let check_size = 20.0;
-    let (text_x, text_width, title_top) = if stacked {
-        (
-            rect.left() + 14.0,
-            (rect.width() - 28.0).max(40.0),
-            icon_rect.bottom() + 8.0,
-        )
-    } else {
-        let text_x = icon_rect.right() + 12.0;
-        (
-            text_x,
-            (rect.right() - check_size - 22.0 - text_x).max(40.0),
-            rect.top() + 13.0,
-        )
-    };
-    // The reference keeps titles on one line, which cuts long module names in half at this tile
-    // width; wrapping to two lines shows the whole name and the description follows underneath.
-    let title_font = FontId::new(14.0, semibold());
-    let title_galley =
-        ui.painter()
-            .layout(title.to_owned(), title_font, theme.palette.text, text_width);
-    let title_height = title_galley
-        .rows
-        .get(TITLE_ROWS.saturating_sub(1))
-        .map_or(title_galley.size().y, |row| row.rect.bottom())
-        .min(title_galley.size().y);
+    // The copy keeps its own column beside the icon; the check mark of the reference sits in the
+    // top right corner and never overlaps the text.
+    let text_x = icon_rect.right() + layout.gap;
+    let text_width = (rect.right() - layout.padding - layout.check - 8.0 - text_x).max(40.0);
+    let title_galley = ui.painter().layout_no_wrap(
+        title.to_owned(),
+        FontId::new(layout.title, semibold()),
+        theme.palette.text,
+    );
+    let title_top = rect.top() + layout.padding;
     ui.painter()
         .with_clip_rect(Rect::from_min_size(
             Pos2::new(text_x, title_top),
-            Vec2::new(text_width, title_height),
+            Vec2::new(text_width, title_galley.size().y),
         ))
         .galley(
             Pos2::new(text_x, title_top),
-            title_galley,
+            title_galley.clone(),
             theme.palette.text,
         );
-    let description_top = title_top + title_height + 3.0;
+    let description_top = title_top + title_galley.size().y + 2.0;
     let description_galley = ui.painter().layout(
         description.to_owned(),
-        FontId::proportional(11.5),
+        FontId::proportional(11.0),
         theme.palette.text_muted,
         text_width,
     );
-    // Clip to the rows that fit between the title and the tile edge, not to a fixed count.
-    let room = (rect.bottom() - 10.0 - description_top).max(14.0);
-    let rows = description_galley
-        .rows
-        .iter()
-        .take(DESCRIPTION_ROWS)
-        .filter(|row| row.rect.bottom() <= room)
-        .count()
-        .max(1)
-        .min(description_galley.rows.len().max(1));
+    // Two description rows fit the reference's row; the third is clipped at the tile edge.
+    let rows = description_galley.rows.len().clamp(1, 2);
     let description_height = description_galley
         .rows
         .get(rows - 1)
         .map_or(0.0, |row| row.rect.bottom());
-    let description_clip = Rect::from_min_size(
-        Pos2::new(text_x, description_top),
-        Vec2::new(text_width, description_height),
-    );
-    ui.painter().with_clip_rect(description_clip).galley(
-        Pos2::new(text_x, description_top),
-        description_galley,
-        theme.palette.text_muted,
-    );
+    ui.painter()
+        .with_clip_rect(Rect::from_min_size(
+            Pos2::new(text_x, description_top),
+            Vec2::new(text_width, description_height),
+        ))
+        .galley(
+            Pos2::new(text_x, description_top),
+            description_galley,
+            theme.palette.text_muted,
+        );
 
     let circle = Rect::from_center_size(
         Pos2::new(
-            rect.right() - 16.0 - check_size * 0.5,
-            rect.top() + 14.0 + check_size * 0.5,
+            rect.right() - layout.padding - layout.check * 0.5,
+            rect.top() + layout.padding + layout.check * 0.5 + 1.0,
         ),
-        Vec2::splat(check_size),
+        Vec2::splat(layout.check),
     );
     if selected {
-        ui.painter()
-            .circle_filled(circle.center(), check_size * 0.5, theme.accent.base);
+        if layout.round_check {
+            ui.painter()
+                .circle_filled(circle.center(), layout.check * 0.5, theme.accent.base);
+        } else {
+            ui.painter()
+                .rect_filled(circle, Rounding::same(4.0), theme.accent.base);
+        }
         Icon::Check.draw(
             ui.painter(),
-            Rect::from_center_size(circle.center(), Vec2::splat(12.0)),
+            Rect::from_center_size(circle.center(), Vec2::splat(11.0)),
             Color32::WHITE,
             2.0,
         );
-    } else {
+    } else if layout.round_check {
         ui.painter().circle_stroke(
             circle.center(),
-            check_size * 0.5,
+            layout.check * 0.5,
+            Stroke::new(1.2_f32, hairline(theme)),
+        );
+    } else {
+        ui.painter().rect_stroke(
+            circle,
+            Rounding::same(4.0),
             Stroke::new(1.2_f32, hairline(theme)),
         );
     }
@@ -1833,15 +1919,6 @@ mod tests {
         assert_eq!(initials("Test"), "T");
         assert_eq!(initials("  "), "");
         assert_eq!(initials("anna maria weber"), "AM");
-    }
-
-    #[test]
-    fn narrow_tiles_stack_their_copy_below_the_icon() {
-        // The two column grid of the wizard on a 432 point phone leaves roughly 150 points per
-        // tile; the card full width leaves the reference layout room.
-        assert!(tile_stacks(154.0));
-        assert!(!tile_stacks(260.0));
-        assert!(!tile_stacks(TILE_STACK_WIDTH + 1.0));
     }
 
     #[test]

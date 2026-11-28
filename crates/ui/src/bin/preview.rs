@@ -1137,14 +1137,14 @@ impl Scene {
             }
             Scene::AuthFinish => {
                 state.auth.show_setup();
-                state.auth.setup_step = 5;
+                state.auth.setup_step = 4;
                 state.auth.display_name = "Alex Administrator".to_string();
                 state.auth.username = "admin".to_string();
                 state.auth_open = true;
             }
             Scene::AuthFinishSkipped => {
                 state.auth.show_setup();
-                state.auth.setup_step = 5;
+                state.auth.setup_step = 4;
                 state.auth.setup_skip_extras = true;
                 state.auth.display_name = "Alex Administrator".to_string();
                 state.auth.username = "admin".to_string();

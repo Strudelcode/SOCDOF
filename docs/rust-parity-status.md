@@ -373,6 +373,28 @@ Vorlage: `SOCDOF - TS/src/components/auth/AuthGate.tsx` (Setup-Wizard, `setupThe
   `rust-53-setup-language-compare.png` (TS links, Rust rechts),
   `rust-53-setup-account-{light,dark}.png`.
 
+## Wizard-Schrittfolge und Kacheln auf Referenzstand (2026-11-28)
+
+- **Schrittfolge**: Die Vorlage hat fünf Wizard-Schritte und keinen Prüfschritt; `auth.create` legt
+  direkt an und endet auf dem Anmeldebildschirm. Rust führt jetzt dieselben fünf Schritte
+  (`SETUP_STEPS = 5`), der letzte Schritt legt mit „Konto erstellen" an.
+- **Apps**: `SETUP_MODULE_TILES` folgt `SETUP_MODULE_OPTIONS` inklusive `stock` („Lager"), die
+  Modulzeile ist 70 px hoch mit Icon links, Titel/Beschreibung rechts und Häkchen oben rechts
+  (84 px bei zweizeiliger Beschreibung), die Vorlagenkarte 94 px. Persönliches Konto: 2 Vorlagen und
+  8 Modulzeilen wie die Vorlage.
+- **Konto**: Passwortfelder 44 px, „Antwort *"-Label wie die Vorlage, Hinweis 104 px,
+  Sicherheitsfrage-Block mit 8-px-Abständen, Passwort-Tipps zweizeilig.
+- **Gemessen (live, 1280×800, Deutsch)**: Sprache 448×608 / TS 448×610 · Willkommen 512×340 / 512×348 ·
+  Konto gedeckelt 750 / 752 · Darstellung 512×664 / 512×648 · Konto ungedeckelt bei 1600 ausgefüllt
+  1128 / 1121.
+- **Offen**: Darstellung +16, Willkommen −8, Konto ungedeckelt +7; die Apps-Kacheln sind noch nicht
+  neu fotografiert (`rust-57-*` enthält Sprache, Willkommen und Konto).
+- **Technische Grenze**: Am 432-px-Fenster scrollt der Kontoschritt unter dem Body-Clip; die Zeilen
+  unterhalb sind geclippt und unsichtbar, der Test `the_error_band_stays_clear_of_the_form_rows_on_a_phone`
+  bewertet deshalb nur die sichtbaren Zeilen.
+- **Belege**: `docs/artifacts/gui-parity/rust-57-{language,welcome,account}-800.png`,
+  `rust-57-account-1600(-filled).png`, `rust-57-ts-apps-800.png` (Referenz-Kachelraster).
+
 ## Beide Editionen parallel gehostet, Sprachkarte im Pixelraster (2026-11-28)
 
 Vorlage: `SOCDOF - TS/src/components/auth/AuthGate.tsx` (Sprachkarte) und die laufende
@@ -431,21 +453,19 @@ Referenz-Anwendung selbst (Geometrie über das DOM ausgelesen, nicht geschätzt)
   with your password.“, und das Passwort aus dem Wizard öffnet den Desktop mit „Test User @admin“
   und den gewählten Apps (Kontakte, Kalender, Taschenrechner, Widgets).
 - **Restabweichungen (gemessen, offen)**:
-  - Darstellung: 510×628 gegen 512×648 – 20 px. Ursache: die Vorlage hat in jedem Block (Kopfzeile,
-    Akzentzeile, Darstellungszeile, Wandbildkasten) rund 2 px mehr Zeilen-/Polsterhöhe; die
-    Blockanfänge liegen deckungsgleich (Akzentlabel 370/377, Wandbildkasten 550/540).
-  - Konto bei 1280×1600: 1124 gegen 1050 – 74 px. Ursache: egui alloziert um jede Feldzeile
-    zusätzlich Rand (Label + 4 + Feld 44 + ~19), die Vorlage liegt auf dem 14-px-Raster von
-    `space-y-3.5`; bei 1280×800 sind beide bei 750 px gedeckelt, dort also deckungsgleich.
-  - App-Kacheln sind höher als die Vorlage (Modul 138 gegen 74, Vorlage 94): Rust setzt Icon über
-    Titel/Beschreibung, die Vorlage Icon links daneben. Inhalte, Reihenfolge und Texte stimmen.
-  - Die Vorlage führt „Lager“ (stock) als eigene Kachel; Rust führt Lager im Modul Produkte, daher
-    fehlt diese eine Kachel (7 statt 8 bei persönlichem Konto).
-  - Abschluss: Rust hat einen Prüfschritt (Anzeigename, Benutzername, Layout, App-Anzahl); die
-    Vorlage springt von Apps direkt auf den Anmeldebildschirm (`showInitialSetup === false`).
-- Belege dieses Blocks: `docs/artifacts/gui-parity/rust-56-{language,welcome,account,appearance,apps,finish}-{light,dark}.png`,
-  `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png` (TS links, Rust
-  rechts, 1280×800), `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.
+  - Darstellung: 512×664 gegen 512×648 – 16 px zu hoch (offen). Alle Blockanfänge liegen auf der
+    Referenz (Kopfzeile, Akzentreihe, Moduszeile, Wandbildkasten); der Rest verteilt sich auf die
+    Panel-Polsterung.
+  - Willkommen: 512×340 gegen 512×348 – 8 px zu flach (offen).
+  - Konto bei 1280×1600, ausgefüllt: 1128 gegen 1121 – 7 px (vorher 74). Erreicht über echte
+    Blockstruktur: Passwortfelder 44 wie die Textfelder, „Antwort"-Label, Hinweis 104, 8-px-Abstände
+    im Sicherheitsfrage-Block, zweizeilige Passwort-Tipps. Bei 1280×800 sind beide gedeckelt
+    (Rust 750, Vorlage 752).
+  - Sprache: 448×608 gegen 448×610 – 2 px (im Raster).
+- **Geschlossen in diesem Block**: die Schrittfolge (5 Schritte, kein Prüfschritt), die App-Kacheln
+  (70 px Modulzeile mit Icon links und Häkchen oben rechts, 94 px Vorlagenkarte, 8 Modulzeilen
+  inklusive „Lager") und die Kontohöhe (74 → 7 px). „Lager" schaltet in Rust das Produktmodul, weil
+  Lagerbewegungen dort liegen; die Kachel selbst, ihr Text und ihre Beschreibung folgen der Vorlage.
 - Belege: `docs/artifacts/gui-parity/rust-54-language-{light,dark}.png`,
   `rust-54-language-compare-{light,dark}.png` (TS links, Rust rechts),
   `rust-54-setup-welcome-light.png`.

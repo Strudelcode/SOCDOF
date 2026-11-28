@@ -28,7 +28,7 @@ use crate::tokens::{FONT_SMALL, FONT_TITLE};
 pub const DEFAULT_IDLE_TIMEOUT_MS: i64 = 5 * 60 * 1000;
 
 /// Number of steps in the first-run wizard.
-pub const SETUP_STEPS: usize = 6;
+pub const SETUP_STEPS: usize = 5;
 
 /// Minimum time the sign-in loading screen stays visible.
 ///

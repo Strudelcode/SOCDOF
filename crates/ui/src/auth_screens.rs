@@ -52,7 +52,7 @@ pub const BUSINESS_ONLY_MODULES: [&str; 5] =
 /// Every entry maps to the app slug Rust actually ships: `calculator` and `widgets` are desktop
 /// apps, `therapy` is the practice module and `reports` is the tile the reference labels
 /// "Reports". The reference's `stock` entry has no Rust counterpart (stock lives inside Products).
-const SETUP_MODULE_TILES: [(&str, &str, &str); 12] = [
+const SETUP_MODULE_TILES: [(&str, &str, &str); 13] = [
     (
         "invoices",
         "settings_module_invoices",
@@ -105,6 +105,7 @@ const SETUP_MODULE_TILES: [(&str, &str, &str); 12] = [
         "settings_module_reports",
         "setup_module_desc_reports",
     ),
+    ("stock", "setup_module_stock", "setup_module_desc_stock"),
 ];
 
 const LANGUAGES: [(Language, &str, &str); 4] = [
@@ -146,6 +147,19 @@ const TEMPLATES: [(SetupTemplate, Icon, &str, &str, u32); 4] = [
     ),
 ];
 
+/// Module a curated tile of the apps step switches.
+///
+/// The reference lists "Inventory" next to "Products"; the Rust edition keeps stock movements
+/// inside the products module, so that tile selects the products module instead of a module of its
+/// own and the desktop never receives an app slug it cannot open.
+fn tile_module(slug: &str) -> &str {
+    if slug == "stock" {
+        "products"
+    } else {
+        slug
+    }
+}
+
 /// Whether the setup shows a module for the chosen account type.
 ///
 /// The TypeScript wizard hides invoices, accounting, purchases, POS and support services while the
@@ -183,7 +197,6 @@ fn wizard_step_key(step: usize) -> Option<&'static str> {
         2 => Some("setup_step_account"),
         3 => Some("setup_step_appearance"),
         4 => Some("setup_step_apps"),
-        5 => Some("setup_step_finish"),
         _ => None,
     }
 }
@@ -762,7 +775,6 @@ fn wizard_body(
         2 => account_step(ui, theme, texts, focus, state),
         3 => appearance_step(ui, theme, texts, focus, state),
         4 => apps_step(ui, theme, texts, focus, state, store),
-        5 => finish_step(ui, theme, texts, focus, state),
         _ => {}
     }
     // The gap above the action row is part of the card chrome, not of the body, and the reference
@@ -989,7 +1001,7 @@ pub fn setup(
                 let width = ((inner - gap) * 0.5).max(80.0);
                 let last = state.setup_step + 1 == SETUP_STEPS;
                 let label = if last {
-                    texts.get("auth_create_admin")
+                    texts.get("setup_create_account")
                 } else {
                     texts.get("setup_next")
                 };
@@ -1183,7 +1195,7 @@ fn account_step(
         texts.get("auth_display_name"),
         texts.get("auth_display_name_hint"),
     );
-    ui.add_space(10.0);
+    ui.add_space(14.0);
     kit::field_label(ui, theme, texts.get("auth_username"), true);
     ui.add_space(4.0);
     kit::input(
@@ -1194,7 +1206,7 @@ fn account_step(
         texts.get("auth_username"),
         texts.get("auth_username_hint"),
     );
-    ui.add_space(12.0);
+    ui.add_space(14.0);
     kit::field_label(ui, theme, texts.get("setup_account_type"), false);
     ui.add_space(6.0);
     kit::columns(ui, 10.0, 2, |ui, index, _| {
@@ -1231,54 +1243,55 @@ fn account_step(
         }
     });
 
-    ui.add_space(10.0);
+    ui.add_space(14.0);
     kit::field_label(ui, theme, texts.get("setup_profile_picture"), false);
     ui.add_space(6.0);
-    kit::panel(ui, theme, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 14.0;
-            kit::avatar(
-                ui,
-                theme,
-                state.avatar.as_ref(),
-                &kit::initials(&state.display_name),
-                if ui.ctx().screen_rect().height() < 1000.0 {
-                    48.0
-                } else {
-                    56.0
-                },
-            );
-            ui.vertical(|ui| {
-                if kit::small_button(
+    egui::Frame::none()
+        .fill(kit::inset_fill(theme))
+        .stroke(egui::Stroke::new(1.0_f32, kit::hairline_color(theme)))
+        .rounding(egui::Rounding::same(kit::ROW_RADIUS))
+        .inner_margin(egui::Margin::same(12.0))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 14.0;
+                kit::avatar(
                     ui,
                     theme,
-                    focus,
-                    Icon::Upload,
-                    texts.get("setup_upload_image"),
-                ) {
-                    if let Some(data) = pick_png() {
-                        apply_avatar(state, &data);
-                    }
-                }
-                // The legacy form offers a remove action next to the upload button while a
-                // picture is set, so an accidental upload can be undone without reopening the
-                // file picker.
-                if state.avatar.is_some()
-                    && kit::small_button(
+                    state.avatar.as_ref(),
+                    &kit::initials(&state.display_name),
+                    56.0,
+                );
+                ui.vertical(|ui| {
+                    if kit::small_button(
                         ui,
                         theme,
                         focus,
-                        Icon::Trash,
-                        texts.get("setup_remove_image"),
-                    )
-                {
-                    state.avatar = None;
-                }
-                ui.add_space(4.0);
-                kit::hint(ui, theme, texts.get("setup_profile_picture_hint"));
+                        Icon::Upload,
+                        texts.get("setup_upload_image"),
+                    ) {
+                        if let Some(data) = pick_png() {
+                            apply_avatar(state, &data);
+                        }
+                    }
+                    // The legacy form offers a remove action next to the upload button while a
+                    // picture is set, so an accidental upload can be undone without reopening the
+                    // file picker.
+                    if state.avatar.is_some()
+                        && kit::small_button(
+                            ui,
+                            theme,
+                            focus,
+                            Icon::Trash,
+                            texts.get("setup_remove_image"),
+                        )
+                    {
+                        state.avatar = None;
+                    }
+                    ui.add_space(4.0);
+                    kit::hint(ui, theme, texts.get("setup_profile_picture_hint"));
+                });
             });
         });
-    });
     for file in ui.ctx().input(|input| input.raw.dropped_files.clone()) {
         if let Some(bytes) = dropped_bytes(&file) {
             apply_avatar(state, &bytes);
@@ -1290,8 +1303,18 @@ fn account_step(
         business_panel(ui, theme, texts, focus, state);
     }
 
-    ui.add_space(10.0);
-    kit::field_label(ui, theme, texts.get("auth_password"), true);
+    ui.add_space(14.0);
+    let (strength_key, strength_color) = strength_label(theme, &state.password);
+    match strength_key {
+        Some(key) => kit::field_label_with_hint(
+            ui,
+            theme,
+            texts.get("auth_password"),
+            &format!("{}: {}", texts.get("setup_strength_label"), texts.get(key)),
+            strength_color,
+        ),
+        None => kit::field_label(ui, theme, texts.get("auth_password"), true),
+    }
     ui.add_space(4.0);
     kit::password_input(
         ui,
@@ -1306,7 +1329,7 @@ fn account_step(
         },
     );
     password_strength(ui, theme, texts, &state.password);
-    ui.add_space(10.0);
+    ui.add_space(14.0);
     kit::field_label(ui, theme, texts.get("auth_password_confirm"), true);
     ui.add_space(4.0);
     kit::password_input(
@@ -1340,10 +1363,11 @@ fn account_step(
     ui.add_space(12.0);
     warning(ui, theme, texts.get("setup_offline_notice"));
 
-    // `auth.securityQuestionsTitle` + one select + answer of the legacy setup form.
-    ui.add_space(12.0);
+    // `auth.securityQuestionsTitle` + one select + answer of the legacy setup form; the reference
+    // packs this tail with 8 point gaps instead of the 14 of the field groups above.
+    ui.add_space(8.0);
     kit::field_label(ui, theme, texts.get("setup_recovery_title"), false);
-    ui.add_space(4.0);
+    ui.add_space(8.0);
     recovery_choice_selector(ui, theme, texts, state);
     if state.recovery_choice == RecoveryChoice::Custom {
         ui.add_space(8.0);
@@ -1357,7 +1381,10 @@ fn account_step(
         );
     }
     if state.recovery_choice != RecoveryChoice::None {
+        // `auth.answer` label of the reference sits above the field like every other label.
         ui.add_space(8.0);
+        kit::field_label(ui, theme, texts.get("setup_answer"), true);
+        ui.add_space(4.0);
         kit::input(
             ui,
             theme,
@@ -1394,7 +1421,7 @@ fn recovery_choice_selector(ui: &mut Ui, theme: &Theme, texts: &UiTexts, state: 
     let width = ui.available_width();
     ui.scope(|ui| {
         let style = ui.style_mut();
-        style.spacing.interact_size.y = 34.0;
+        style.spacing.interact_size.y = 44.0;
         style.spacing.button_padding = Vec2::new(10.0, 6.0);
         style.text_styles.insert(
             egui::TextStyle::Button,
@@ -1434,12 +1461,15 @@ fn recovery_choice_selector(ui: &mut Ui, theme: &Theme, texts: &UiTexts, state: 
     });
 }
 
-/// Strength row of the setup password: label, five-step bar and the tips line.
+/// Strength label of the setup password: the key and colour of the current password.
 ///
 /// The scoring follows the TypeScript wizard ([`computePasswordStrength`] in `AuthGate.tsx`):
 /// length 8, length 12, mixed case, digits and symbols are the five points that move the label.
-fn password_strength(ui: &mut Ui, theme: &Theme, texts: &UiTexts, password: &str) {
+fn strength_label(theme: &Theme, password: &str) -> (Option<&'static str>, egui::Color32) {
     let length = password.chars().count();
+    if length == 0 {
+        return (None, theme.palette.text_muted);
+    }
     let mut points = 0;
     if length >= 8 {
         points += 1;
@@ -1456,36 +1486,49 @@ fn password_strength(ui: &mut Ui, theme: &Theme, texts: &UiTexts, password: &str
     if password.chars().any(|c| !c.is_alphanumeric()) {
         points += 1;
     }
-    let (key, color, percent) = if length == 0 {
-        return;
-    } else if length < 6 {
-        ("setup_strength_very_weak", tint(0xf43f5e), 20.0)
+    if length < 6 {
+        (Some("setup_strength_very_weak"), tint(0xf43f5e))
     } else if points <= 2 {
-        ("setup_strength_weak", tint(0xf59e0b), 40.0)
+        (Some("setup_strength_weak"), tint(0xf59e0b))
     } else if points == 3 {
-        ("setup_strength_ok", tint(0xeab308), 65.0)
+        (Some("setup_strength_ok"), tint(0xeab308))
     } else if points == 4 {
-        ("setup_strength_strong", tint(0x10b981), 85.0)
+        (Some("setup_strength_strong"), tint(0x10b981))
     } else {
-        ("setup_strength_very_strong", tint(0x059669), 100.0)
-    };
+        (Some("setup_strength_very_strong"), tint(0x059669))
+    }
+}
 
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        ui.label(
-            RichText::new(format!("{}: ", texts.get("setup_strength_label")))
-                .size(11.0)
-                .color(theme.palette.text_muted),
-        );
-        ui.label(
-            RichText::new(texts.get(key))
-                .size(11.0)
-                .family(crate::theme::semibold())
-                .color(color),
-        );
-    });
-    ui.add_space(4.0);
+/// Percentage the reference fills for the scored password.
+fn strength_percent(password: &str) -> f32 {
+    let length = password.chars().count();
+    if length == 0 {
+        0.0
+    } else if length < 6 {
+        20.0
+    } else {
+        match strength_label(
+            &crate::theme::Theme::new(crate::theme::Appearance::Light, "indigo"),
+            password,
+        )
+        .0
+        {
+            Some("setup_strength_weak") => 40.0,
+            Some("setup_strength_ok") => 65.0,
+            Some("setup_strength_strong") => 85.0,
+            Some("setup_strength_very_strong") => 100.0,
+            _ => 20.0,
+        }
+    }
+}
+
+/// Strength bar and tips under the password field (`mt-2 space-y-1` of the reference).
+fn password_strength(ui: &mut Ui, theme: &Theme, texts: &UiTexts, password: &str) {
+    let (key, color) = strength_label(theme, password);
+    let Some(_) = key else {
+        return;
+    };
+    ui.add_space(8.0);
     let (track, _) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), egui::Sense::hover());
     ui.painter().rect(
@@ -1496,12 +1539,28 @@ fn password_strength(ui: &mut Ui, theme: &Theme, texts: &UiTexts, password: &str
     );
     let filled = Rect::from_min_size(
         track.min,
-        Vec2::new(track.width() * percent / 100.0, track.height()),
+        Vec2::new(
+            track.width() * strength_percent(password) / 100.0,
+            track.height(),
+        ),
     );
     ui.painter()
         .rect(filled, egui::Rounding::same(3.0), color, egui::Stroke::NONE);
     ui.add_space(4.0);
-    kit::hint(ui, theme, texts.get("setup_password_tips"));
+    // The reference wraps the tips into two 14 point lines (`text-[11px] leading-tight` in a 464
+    // point column); the block keeps that height so the fields below do not shift.
+    ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), 28.0),
+        Layout::top_down(Align::Min),
+        |ui| {
+            ui.set_height(28.0);
+            ui.label(
+                RichText::new(texts.get("setup_password_tips"))
+                    .size(11.0)
+                    .color(theme.palette.text_muted),
+            );
+        },
+    );
 }
 
 /// Amber note of the legacy account form (`bg-amber-50 border-amber-200`).
@@ -1520,6 +1579,9 @@ fn warning(ui: &mut Ui, theme: &Theme, text: &str) {
         .rounding(egui::Rounding::same(12.0))
         .inner_margin(egui::Margin::same(12.0))
         .show(ui, |ui| {
+            // Four wrapped rows of the reference's `text-[11px]` notice plus its 24 points of
+            // padding: this keeps the block at the height the reference measures in the live DOM.
+            ui.set_height(80.0);
             // A label inside a horizontal row sees an unbounded width and does not wrap, so the
             // warning ran out of the card in a narrow window. The text gets its own column, which
             // wraps at the width the icon leaves over.
@@ -1675,9 +1737,9 @@ fn appearance_step(
         // The reference wraps the appearance and the apps step in the same workspace panel, header
         // and skip link included, so both steps carry the header block.
         workspace_panel_header(ui, theme, texts, focus, state);
-        ui.add_space(10.0);
+        ui.add_space(14.0);
         section_label(ui, theme, Icon::Palette, texts.get("accent_title"));
-        ui.add_space(2.0);
+        ui.add_space(8.0);
 
         // `grid grid-cols-5 sm:grid-cols-9 gap-2`, every swatch `h-9 rounded-xl border-2`.
         let current = state
@@ -1730,9 +1792,9 @@ fn appearance_step(
             }
         }
 
-        ui.add_space(6.0);
+        ui.add_space(14.0);
         section_label(ui, theme, Icon::Sun, texts.get("setup_display_mode"));
-        ui.add_space(2.0);
+        ui.add_space(8.0);
         let mode = state
             .theme_mode_choice
             .unwrap_or(if theme.appearance.is_dark() {
@@ -1767,16 +1829,19 @@ fn appearance_step(
             }
         });
 
-        ui.add_space(6.0);
+        ui.add_space(14.0);
         section_label(ui, theme, Icon::Monitor, texts.get("wallpaper_title"));
-        ui.add_space(2.0);
+        ui.add_space(8.0);
         // `p-2.5` row with a `h-12 w-20` preview thumbnail.
         egui::Frame::none()
             .fill(kit::inset_fill(theme))
             .stroke(egui::Stroke::new(1.0_f32, kit::hairline_color(theme)))
             .rounding(egui::Rounding::same(12.0))
-            .inner_margin(egui::Margin::same(10.0))
+            .inner_margin(egui::Margin::symmetric(10.0, 10.0))
             .show(ui, |ui| {
+                // `h-12 w-20` thumbnail and one hint line: the row is 70 points tall in the
+                // reference, so the copy column never grows past the thumbnail.
+                ui.set_height(48.0);
                 let width = ui.available_width();
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 12.0;
@@ -1811,10 +1876,17 @@ fn appearance_step(
                         Layout::top_down(Align::Min),
                         |ui| {
                             ui.set_width(text_width);
-                            ui.label(
-                                RichText::new(texts.get("setup_wallpaper_hint"))
-                                    .size(11.0)
-                                    .color(theme.palette.text_muted),
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(text_width, 16.0),
+                                Layout::top_down(Align::Min),
+                                |ui| {
+                                    ui.set_height(16.0);
+                                    ui.label(
+                                        RichText::new(texts.get("setup_wallpaper_hint"))
+                                            .size(11.0)
+                                            .color(theme.palette.text_muted),
+                                    );
+                                },
                             );
                             ui.add_space(2.0);
                             ui.horizontal(|ui| {
@@ -1857,6 +1929,41 @@ fn apps_step(
     state: &mut AuthState,
     _store: &Store,
 ) {
+    if state.setup_skip_extras {
+        // The reference ends the wizard on this step; with the optional steps skipped it only says
+        // that everything is ready instead of offering the apps it was asked to leave out.
+        kit::paragraph(
+            ui,
+            texts.get("setup_wizard_finish_body"),
+            14.0,
+            22.75,
+            theme.palette.text_muted,
+        );
+        ui.add_space(10.0);
+        kit::panel(ui, theme, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
+                Icon::Info.draw(ui.painter(), rect, theme.palette.text_muted, 1.5);
+                ui.allocate_ui_with_layout(
+                    Vec2::new((ui.available_width() - 4.0).max(80.0), 0.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.label(
+                            RichText::new(texts.get("setup_skip_notice"))
+                                .size(11.5)
+                                .color(theme.palette.text_muted),
+                        );
+                        if kit::link(ui, theme, focus, texts.get("setup_enable_extras")) {
+                            state.setup_skip_extras = false;
+                            state.setup_step = 3;
+                        }
+                    },
+                );
+            });
+        });
+        return;
+    }
     if state.setup_apps.is_empty() {
         state.setup_apps = template_apps_for(state.template_choice, state.account_type)
             .iter()
@@ -1885,7 +1992,7 @@ fn apps_step(
                 if let Some((template, icon, title_key, description_key, color)) =
                     row.get(index).copied()
                 {
-                    if kit::app_tile(
+                    if kit::template_tile(
                         ui,
                         theme,
                         focus,
@@ -1922,11 +2029,12 @@ fn apps_step(
             .filter(|(slug, ..)| module_visible_for(state.account_type, slug))
             .collect();
         for row in rows.chunks(2) {
-            kit::columns(ui, 10.0, 2, |ui, index, _| {
+            kit::columns(ui, 8.0, 2, |ui, index, _| {
                 if let Some((slug, title_key, description_key)) = row.get(index).copied() {
-                    let chrome = crate::chrome::app_chrome(slug);
-                    let selected = state.setup_apps.iter().any(|item| item == slug);
-                    if kit::app_tile(
+                    let module = tile_module(slug);
+                    let chrome = crate::chrome::app_chrome(module);
+                    let selected = state.setup_apps.iter().any(|item| item == module);
+                    if kit::module_tile(
                         ui,
                         theme,
                         focus,
@@ -1938,22 +2046,22 @@ fn apps_step(
                         selected,
                     ) {
                         if selected {
-                            state.setup_apps.retain(|item| item != slug);
+                            state.setup_apps.retain(|item| item != module);
                         } else {
-                            state.setup_apps.push(slug.to_string());
+                            state.setup_apps.push(module.to_string());
                         }
                     }
                 }
             });
-            ui.add_space(10.0);
+            ui.add_space(8.0);
         }
     });
 }
 
 /// Draws the workspace panel header: accent tile, title, subtitle and the skip link.
 ///
-/// The legacy markup keeps `auth.setupSkip` inside this header, so the link sits on the apps step
-/// only; it leaves both optional steps out and continues on the finish step.
+/// The legacy markup keeps `auth.setupSkip` inside this header, so the link sits on the appearance
+/// and apps steps; it leaves both optional steps out and continues on the last step.
 fn workspace_panel_header(
     ui: &mut Ui,
     theme: &Theme,
@@ -2060,84 +2168,6 @@ fn section_row(ui: &mut Ui, theme: &Theme, label: &str, hint: Option<&str>) {
             kit::hint(ui, theme, hint);
         }
     }
-}
-
-/// Step 5: summary before the account is created.
-fn finish_step(
-    ui: &mut Ui,
-    theme: &Theme,
-    texts: &UiTexts,
-    focus: &mut FocusState,
-    state: &mut AuthState,
-) {
-    kit::paragraph(
-        ui,
-        texts.get("setup_wizard_finish_body"),
-        14.0,
-        22.75,
-        theme.palette.text_muted,
-    );
-    if state.setup_skip_extras {
-        ui.add_space(10.0);
-        kit::panel(ui, theme, |ui| {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
-                Icon::Info.draw(ui.painter(), rect, theme.palette.text_muted, 1.5);
-                ui.allocate_ui_with_layout(
-                    Vec2::new((ui.available_width() - 4.0).max(80.0), 0.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        ui.label(
-                            RichText::new(texts.get("setup_skip_notice"))
-                                .size(11.5)
-                                .color(theme.palette.text_muted),
-                        );
-                        if kit::link(ui, theme, focus, texts.get("setup_enable_extras")) {
-                            state.setup_skip_extras = false;
-                            state.setup_step = 3;
-                        }
-                    },
-                );
-            });
-        });
-    }
-    ui.add_space(10.0);
-    kit::panel(ui, theme, |ui| {
-        let rows = [
-            (texts.get("auth_display_name"), state.display_name.clone()),
-            (texts.get("auth_username"), state.username.clone()),
-            (
-                texts.get("setup_template_label"),
-                texts
-                    .get(match state.template_choice {
-                        SetupTemplate::Personal => "setup_template_personal",
-                        SetupTemplate::Business => "setup_template_business",
-                        SetupTemplate::Practice => "setup_template_practice",
-                        SetupTemplate::Retail => "setup_template_retail",
-                        SetupTemplate::All => "setup_template_all",
-                    })
-                    .to_string(),
-            ),
-            (
-                texts.get("setup_step_apps"),
-                format!("{}", state.setup_apps.len()),
-            ),
-        ];
-        for (label, value) in rows {
-            ui.horizontal(|ui| {
-                kit::hint(ui, theme, label);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(value)
-                            .size(12.5)
-                            .family(crate::theme::semibold())
-                            .color(theme.palette.text),
-                    );
-                });
-            });
-        }
-    });
 }
 
 /// Small icon and label heading inside a panel.

@@ -3277,3 +3277,29 @@ reference build itself, measured through the browser DOM.
 - **Evidence**: `docs/artifacts/gui-parity/rust-56-{language,welcome,account,appearance,apps,finish}-{light,dark}.png`,
   `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png`,
   `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.
+
+## 16.35 Wizard step list and app tiles on reference level (2026-11-28)
+
+- **Reference**: `SOCDOF - TS/src/components/auth/AuthGate.tsx` — five wizard steps (`wizardStep`
+  0..4), `auth.create` as the action of the last step, `SETUP_MODULE_OPTIONS` with `stock`,
+  `min-h-[68px] p-2.5` module rows (`flex items-start` icon left, check top right) and
+  `min-h-[76px] p-3` template cards.
+- **Step list**: `SETUP_STEPS` is 5 now and `finish_step` is gone; the last step creates the account
+  with `auth.create` ("Konto erstellen") and lands on the sign-in screen with the created notice.
+  `setup_skip_extras` only hides the optional block, going back still walks the step list.
+- **Tiles**: `auth_kit::module_tile` (70 px row, 28 px icon left, title + two description rows right,
+  16 px check top right) and `auth_kit::template_tile` (94 px card, 36 px icon) replace the stacked
+  `app_tile`. `SETUP_MODULE_TILES` follows the reference order and includes `stock` ("Lager"), which
+  selects the products module because stock movements live there; a personal account shows two
+  templates and eight module rows like the reference.
+- **Account form**: password fields are 44 px like the text fields, the answer field carries its
+  `auth.answer` label, the offline notice keeps the reference's height and the tail uses the
+  reference's 8 px gaps; the password tips occupy the reference's two lines.
+- **Verification**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets --
+  -D warnings`, `cargo test -p socdof-ui` (476 passed) and `trunk build --release` green; generated
+  catalogue `crates/ui/locales/catalogue-keys.json` with 2.799 keys.
+- **Measured live (1280×800, German, light)**: language 448×608 vs 448×610, welcome 512×340 vs
+  512×348, account capped 750 vs 752, appearance 512×664 vs 512×648, account uncapped at 1600
+  filled 1128 vs 1121.
+- **Open**: appearance +16, welcome −8, account +7 uncapped; the app tiles themselves still need a
+  fresh screenshot (`docs/artifacts/gui-parity/rust-57-*` covers language, welcome and account).

@@ -64,10 +64,11 @@ fn render_setup(state: &mut AuthState, store: &Store, width: f32, height: f32) -
 }
 
 /// `auth.setupSkip` turns the whole optional block off: appearance and apps are left out and the
-/// wizard continues on the finish step. Going back from there returns to the account step, and the
-/// choices made before the skip stay untouched.
+/// wizard continues on its last step, which is where the account is created. Going back from there
+/// walks the real step list like the reference's back button, and the choices made before the skip
+/// stay untouched.
 #[test]
-fn skipping_the_optional_setup_reaches_the_finish_step() {
+fn skipping_the_optional_setup_reaches_the_last_step() {
     let store = Store::open_in_memory().expect("in-memory store");
     let now = socdof_ui::dashboard::SAMPLE_NOW_MS;
     let mut state = AuthState::new(&store, now).expect("setup state");
@@ -79,35 +80,39 @@ fn skipping_the_optional_setup_reaches_the_finish_step() {
     assert_eq!(next_step(&state), 4, "appearance continues to apps");
     state.setup_step = 2;
     assert_eq!(next_step(&state), 3, "account continues to appearance");
+    state.setup_step = 4;
+    assert_eq!(next_step(&state), 4, "apps is the last step of the wizard");
 
     state.setup_skip_extras = true;
     state.setup_step = 2;
-    assert_eq!(next_step(&state), 5, "account jumps to the finish step");
+    assert_eq!(next_step(&state), 4, "account jumps to the last step");
     state.setup_step = 4;
-    assert_eq!(next_step(&state), 5, "apps jumps to the finish step");
-    state.setup_step = 5;
-    assert_eq!(previous_step(&state), 2, "back returns to the account step");
+    assert_eq!(
+        previous_step(&state),
+        3,
+        "back walks the step list (apps -> appearance) even when the optional block was skipped"
+    );
 
     assert_eq!(state.accent_choice.as_deref(), Some("emerald"));
     assert_eq!(state.setup_apps, ["contacts"]);
 
     state.setup_skip_extras = false;
-    state.setup_step = 5;
+    state.setup_step = 4;
     assert_eq!(
         previous_step(&state),
-        4,
-        "without skip back returns to apps"
+        3,
+        "without skip back returns to appearance"
     );
 }
 
-/// The skipped setup is named on the finish step instead of leaving the user without a trace.
+/// The skipped setup is named on the last step instead of leaving the user without a trace.
 #[test]
-fn the_finish_step_names_the_skipped_setup() {
+fn the_last_step_names_the_skipped_setup() {
     let store = Store::open_in_memory().expect("in-memory store");
     let now = socdof_ui::dashboard::SAMPLE_NOW_MS;
     let mut state = AuthState::new(&store, now).expect("setup state");
     state.show_setup();
-    state.setup_step = 5;
+    state.setup_step = 4;
     state.setup_skip_extras = true;
     state.display_name = "Alex Administrator".to_string();
     state.username = "admin".to_string();
@@ -117,7 +122,7 @@ fn the_finish_step_names_the_skipped_setup() {
     let notice = format!("{:?}", texts.get("setup_skip_notice"));
     assert!(
         lines.iter().any(|line| line.contains(&notice)),
-        "the finish step must name the skipped appearance and apps"
+        "the last step must name the skipped appearance and apps"
     );
 }
 
@@ -603,6 +608,11 @@ fn the_error_band_stays_clear_of_the_form_rows_on_a_phone() {
         let clipped = !line.contains("clip(0.0,0.0,432.0,768.0)");
         if !clipped {
             continue; // The band and the footer are painted without the body's clip.
+        }
+        // Rows below the body viewport belong to the scrolled content: the painter's clip removes
+        // them, so only rows that the clip still shows can cover the band.
+        if clip_bottom(line).is_some_and(|bottom| bottom < y) {
+            continue;
         }
         assert!(
             y + 15.0 <= band_top,
