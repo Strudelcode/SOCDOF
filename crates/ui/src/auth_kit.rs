@@ -290,6 +290,23 @@ pub fn chip(ui: &mut Ui, theme: &Theme, label: &str) {
     );
 }
 
+/// Draws a title inside a block of a fixed height (`text-2xl leading-[2rem]`).
+///
+/// egui measures a 24 point line shorter than the reference's 32 px line box, which moved every
+/// block below the title up; the remaining space is reserved here.
+pub fn heading_sized(ui: &mut Ui, theme: &Theme, text: &str, height: f32) {
+    let response = ui.label(
+        RichText::new(text)
+            .size(24.0)
+            .family(semibold())
+            .color(theme.palette.text),
+    );
+    let used = response.rect.height();
+    if used < height {
+        ui.add_space(height - used);
+    }
+}
+
 /// Draws a screen title (`text-2xl font-bold tracking-tight`).
 pub fn heading(ui: &mut Ui, theme: &Theme, text: &str) {
     ui.label(
@@ -298,6 +315,28 @@ pub fn heading(ui: &mut Ui, theme: &Theme, text: &str) {
             .family(semibold())
             .color(theme.palette.text),
     );
+}
+
+/// Draws a wrapped paragraph with an explicit line height (`leading-relaxed`).
+///
+/// egui's line box for a 14 point font is about 17 px, the reference's `text-sm leading-relaxed`
+/// is 22.75 px per line. Without the explicit value a two line paragraph is 11 px shorter and the
+/// card built around it would be too.
+pub fn paragraph(ui: &mut Ui, text: &str, size: f32, line_height: f32, color: Color32) {
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = ui.available_width();
+    job.append(
+        text,
+        0.0,
+        egui::TextFormat {
+            font_id: FontId::proportional(size),
+            line_height: Some(line_height),
+            color,
+            ..Default::default()
+        },
+    );
+    let galley = ui.fonts(|fonts| fonts.layout_job(job));
+    ui.label(galley);
 }
 
 /// Draws secondary body text (`text-sm text-slate-500`).
@@ -598,6 +637,10 @@ pub fn password_input(
                     enabled,
                     egui::TextEdit::singleline(value)
                         .id(egui::Id::new(("socdof-field", label)))
+                        // A stable id per field, like `input` above: with egui's automatic id the
+                        // password and the confirmation field shared one when the strength meter
+                        // appeared, so the second field could not be focused or typed into.
+                        .id(egui::Id::new(("socdof-field", label)))
                         .password(masked)
                         .hint_text(hint_text)
                         .frame(false)
@@ -666,6 +709,11 @@ fn register_field(
     label: &str,
     accent_ring: bool,
 ) {
+    // A measuring pass draws the form offscreen to size the card; it must not move the focus that
+    // the real fields own.
+    if focus.is_measuring() {
+        return;
+    }
     let focused = focus.register(response.id);
     if response.clicked() {
         focus.set_focus(Some(response.id));
@@ -720,6 +768,18 @@ pub fn primary_button(ui: &mut Ui, theme: &Theme, focus: &mut FocusState, label:
     wide_button(ui, theme, focus, label, true)
 }
 
+/// Draws the primary footer button with an explicit height (`h-12` on the wizard cards).
+pub fn primary_button_h(
+    ui: &mut Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    label: &str,
+    height: f32,
+) -> bool {
+    let width = ui.available_width();
+    wide_button_sized(ui, theme, focus, label, true, width, height)
+}
+
 /// Draws the primary footer button with an explicit width, so two of them fit side by side.
 pub fn primary_button_sized(
     ui: &mut Ui,
@@ -728,7 +788,31 @@ pub fn primary_button_sized(
     label: &str,
     width: f32,
 ) -> bool {
-    wide_button_sized(ui, theme, focus, label, true, width)
+    wide_button_sized(ui, theme, focus, label, true, width, 44.0)
+}
+
+/// Draws the primary footer button with explicit width and height.
+pub fn primary_button_sized_h(
+    ui: &mut Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    label: &str,
+    width: f32,
+    height: f32,
+) -> bool {
+    wide_button_sized(ui, theme, focus, label, true, width, height)
+}
+
+/// Draws the outlined footer button with explicit width and height (`flex-1 py-3`).
+pub fn secondary_button_sized_h(
+    ui: &mut Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    label: &str,
+    width: f32,
+    height: f32,
+) -> bool {
+    wide_button_sized(ui, theme, focus, label, false, width, height)
 }
 
 /// Draws the outlined footer button with an explicit width (`flex-1` in the legacy form).
@@ -739,7 +823,7 @@ pub fn secondary_button_sized(
     label: &str,
     width: f32,
 ) -> bool {
-    wide_button_sized(ui, theme, focus, label, false, width)
+    wide_button_sized(ui, theme, focus, label, false, width, 44.0)
 }
 
 /// Draws the wide outlined button of the wizard footer (`Zurück`).
@@ -755,7 +839,7 @@ fn wide_button(
     primary: bool,
 ) -> bool {
     let width = ui.available_width();
-    wide_button_sized(ui, theme, focus, label, primary, width)
+    wide_button_sized(ui, theme, focus, label, primary, width, 44.0)
 }
 
 fn wide_button_sized(
@@ -765,10 +849,11 @@ fn wide_button_sized(
     label: &str,
     primary: bool,
     width: f32,
+    height: f32,
 ) -> bool {
     let id = ui.next_auto_id();
     let focused = focus.register(id);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 44.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     if response.clicked() {
         focus.set_focus(Some(id));
     }

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Publishes both editions on one port so they can be compared side by side:
 #
-#   http://<host>:3001/       Rust/egui web edition (crates/web, trunk build)
-#   http://<host>:3001/ts/    TypeScript/React reference edition (SOCDOF - TS, vite build)
+#   http://<host>:3001/        TypeScript/React reference edition (SOCDOF - TS, vite build)
+#   http://<host>:3001/rust/   Rust/egui web edition (crates/web, trunk build)
 #
-# Both are production builds. The reference keeps its `/api/languages` route through a generated
-# static payload, otherwise it falls back to its hardcoded catalogue and the comparison would
-# measure the wrong text.
+# The reference keeps the site root because it loads `/api/languages` and its flag assets from
+# absolute paths; a generated static payload replaces that dev-server route, otherwise it falls
+# back to hardcoded catalogue strings and a comparison would measure the wrong copy.
 #
 # Usage: scripts/preview-both-editions.sh [both|rust-only|ts-only]
 set -uo pipefail
@@ -28,16 +28,20 @@ mkdir -p "$tree"
 
 if [ "$which" != "ts-only" ]; then
   echo "== trunk build (rust edition) =="
-  # Trunk empties its dist folder, so it builds beside the tree and the result is copied in;
-  # building straight into the tree would delete the reference edition next to it.
-  ( cd "$root/crates/web" && trunk build --release --dist "$root/target/rust-dist" ) || exit 1
-  rm -rf "$tree/assets" "$tree/index.html" "$tree"/*.wasm "$tree"/*.js
-  cp -a "$root/target/rust-dist/." "$tree/"
+  # The edition lives under /rust/, so trunk rewrites its asset URLs with that prefix.
+  ( cd "$root/crates/web" && trunk build --release --public-url /rust/ --dist "$root/target/rust-dist" ) || exit 1
+  rm -rf "$tree/rust"
+  mkdir -p "$tree/rust"
+  cp -a "$root/target/rust-dist/." "$tree/rust/"
 fi
 
 if [ "$which" != "rust-only" ]; then
   echo "== vite build (typescript reference) =="
-  ( cd "$root/SOCDOF - TS" && npx vite build --base ./ --outDir "$tree/ts" --emptyOutDir ) || exit 1
+  ( cd "$root/SOCDOF - TS" && npx vite build --base ./ --outDir "$root/target/ts-dist" --emptyOutDir ) || exit 1
+  # Copy next to the Rust build instead of building into the tree: vite would empty the folder
+  # and take /rust/ with it.
+  find "$tree" -mindepth 1 -maxdepth 1 ! -name rust ! -name api -exec rm -rf {} +
+  cp -a "$root/target/ts-dist/." "$tree/"
 fi
 
 echo "== languages api shim =="

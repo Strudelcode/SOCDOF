@@ -681,6 +681,73 @@ fn quit_confirmation(
         });
 }
 
+/// Draws the body of the current wizard step (`form space-y-3.5` of the reference).
+fn wizard_body(
+    ui: &mut Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut AuthState,
+    store: &Store,
+    now: i64,
+) {
+    // egui would add its own gap on top of every explicit space below.
+    ui.spacing_mut().item_spacing.y = 0.0;
+    match state.setup_step {
+        1 => kit::paragraph(
+            ui,
+            texts.get("setup_wizard_welcome_body"),
+            14.0,
+            22.75,
+            theme.palette.text_muted,
+        ),
+        2 => account_step(ui, theme, texts, focus, state),
+        3 => appearance_step(ui, theme, texts, focus, state),
+        4 => apps_step(ui, theme, texts, focus, state, store),
+        5 => finish_step(ui, theme, texts, focus, state),
+        _ => {}
+    }
+    // The gap above the action row is part of the card chrome, not of the body, and the reference
+    // puts the error box straight after the last field (`space-y-3.5`), so no extra space here.
+    messages(ui, theme, texts, state, now, false);
+}
+
+/// Height the wizard body needs at `width` before any scrolling happens.
+///
+/// The probe paints into an offscreen child with an empty clip rectangle, so nothing of it reaches
+/// the screen, and it runs on clones of the form and focus state, so no hover, click or keyboard
+/// focus of the copy can change the real wizard.
+#[allow(clippy::too_many_arguments)]
+fn measure_wizard_body(
+    ui: &mut Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    state: &AuthState,
+    store: &Store,
+    now: i64,
+    width: f32,
+) -> f32 {
+    let anchor = ui.max_rect();
+    let rect = Rect::from_min_size(
+        Pos2::new(anchor.left() - 10_000.0, anchor.top() - 10_000.0),
+        Vec2::new(width, 10_000.0),
+    );
+    let mut probe = ui.child_ui(rect, Layout::top_down(Align::Min));
+    let mut probe_state = state.clone();
+    let mut probe_focus = FocusState::default();
+    probe_focus.set_measuring(true);
+    wizard_body(
+        &mut probe,
+        theme,
+        texts,
+        &mut probe_focus,
+        &mut probe_state,
+        store,
+        now,
+    );
+    probe.min_rect().height()
+}
+
 /// Draws the first-run wizard and reports what the user asked for through the state.
 #[allow(clippy::too_many_arguments)]
 pub fn setup(
@@ -704,207 +771,193 @@ pub fn setup(
     let mut next = false;
     let mut back = false;
     let mut create = false;
-    // The legacy card keeps its height inside the viewport (`h-[610px]` for the language card,
-    // `max-h-[calc(100vh-1.5rem)] overflow-y-auto` for the wizard), scrolls its body and keeps the
-    // action row at the bottom, so the footer never slips below the fold.
-    let cap = (ui.ctx().screen_rect().height() - 8.0).max(320.0);
-    let height = if state.setup_step == 1 {
-        cap.min(440.0)
-    } else {
-        cap
-    };
-    let top = ((ui.available_height() - height) * 0.5).max(4.0);
+    // The legacy wizard card grows with its content and only caps at the viewport
+    // (`max-w-lg p-7 max-h-[calc(100vh-3rem)] overflow-y-auto my-auto`). Its fixed height left a
+    // large empty block on the short steps, so the body is measured first and the card is built at
+    // its real height; only content taller than the viewport makes it scroll.
+    let padding = kit::card_padding(ui);
     let page_width = kit::page_width(ui);
-    // A short window gets the compact rhythm of the reference's `sm:` breakpoint, so the longest
-    // step keeps its fields and its footer visible instead of scrolling the last one away.
-    let dense = ui.ctx().screen_rect().height() < 1000.0;
+    let width = kit::WIZARD_CARD_WIDTH.min(page_width);
+    let inner_width = (width - padding * 2.0).max(160.0);
+    // `sm:max-h-[calc(100vh-3rem)]`: the reference leaves 48 px of page above and below.
+    let max_height = (ui.ctx().screen_rect().height() - 48.0).max(320.0);
+    // Everything around the scrolling body, measured from the reference at 1280x800: the chip row
+    // with its 14 px padding and hairline (41), its 16 px margin, the 44 px shield, 12, the 32 px
+    // title line, 4, the 16 px legend line, 16, the 14 px gap and the 48 px action row.
+    const WIZARD_CHROME: f32 = 41.0 + 16.0 + 44.0 + 12.0 + 32.0 + 4.0 + 16.0 + 16.0 + 14.0 + 48.0;
+    let body_height = measure_wizard_body(ui, theme, texts, state, store, now, inner_width);
+    let height = (padding * 2.0 + WIZARD_CHROME + body_height).min(max_height);
+    let top = ((ui.available_height() - height) * 0.5).max(4.0);
     ui.add_space(top);
-    kit::card_sized(
-        ui,
-        theme,
-        kit::WIZARD_CARD_WIDTH,
-        if dense { 20.0 } else { kit::card_padding(ui) },
-        height,
-        |ui| {
-            // The legacy wizard header carries the step chip on the left and the language selector
-            // on the right (`auth.wizardStep.N` and the compact select).
-            ui.horizontal(|ui| {
-                if let Some(step_key) = wizard_step_key(state.setup_step) {
-                    kit::chip(ui, theme, texts.get(step_key));
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    language_selector(ui, theme, texts, state);
-                });
+    kit::card_sized(ui, theme, width, padding, height, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        // The legacy wizard header carries the step chip on the left and the language selector
+        // on the right (`auth.wizardStep.N` and the compact select).
+        let header = ui.horizontal(|ui| {
+            if let Some(step_key) = wizard_step_key(state.setup_step) {
+                kit::chip(ui, theme, texts.get(step_key));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                language_selector(ui, theme, texts, state);
             });
-            ui.add_space(if dense { 6.0 } else { 10.0 });
-            kit::icon_tile(
-                ui,
-                Icon::Shield,
-                if dense { 36.0 } else { 44.0 },
-                theme.accent.base,
-            );
-            ui.add_space(if dense { 6.0 } else { 10.0 });
-            kit::heading(ui, theme, texts.get("setup_wizard_welcome_title"));
-            ui.add_space(2.0);
-            // `flex items-center justify-between`: the step line takes the space that is left once
-            // the required-fields notice on the right is reserved, so the two never overlap.
-            // Only the account step marks mandatory fields with an asterisk, so only that step
-            // carries the legend; the other steps have no required field to explain.
-            // The reference marks the required fields on every wizard step, not only on the
-            // account step that carries the asterisks.
-            let notice = texts.get("setup_required_notice");
-            // The step chip above names the current step; the line under the title keeps the
-            // constant `auth.accountSetup · auth.stepAccount` pairing of the legacy wizard.
-            let step = format!(
-                "{} · {}",
-                texts.get("setup_account_heading"),
-                texts.get("setup_chip_account")
-            );
-            let notice_galley = ui.painter().layout_no_wrap(
-                notice.to_owned(),
-                egui::FontId::new(12.0, crate::theme::semibold()),
+        });
+        // `pb-3.5 mb-4 border-b border-slate-100`: the hairline separates header and content.
+        // The row itself is as tall as the combo box egui measures, so the padding absorbs the
+        // difference and the hairline keeps the reference's 41 px from the card's inner top.
+        let row_height = header.response.rect.height();
+        ui.add_space((41.0 - row_height - 1.0).max(0.0));
+        kit::divider(ui, theme);
+        ui.add_space(16.0);
+        kit::icon_tile(ui, Icon::Shield, 44.0, theme.accent.base);
+        ui.add_space(12.0);
+        kit::heading_sized(ui, theme, texts.get("setup_wizard_welcome_title"), 32.0);
+        ui.add_space(4.0);
+        // `flex items-center justify-between`: the step line takes the space that is left once
+        // the required-fields notice on the right is reserved, so the two never overlap.
+        // Only the account step marks mandatory fields with an asterisk, so only that step
+        // carries the legend; the other steps have no required field to explain.
+        // The reference marks the required fields on every wizard step, not only on the
+        // account step that carries the asterisks.
+        let notice = texts.get("setup_required_notice");
+        // The step chip above names the current step; the line under the title keeps the
+        // constant `auth.accountSetup · auth.stepAccount` pairing of the legacy wizard.
+        let step = format!(
+            "{} · {}",
+            texts.get("setup_account_heading"),
+            texts.get("setup_chip_account")
+        );
+        let notice_galley = ui.painter().layout_no_wrap(
+            notice.to_owned(),
+            egui::FontId::new(12.0, crate::theme::semibold()),
+            theme.palette.danger,
+        );
+        let left_width = (ui.available_width() - notice_galley.size().x - 8.0).max(80.0);
+        let step_galley = ui.painter().layout(
+            step,
+            egui::FontId::proportional(12.0),
+            theme.palette.text_muted,
+            left_width,
+        );
+        // `text-xs` line of the reference: 16 px, whatever the galley measures.
+        let row_height = 16.0_f32
+            .max(step_galley.size().y)
+            .max(notice_galley.size().y);
+        let (row, _) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), row_height),
+            egui::Sense::hover(),
+        );
+        let painter = ui.painter();
+        painter.galley(row.min, step_galley, theme.palette.text_muted);
+        painter.galley(
+            Pos2::new(
+                row.right() - notice_galley.size().x,
+                row.center().y - notice_galley.size().y / 2.0,
+            ),
+            notice_galley,
+            theme.palette.danger,
+        );
+        ui.add_space(16.0);
+
+        // Body and footer get disjoint rectangles instead of an arithmetic reservation: the
+        // scroll area then cannot paint past the band the footer keeps, which is what made the
+        // last row overlap the buttons and swallow their clicks.
+        let full = ui.available_rect_before_wrap();
+        // `py-3` on a 24 px line: the action row is 48 px high and 14 px above it.
+        let footer_height = 48.0;
+        let footer_top = (full.bottom() - footer_height).max(full.top());
+        let mut body_bottom = (footer_top - 14.0).max(full.top());
+        // A rejected "Continue" has to be readable without scrolling. The message owns a band
+        // between the scrolling body and the footer instead of trailing the scrolled fields,
+        // where a full form pushed it below the fold and the click looked like nothing.
+        let mut error_band = None;
+        if let Some(key) = state.error {
+            let galley = ui.painter().layout(
+                texts.get(key).to_owned(),
+                egui::FontId::proportional(crate::tokens::FONT_SMALL),
                 theme.palette.danger,
+                (full.width() - 28.0).max(80.0),
             );
-            let left_width = (ui.available_width() - notice_galley.size().x - 8.0).max(80.0);
-            let step_galley = ui.painter().layout(
-                step,
-                egui::FontId::proportional(12.0),
-                theme.palette.text_muted,
-                left_width,
-            );
-            let row_height = step_galley.size().y.max(notice_galley.size().y);
-            let (row, _) = ui.allocate_exact_size(
-                Vec2::new(ui.available_width(), row_height),
-                egui::Sense::hover(),
-            );
+            let band = (galley.size().y + ERROR_BAND_PADDING * 2.0)
+                .min((body_bottom - full.top()).max(0.0));
+            let top = body_bottom - band;
+            error_band = Some((
+                Rect::from_min_max(
+                    Pos2::new(full.left(), top),
+                    Pos2::new(full.right(), body_bottom),
+                ),
+                galley,
+            ));
+            body_bottom = (top - ERROR_BAND_GAP).max(full.top());
+        }
+        let body_rect = Rect::from_min_max(full.min, Pos2::new(full.right(), body_bottom));
+        let footer_rect = Rect::from_min_max(Pos2::new(full.left(), footer_top), full.max);
+        if let Some((rect, galley)) = error_band {
             let painter = ui.painter();
-            painter.galley(row.min, step_galley, theme.palette.text_muted);
+            painter.rect(
+                rect,
+                egui::Rounding::same(10.0),
+                with_alpha(theme.palette.danger, 12),
+                egui::Stroke::new(1.0_f32, with_alpha(theme.palette.danger, 45)),
+            );
             painter.galley(
                 Pos2::new(
-                    row.right() - notice_galley.size().x,
-                    row.center().y - notice_galley.size().y / 2.0,
+                    rect.left() + 14.0,
+                    rect.top() + ERROR_BAND_PADDING.max((rect.height() - galley.size().y) * 0.5),
                 ),
-                notice_galley,
+                galley,
                 theme.palette.danger,
             );
-            ui.add_space(if dense { 8.0 } else { 10.0 });
+        }
+        ui.allocate_ui_at_rect(body_rect, |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(body_rect.height())
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    wizard_body(ui, theme, texts, focus, state, store, now);
+                });
+        });
 
-            // Body and footer get disjoint rectangles instead of an arithmetic reservation: the
-            // scroll area then cannot paint past the band the footer keeps, which is what made the
-            // last row overlap the buttons and swallow their clicks.
-            let full = ui.available_rect_before_wrap();
-            let footer_height = 44.0;
-            let footer_top = (full.bottom() - footer_height).max(full.top());
-            let mut body_bottom = (footer_top - 10.0).max(full.top());
-            // A rejected "Continue" has to be readable without scrolling. The message owns a band
-            // between the scrolling body and the footer instead of trailing the scrolled fields,
-            // where a full form pushed it below the fold and the click looked like nothing.
-            let mut error_band = None;
-            if let Some(key) = state.error {
-                let galley = ui.painter().layout(
-                    texts.get(key).to_owned(),
-                    egui::FontId::proportional(crate::tokens::FONT_SMALL),
-                    theme.palette.danger,
-                    (full.width() - 28.0).max(80.0),
-                );
-                let band = (galley.size().y + ERROR_BAND_PADDING * 2.0)
-                    .min((body_bottom - full.top()).max(0.0));
-                let top = body_bottom - band;
-                error_band = Some((
-                    Rect::from_min_max(
-                        Pos2::new(full.left(), top),
-                        Pos2::new(full.right(), body_bottom),
-                    ),
-                    galley,
-                ));
-                body_bottom = (top - ERROR_BAND_GAP).max(full.top());
-            }
-            let body_rect = Rect::from_min_max(full.min, Pos2::new(full.right(), body_bottom));
-            let footer_rect = Rect::from_min_max(Pos2::new(full.left(), footer_top), full.max);
-            if let Some((rect, galley)) = error_band {
-                let painter = ui.painter();
-                painter.rect(
-                    rect,
-                    egui::Rounding::same(10.0),
-                    with_alpha(theme.palette.danger, 12),
-                    egui::Stroke::new(1.0_f32, with_alpha(theme.palette.danger, 45)),
-                );
-                painter.galley(
-                    Pos2::new(
-                        rect.left() + 14.0,
-                        rect.top()
-                            + ERROR_BAND_PADDING.max((rect.height() - galley.size().y) * 0.5),
-                    ),
-                    galley,
-                    theme.palette.danger,
-                );
-            }
-            ui.allocate_ui_at_rect(body_rect, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(body_rect.height())
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        // `space-y-3.5` of the legacy form; egui would add its own 8 point gap.
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        match state.setup_step {
-                            1 => {
-                                kit::muted(ui, theme, texts.get("setup_wizard_welcome_body"));
-                            }
-                            2 => account_step(ui, theme, texts, focus, state),
-                            3 => appearance_step(ui, theme, texts, focus, state),
-                            4 => apps_step(ui, theme, texts, focus, state, store),
-                            5 => finish_step(ui, theme, texts, focus, state),
-                            _ => {}
-                        }
-                        ui.add_space(10.0);
-                        messages(ui, theme, texts, state, now, false);
-                    });
-            });
-
-            ui.allocate_ui_at_rect(footer_rect, |ui| {
-                if state.setup_step == 1 {
-                    if kit::primary_button(ui, theme, focus, texts.get("setup_next")) {
-                        next = true;
-                    }
-                } else {
-                    // `flex items-center gap-2` with two `flex-1` buttons: both halves share the row,
-                    // so each one is drawn at its computed width instead of the full row width.
-                    let gap = 8.0;
-                    // The card body is wider than its visible frame here, so derive the half width from
-                    // the card geometry instead of the parent's available width.
-                    let inner = (kit::WIZARD_CARD_WIDTH.min(page_width)
-                        - kit::card_padding(ui) * 2.0)
-                        .max(160.0);
-                    let width = ((inner - gap) * 0.5).max(80.0);
-                    let last = state.setup_step + 1 == SETUP_STEPS;
-                    let label = if last {
-                        texts.get("auth_create_admin")
-                    } else {
-                        texts.get("setup_next")
-                    };
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = gap;
-                        if kit::secondary_button_sized(
-                            ui,
-                            theme,
-                            focus,
-                            texts.get("setup_step_back"),
-                            width,
-                        ) {
-                            back = true;
-                        }
-                        if kit::primary_button_sized(ui, theme, focus, label, width) {
-                            if last {
-                                create = true;
-                            } else {
-                                next = true;
-                            }
-                        }
-                    });
+        ui.allocate_ui_at_rect(footer_rect, |ui| {
+            if state.setup_step == 1 {
+                if kit::primary_button_h(ui, theme, focus, texts.get("setup_next"), 48.0) {
+                    next = true;
                 }
-            });
-        },
-    );
+            } else {
+                // `flex items-center gap-2` with two `flex-1` buttons: both halves share the row,
+                // so each one is drawn at its computed width instead of the full row width.
+                let gap = 8.0;
+                // `flex-1`: both halves share the visible row, so derive them from its width.
+                let inner = footer_rect.width();
+                let width = ((inner - gap) * 0.5).max(80.0);
+                let last = state.setup_step + 1 == SETUP_STEPS;
+                let label = if last {
+                    texts.get("auth_create_admin")
+                } else {
+                    texts.get("setup_next")
+                };
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    if kit::secondary_button_sized_h(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("setup_step_back"),
+                        width,
+                        48.0,
+                    ) {
+                        back = true;
+                    }
+                    if kit::primary_button_sized_h(ui, theme, focus, label, width, 48.0) {
+                        if last {
+                            create = true;
+                        } else {
+                            next = true;
+                        }
+                    }
+                });
+            }
+        });
+    });
 
     if back && state.setup_step > 0 {
         state.setup_step = previous_step(state);
@@ -1042,7 +1095,7 @@ fn language_step(
                     });
             });
             ui.allocate_ui_at_rect(footer_rect, |ui| {
-                if kit::primary_button(ui, theme, focus, texts.get("setup_next")) {
+                if kit::primary_button_h(ui, theme, focus, texts.get("setup_next"), 48.0) {
                     state.setup_step = 1;
                 }
             });
@@ -1557,53 +1610,8 @@ fn appearance_step(
         // vertical item spacing would add roughly 8 points on top of every gap.
         ui.spacing_mut().item_spacing.y = 0.0;
         let width = ui.available_width();
-        let link_width = 84.0;
-        let text_width = (width - 32.0 - 10.0 - link_width).max(120.0);
-        // `flex items-start`: the skip link sits on the title's first line, not in the middle of
-        // the whole text block.
-        ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            let (tile, _) = ui.allocate_exact_size(Vec2::splat(32.0), egui::Sense::hover());
-            ui.painter().rect(
-                tile,
-                egui::Rounding::same(12.0),
-                theme.accent.base,
-                egui::Stroke::NONE,
-            );
-            Icon::Palette.draw(
-                ui.painter(),
-                egui::Rect::from_center_size(tile.center(), Vec2::splat(16.0)),
-                egui::Color32::WHITE,
-                1.6,
-            );
-            ui.add_space(8.0);
-            ui.allocate_ui_with_layout(
-                Vec2::new(text_width, 0.0),
-                Layout::top_down(Align::Min),
-                |ui| {
-                    ui.set_width(text_width);
-                    ui.label(
-                        RichText::new(texts.get("setup_workspace_panel_title"))
-                            .size(14.0)
-                            .family(crate::theme::semibold())
-                            .color(theme.palette.text),
-                    );
-                    ui.label(
-                        RichText::new(texts.get("setup_workspace_panel_subtitle"))
-                            .size(11.0)
-                            .color(theme.palette.text_muted),
-                    );
-                },
-            );
-            // `auth.setupSkip` turns the whole optional block off: appearance and apps are left
-            // out and the wizard continues on the finish step.
-            if kit::link(ui, theme, focus, texts.get("setup_skip_extras")) {
-                state.setup_skip_extras = true;
-                state.setup_step = SETUP_STEPS - 1;
-            }
-        });
-
-        ui.add_space(6.0);
+        // The legacy appearance step opens with `auth.setupAccent`; the workspace header with the
+        // skip link belongs to the apps step only.
         section_label(ui, theme, Icon::Palette, texts.get("accent_title"));
         ui.add_space(2.0);
 
@@ -1791,88 +1799,145 @@ fn apps_step(
             .map(|slug| (*slug).to_owned())
             .collect();
     }
-    section_row(ui, theme, texts.get("setup_apps_panel_title"), None);
-    ui.add_space(6.0);
-    if kit::link(ui, theme, focus, texts.get("setup_skip_extras")) {
-        state.setup_skip_extras = true;
-        state.setup_step = SETUP_STEPS - 1;
-    }
-    ui.add_space(8.0);
-    // The legacy cards hide business and retail for a personal account.
-    let templates: Vec<_> = TEMPLATES
-        .iter()
-        .filter(|(template, ..)| {
-            state.account_type == SetupAccountType::Business
-                || matches!(template, SetupTemplate::Personal | SetupTemplate::Practice)
-        })
-        .collect();
-    for row in templates.chunks(2) {
-        kit::columns(ui, 10.0, 2, |ui, index, _| {
-            if let Some((template, icon, title_key, description_key, color)) =
-                row.get(index).copied()
-            {
-                if kit::app_tile(
-                    ui,
-                    theme,
-                    focus,
-                    &format!("template-{:?}", template),
-                    *icon,
-                    tint(*color),
-                    texts.get(title_key),
-                    texts.get(description_key),
-                    state.template_choice == *template,
-                ) {
-                    state.template_choice = *template;
-                    state.setup_apps = template_apps_for(*template, state.account_type)
-                        .iter()
-                        .map(|slug| (*slug).to_owned())
-                        .collect();
-                }
-            }
-        });
+    // The legacy apps step lives in the `p-3.5 sm:p-4` workspace panel that carries the header
+    // and the skip link.
+    kit::panel(ui, theme, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        workspace_panel_header(ui, theme, texts, focus, state);
         ui.add_space(10.0);
-    }
-    ui.add_space(2.0);
-    section_row(
-        ui,
-        theme,
-        texts.get("setup_apps_select"),
-        Some(texts.get("setup_apps_hint")),
-    );
-    ui.add_space(8.0);
-    let modules = socdof_core::app_store::modules(store).unwrap_or_default();
-    let rows: Vec<_> = modules
-        .iter()
-        .filter(|module| module.license != socdof_core::app_store::ModuleLicense::Locked)
-        .filter(|module| module_visible_for(state.account_type, module.module.as_str()))
-        .collect();
-    for row in rows.chunks(2) {
-        kit::columns(ui, 10.0, 2, |ui, index, _| {
-            if let Some(module) = row.get(index) {
-                let slug = module.module.as_str();
-                let chrome = crate::chrome::app_chrome(slug);
-                let selected = state.setup_apps.iter().any(|item| item == slug);
-                if kit::app_tile(
-                    ui,
-                    theme,
-                    focus,
-                    slug,
-                    chrome.icon,
-                    crate::chrome::tint(chrome),
-                    texts.get(module.name_key),
-                    texts.get(module.description_key),
-                    selected,
-                ) {
-                    if selected {
-                        state.setup_apps.retain(|item| item != slug);
-                    } else {
-                        state.setup_apps.push(slug.to_string());
+        // The legacy cards hide business and retail for a personal account.
+        let templates: Vec<_> = TEMPLATES
+            .iter()
+            .filter(|(template, ..)| {
+                state.account_type == SetupAccountType::Business
+                    || matches!(template, SetupTemplate::Personal | SetupTemplate::Practice)
+            })
+            .collect();
+        for row in templates.chunks(2) {
+            kit::columns(ui, 10.0, 2, |ui, index, _| {
+                if let Some((template, icon, title_key, description_key, color)) =
+                    row.get(index).copied()
+                {
+                    if kit::app_tile(
+                        ui,
+                        theme,
+                        focus,
+                        &format!("template-{:?}", template),
+                        *icon,
+                        tint(*color),
+                        texts.get(title_key),
+                        texts.get(description_key),
+                        state.template_choice == *template,
+                    ) {
+                        state.template_choice = *template;
+                        state.setup_apps = template_apps_for(*template, state.account_type)
+                            .iter()
+                            .map(|slug| (*slug).to_owned())
+                            .collect();
                     }
                 }
-            }
-        });
-        ui.add_space(10.0);
-    }
+            });
+            ui.add_space(10.0);
+        }
+        ui.add_space(2.0);
+        section_row(
+            ui,
+            theme,
+            texts.get("setup_apps_select"),
+            Some(texts.get("setup_apps_hint")),
+        );
+        ui.add_space(8.0);
+        let modules = socdof_core::app_store::modules(store).unwrap_or_default();
+        let rows: Vec<_> = modules
+            .iter()
+            .filter(|module| module.license != socdof_core::app_store::ModuleLicense::Locked)
+            .filter(|module| module_visible_for(state.account_type, module.module.as_str()))
+            .collect();
+        for row in rows.chunks(2) {
+            kit::columns(ui, 10.0, 2, |ui, index, _| {
+                if let Some(module) = row.get(index) {
+                    let slug = module.module.as_str();
+                    let chrome = crate::chrome::app_chrome(slug);
+                    let selected = state.setup_apps.iter().any(|item| item == slug);
+                    if kit::app_tile(
+                        ui,
+                        theme,
+                        focus,
+                        slug,
+                        chrome.icon,
+                        crate::chrome::tint(chrome),
+                        texts.get(module.name_key),
+                        texts.get(module.description_key),
+                        selected,
+                    ) {
+                        if selected {
+                            state.setup_apps.retain(|item| item != slug);
+                        } else {
+                            state.setup_apps.push(slug.to_string());
+                        }
+                    }
+                }
+            });
+            ui.add_space(10.0);
+        }
+    });
+}
+
+/// Draws the workspace panel header: accent tile, title, subtitle and the skip link.
+///
+/// The legacy markup keeps `auth.setupSkip` inside this header, so the link sits on the apps step
+/// only; it leaves both optional steps out and continues on the finish step.
+fn workspace_panel_header(
+    ui: &mut Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut AuthState,
+) {
+    let width = ui.available_width();
+    let link_width = 84.0;
+    let text_width = (width - 32.0 - 10.0 - link_width).max(120.0);
+    // `flex items-start`: the skip link sits on the title's first line, not in the middle of the
+    // whole text block.
+    ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let (tile, _) = ui.allocate_exact_size(Vec2::splat(32.0), egui::Sense::hover());
+        ui.painter().rect(
+            tile,
+            egui::Rounding::same(12.0),
+            theme.accent.base,
+            egui::Stroke::NONE,
+        );
+        Icon::Palette.draw(
+            ui.painter(),
+            egui::Rect::from_center_size(tile.center(), Vec2::splat(16.0)),
+            egui::Color32::WHITE,
+            1.6,
+        );
+        ui.add_space(8.0);
+        ui.allocate_ui_with_layout(
+            Vec2::new(text_width, 0.0),
+            Layout::top_down(Align::Min),
+            |ui| {
+                ui.set_width(text_width);
+                ui.label(
+                    RichText::new(texts.get("setup_workspace_panel_title"))
+                        .size(14.0)
+                        .family(crate::theme::semibold())
+                        .color(theme.palette.text),
+                );
+                ui.label(
+                    RichText::new(texts.get("setup_workspace_panel_subtitle"))
+                        .size(11.0)
+                        .color(theme.palette.text_muted),
+                );
+            },
+        );
+        if kit::link(ui, theme, focus, texts.get("setup_skip_extras")) {
+            state.setup_skip_extras = true;
+            state.setup_step = SETUP_STEPS - 1;
+        }
+    });
 }
 
 /// Paints a section heading with an optional hint.
@@ -1899,7 +1964,11 @@ fn section_row(ui: &mut Ui, theme: &Theme, label: &str, hint: Option<&str>) {
             )
             .size()
             .x;
-        label_width + hint_width + 24.0 <= ui.available_width()
+        // `flex items-center justify-between`: the hint keeps a readable column on the heading row
+        // and wraps inside it. Requiring the full unwrapped hint width would stack the hint inside
+        // the apps panel, where the card plus panel padding leave less room than the card alone.
+        let column = hint_width.min(200.0);
+        label_width + column + 24.0 <= ui.available_width()
     });
     if let (true, Some(hint)) = (side_by_side, hint) {
         ui.horizontal(|ui| {
@@ -1934,7 +2003,13 @@ fn finish_step(
     focus: &mut FocusState,
     state: &mut AuthState,
 ) {
-    kit::muted(ui, theme, texts.get("setup_wizard_finish_body"));
+    kit::paragraph(
+        ui,
+        texts.get("setup_wizard_finish_body"),
+        14.0,
+        22.75,
+        theme.palette.text_muted,
+    );
     if state.setup_skip_extras {
         ui.add_space(10.0);
         kit::panel(ui, theme, |ui| {

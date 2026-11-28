@@ -157,9 +157,9 @@ mit ≥98 % Pixel-Übereinstimmung und ≥0,90 SSIM vor (`docs/parity`); die üb
 | Produktbild | kein Bild-Upload, nur Emoji-Vorschau | die native Edition hat kein Bild-Backend; die Vorlage speichert `image_url` als Base64 |
 | Produkt-SKU beim Link-Import | deterministisch aus der URL | die Vorlage würfelt (`Math.random`); Rust will reproduzierbare Importe und stabile Tests |
 | Produktfilter `inaktiv`/`ausgeschlossen` | nicht als Chip vorhanden | die Vorlage wertet die Zustände aus, setzt aber nirgends eine Schaltfläche dafür |
-| Ersteinrichtungs-Karte | Karte füllt die Fensterhöhe, Fußzeile bleibt sichtbar | die Vorlage lässt die Karte mit dem Inhalt wachsen und scrollt die Seite; Rust hält „Zurück/Weiter“ ohne Scrollen erreichbar |
+| Ersteinrichtungs-Karte | inhaltsgesteuerte Höhe: der Kartenkörper wird vor dem Zeichnen offscreen gemessen, die Karte wächst und schrumpft mit ihm (Deckel `screen_height - 48`) | die Vorlage scrollt die Seite (`max-h-[calc(100vh-3rem)]`), Rust scrollt nur den Körper und hält Kopf- und Fußzeile im Rahmen |
 | Ersteinrichtungs-Pixel | Sprachkarte hell 91,8 %, dunkel 92,9 % der Pixel ≤ 24/255 (Mittel 10,4 bzw. 11,0) | Rest ist Schrift-Rasterung (Chromium vs. egui) und der Seitenverlauf; Geometrie sitzt auf ±1 px |
-| Wizard-Kartenhöhe | Rust zeichnet 610 px fest, die Vorlage wächst mit dem Inhalt (Begrüßung 312 px) | `card_sized` hält Kopf und Fußzeile an ihrem Platz; Umbau auf inhaltsgesteuerte Höhe ist offen (siehe Abschnitt oben) |
+| Wizard-Kartenhöhe | inhaltsgesteuert statt 610 px fest; Begrüßung 512×344 gegen 512×348 der Vorlage, Konto und Apps in beiden bei 752 gedeckelt, Darstellung 580 gegen 648 | Restabweichung im Darstellungsschritt (höherer Wandbild-Block der Vorlage) und im Kontoschritt (Rust zeigt das Profilbild-Panel, die Vorlage die Firmendaten) |
 
 ## 5. Selbst prüfen
 
@@ -397,8 +397,28 @@ Referenz-Anwendung selbst (Geometrie über das DOM ausgelesen, nicht geschätzt)
 - **Pixelabgleich** (1280×800, gleiche Kartenbox 416,95–864,705, ohne Skalierung): hell **10,4/255**
   mittlere Abweichung, **91,8 %** der Pixel ≤ 24/255, **64,9 %** identisch; dunkel **11,0/255**,
   **92,9 %** ≤ 24/255 (vorher 16,4/255 / 88,7 %). Rest ist Schrift-Rasterung und der Seitenverlauf.
-- **Offen (gemessen)**: die Wizard-Karte ist weiterhin `card_sized` mit festen 610 px, während die
-  Vorlage mit dem Inhalt wächst (Schritt „Willkommen“: 507×312 ab y = 277). Nächster optischer Block.
+- **Inhaltsgesteuerte Karte**: `measure_wizard_body` zeichnet den Kartenkörper vorab in einen offscreen
+  Clip und misst ihn; `WIZARD_CHROME` addiert Kopf, Fußzeile und Polster. Die Karte folgt damit dem
+  Inhalt (Begrüßung 512×344, Konto/Apps gedeckelt bei 752) statt fester 610 px. Die Messung läuft auf
+  Klons von `AuthState`/`FocusState` (`FocusState::set_measuring`), damit die Probe den echten
+  Tastaturfokus nicht abgibt – vorher verlor jedes Feld nach einem Klick die Eingabe.
+- **Schrittaufbau wie die Vorlage**: das Workspace-Panel („Make your workspace yours“, Akzent-Kachel,
+  Untertitel, „Überspringen“) gehört zum Apps-Schritt; der Darstellungsschritt beginnt mit der
+  Akzentwahl, wie `wizardStep === 2` der Vorlage. Beide Schritte im Browser gegengeprüft.
+- **Behoben**: Passwort und Bestätigungspasswort hatten dieselbe automatische egui-Id, sobald der
+  Stärke-Messer erschien; das Bestätigungsfeld war dann weder fokussierbar noch tippbar. Beide Felder
+  tragen jetzt `Id::new(("socdof-field", label))` wie die übrigen Felder.
+- **Bedienprüfung** (Playwright gegen die gehosteten Builds, 1280×1600, damit das Kontoformular ohne
+  Scrollen sichtbar ist): Rust und TS je von der Sprachkarte über Willkommen, Konto, Darstellung und
+  Apps bis zum Abschluss; Rust landet mit „Test User / @admin“ auf dem Desktop, die Vorlage zeigt den
+  Sperrbildschirm mit „ACCOUNT CREATED“ (offene Abweichung, siehe unten).
+- **Offen (gemessen)**: Darstellungsschritt 580 px gegen 648 px der Vorlage (Wandbild-Block),
+  Kontoschritt mit Profilbild-Panel statt Firmendaten (bei 800 Höhe in beiden gedeckelt, bei 1600
+  1180 gegen 1050), App-Liste im Apps-Schritt folgt dem Rust-Modulkatalog statt der Vorlagen-Auswahl,
+  und nach dem Anlegen öffnet Rust den Desktop statt des Sperrbildschirms.
 - Belege: `docs/artifacts/gui-parity/rust-54-language-{light,dark}.png`,
   `rust-54-language-compare-{light,dark}.png` (TS links, Rust rechts),
   `rust-54-setup-welcome-light.png`.
+- Belege Wizard-Schritte: `docs/artifacts/gui-parity/rust-55-{language,welcome,account,appearance,apps,finish}-{light,dark}.png`
+  (1280×1600, ungedeckelt), `rust-55-{appearance,apps}-1280x800.png` (Deckel bei 752),
+  `rust-55-created-desktop.png` sowie die Referenzbilder `ts-55-*`.

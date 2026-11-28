@@ -34,6 +34,7 @@ pub struct FocusState {
     focused: Option<Id>,
     overlay: Option<Overlay>,
     collecting_overlay: bool,
+    measuring: bool,
     press: bool,
     enter: bool,
     escape: bool,
@@ -43,6 +44,20 @@ impl FocusState {
     /// Builds an empty focus state.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Marks a state that only measures a layout and must not touch the real keyboard focus.
+    ///
+    /// The wizard measures its body height in an offscreen pass before the card is built. That pass
+    /// draws the same fields again, and without this flag they would surrender egui's focus every
+    /// frame - the caret stayed visible but no typed character ever reached the field.
+    pub fn set_measuring(&mut self, measuring: bool) {
+        self.measuring = measuring;
+    }
+
+    /// Whether this state only measures a layout.
+    pub fn is_measuring(&self) -> bool {
+        self.measuring
     }
 
     /// Starts a frame: reads the keyboard, moves the focus for Tab and clears the order.
