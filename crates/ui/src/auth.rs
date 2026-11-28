@@ -649,16 +649,24 @@ impl AuthState {
             let _ = socdof_core::settings_service::save_company_profile(store, &profile);
         }
 
+        // The reference ends the wizard on the sign-in screen: the new account is preselected, the
+        // "account created" toast is visible and the administrator signs in with the password just
+        // chosen. The setup form never hands out a session of its own.
         self.username = user.username;
-        self.password = password;
+        self.view = AuthView::Login;
+        self.other_user = false;
+        self.forgot_hint = false;
+        self.recovery_target = None;
+        self.user = None;
+        self.session = None;
+        self.password.clear();
         self.password_confirm.clear();
         self.recovery_answer_one.clear();
         self.recovery_answer_two.clear();
         self.recovery_custom_question.clear();
-        self.login(store, now)?;
-        if self.view == AuthView::Unlocked {
-            self.status = Some("auth_setup_done");
-        }
+        self.error = None;
+        self.status = Some("auth_setup_done");
+        self.last_activity_ms = now;
         Ok(())
     }
 
@@ -1126,7 +1134,12 @@ pub(crate) fn messages(
         );
     }
     if let Some(key) = state.status {
-        badge(ui, theme, texts.get(key), Tone::Success);
+        // The sign-in screen carries the "account created" message as the reference's toast; the
+        // extra badge under the password field made the screen differ from the template.
+        let carried_by_toast = state.view == AuthView::Login && key == "auth_setup_done";
+        if !carried_by_toast {
+            badge(ui, theme, texts.get(key), Tone::Success);
+        }
     }
 }
 
@@ -2186,7 +2199,10 @@ mod tests {
         // valid path is the explicit "no question" choice of the TypeScript setup.
         state.recovery_choice = RecoveryChoice::None;
         state.create_first_admin(&store, NOW).unwrap();
-        assert_eq!(state.view, AuthView::Unlocked);
+        // The reference hands the new account over to the sign-in screen, not to a session.
+        assert_eq!(state.view, AuthView::Login);
+        assert_eq!(state.username, "admin");
+        assert!(state.session.is_none());
         assert_eq!(state.status, Some("auth_setup_done"));
         assert_eq!(store.user_count().unwrap(), 1);
         assert!(store
@@ -2570,7 +2586,7 @@ mod auth_flow_tests {
     }
 
     #[test]
-    fn first_run_creates_the_first_admin_and_opens_a_real_session() {
+    fn first_run_creates_the_first_admin_and_signs_in_from_the_login_screen() {
         let store = empty_store();
         let mut auth = AuthState::new(&store, 1_000).expect("initial auth state");
         assert_eq!(auth.view, AuthView::Setup);
@@ -2580,6 +2596,17 @@ mod auth_flow_tests {
             .expect("create first administrator");
 
         assert_eq!(store.user_count().expect("user count"), 1);
+        // The wizard closes on the reference's sign-in screen: account preselected, "account
+        // created" toast armed and no session yet.
+        assert_eq!(auth.view, AuthView::Login);
+        assert_eq!(auth.username, "owner");
+        assert_eq!(auth.status, Some("auth_setup_done"));
+        assert!(auth.session.is_none());
+        assert!(auth.token.is_none());
+
+        // The password just chosen opens the session from that screen.
+        auth.password = "correct horse battery".to_string();
+        auth.login(&store, 1_500).expect("sign in after setup");
         assert_eq!(auth.view, AuthView::Unlocked);
         assert_eq!(
             auth.user.as_ref().expect("signed-in user").role,

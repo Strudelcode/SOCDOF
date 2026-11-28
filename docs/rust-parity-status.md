@@ -159,7 +159,8 @@ mit ≥98 % Pixel-Übereinstimmung und ≥0,90 SSIM vor (`docs/parity`); die üb
 | Produktfilter `inaktiv`/`ausgeschlossen` | nicht als Chip vorhanden | die Vorlage wertet die Zustände aus, setzt aber nirgends eine Schaltfläche dafür |
 | Ersteinrichtungs-Karte | inhaltsgesteuerte Höhe: der Kartenkörper wird vor dem Zeichnen offscreen gemessen, die Karte wächst und schrumpft mit ihm (Deckel `screen_height - 48`) | die Vorlage scrollt die Seite (`max-h-[calc(100vh-3rem)]`), Rust scrollt nur den Körper und hält Kopf- und Fußzeile im Rahmen |
 | Ersteinrichtungs-Pixel | Sprachkarte hell 91,8 %, dunkel 92,9 % der Pixel ≤ 24/255 (Mittel 10,4 bzw. 11,0) | Rest ist Schrift-Rasterung (Chromium vs. egui) und der Seitenverlauf; Geometrie sitzt auf ±1 px |
-| Wizard-Kartenhöhe | inhaltsgesteuert statt 610 px fest; Begrüßung 512×344 gegen 512×348 der Vorlage, Konto und Apps in beiden bei 752 gedeckelt, Darstellung 580 gegen 648 | Restabweichung im Darstellungsschritt (höherer Wandbild-Block der Vorlage) und im Kontoschritt (Rust zeigt das Profilbild-Panel, die Vorlage die Firmendaten) |
+| Wizard-Kartenhöhe | inhaltsgesteuert statt 610 px fest; gemessen 1280×800: Sprache 448×610 gegen 446×608, Begrüßung 510×344 gegen 510×345, Konto 750 gegen 750 (Deckel), Darstellung 510×628 gegen 512×648, Apps 510×750 gegen 512×752 | Darstellung 20 px flacher (Wandbild-Block), Konto bei 1600 Höhe 1124 gegen 1050 (Feldzeilen-Pitch) – Zahlen und Ursache unten |
+| Folgezustand nach dem Anlegen | Anmeldung mit „ACCOUNT CREATED“-Toast, Konto vorausgewählt, danach Passwort → Desktop | die Vorlage zeigt denselben Bildschirm (`LoginScreen` mit `initialSuccessMessage`); Rust löste den Sperrbildschirm nicht aus, sondern öffnete direkt den Desktop – jetzt behoben |
 
 ## 5. Selbst prüfen
 
@@ -403,19 +404,48 @@ Referenz-Anwendung selbst (Geometrie über das DOM ausgelesen, nicht geschätzt)
   Klons von `AuthState`/`FocusState` (`FocusState::set_measuring`), damit die Probe den echten
   Tastaturfokus nicht abgibt – vorher verlor jedes Feld nach einem Klick die Eingabe.
 - **Schrittaufbau wie die Vorlage**: das Workspace-Panel („Make your workspace yours“, Akzent-Kachel,
-  Untertitel, „Überspringen“) gehört zum Apps-Schritt; der Darstellungsschritt beginnt mit der
-  Akzentwahl, wie `wizardStep === 2` der Vorlage. Beide Schritte im Browser gegengeprüft.
+  Untertitel, „Überspringen“) trägt die Vorlage in **beiden** optionalen Schritten; Rust zeichnet es
+  jetzt in `wizardStep 2` (Darstellung) und `3` (Apps) gleich. Der Apps-Schritt führt zusätzlich das
+  Label „App-Vorlage“ (`auth.setupTemplate`) über den Vorlagenkarten, wie die Referenz.
+- **App-Liste kuratiert**: der Apps-Schritt folgt nicht mehr dem Modulkatalog, sondern
+  `SETUP_MODULE_TILES` in der Reihenfolge von `SETUP_MODULE_OPTIONS` (Rechnungen, Buchhaltung,
+  Kontakte, Produkte, Einkäufe, Kalender, Taschenrechner, Praxis & Therapie, Support, Kasse, Widgets,
+  Berichte); für ein persönliches Konto bleiben Kontakte, Produkte, Kalender, Taschenrechner,
+  Praxis & Therapie, Widgets, Berichte – dieselben Kacheln und Texte wie die Vorlage. Die
+  Vorlagenkarte heißt wie dort „Practice“ (de „Praxis“, fr „Cabinet“, es „Consulta“).
+- **Kontoschritt**: die doppelte Passwortregel-Box entfällt (die Vorlage nennt die Regeln einmal als
+  graue Zeile unter dem Stärke-Messer), Blockfolge ist Anzeigename, Benutzername, Kontotyp,
+  Profilbild, Passwort, Bestätigung, Offline-Hinweis, Sicherheitsfrage, Antwort.
 - **Behoben**: Passwort und Bestätigungspasswort hatten dieselbe automatische egui-Id, sobald der
   Stärke-Messer erschien; das Bestätigungsfeld war dann weder fokussierbar noch tippbar. Beide Felder
   tragen jetzt `Id::new(("socdof-field", label))` wie die übrigen Felder.
-- **Bedienprüfung** (Playwright gegen die gehosteten Builds, 1280×1600, damit das Kontoformular ohne
-  Scrollen sichtbar ist): Rust und TS je von der Sprachkarte über Willkommen, Konto, Darstellung und
-  Apps bis zum Abschluss; Rust landet mit „Test User / @admin“ auf dem Desktop, die Vorlage zeigt den
-  Sperrbildschirm mit „ACCOUNT CREATED“ (offene Abweichung, siehe unten).
-- **Offen (gemessen)**: Darstellungsschritt 580 px gegen 648 px der Vorlage (Wandbild-Block),
-  Kontoschritt mit Profilbild-Panel statt Firmendaten (bei 800 Höhe in beiden gedeckelt, bei 1600
-  1180 gegen 1050), App-Liste im Apps-Schritt folgt dem Rust-Modulkatalog statt der Vorlagen-Auswahl,
-  und nach dem Anlegen öffnet Rust den Desktop statt des Sperrbildschirms.
+- **Folgezustand nach dem Anlegen** (`AuthState::create_first_admin`): die Vorlage ruft nach dem
+  Anlegen `setCreatedNotice(...)` und fällt auf den `LoginScreen` zurück – kein Auto-Login. Rust
+  setzt jetzt `AuthView::Login`, lässt `username` auf dem neuen Konto stehen, räumt `session`/`user`
+  und setzt `status = auth_setup_done`, das den „ACCOUNT CREATED“-Toast zeigt; das zusätzliche grüne
+  Badge unter dem Passwortfeld entfällt, weil die Vorlage nur den Toast kennt. Ein Test hält das
+  fest (`first_run_creates_the_first_admin_and_signs_in_from_the_login_screen`).
+- **Bedienprüfung** (Playwright gegen die gehosteten Builds): beide Editionen von der Sprachkarte
+  über Willkommen, Konto, Darstellung, Apps und Abschluss bis zum Folgezustand; Rust zeigt danach
+  denselben Anmeldebildschirm mit „ACCOUNT CREATED / Account created successfully! Please sign in
+  with your password.“, und das Passwort aus dem Wizard öffnet den Desktop mit „Test User @admin“
+  und den gewählten Apps (Kontakte, Kalender, Taschenrechner, Widgets).
+- **Restabweichungen (gemessen, offen)**:
+  - Darstellung: 510×628 gegen 512×648 – 20 px. Ursache: die Vorlage hat in jedem Block (Kopfzeile,
+    Akzentzeile, Darstellungszeile, Wandbildkasten) rund 2 px mehr Zeilen-/Polsterhöhe; die
+    Blockanfänge liegen deckungsgleich (Akzentlabel 370/377, Wandbildkasten 550/540).
+  - Konto bei 1280×1600: 1124 gegen 1050 – 74 px. Ursache: egui alloziert um jede Feldzeile
+    zusätzlich Rand (Label + 4 + Feld 44 + ~19), die Vorlage liegt auf dem 14-px-Raster von
+    `space-y-3.5`; bei 1280×800 sind beide bei 750 px gedeckelt, dort also deckungsgleich.
+  - App-Kacheln sind höher als die Vorlage (Modul 138 gegen 74, Vorlage 94): Rust setzt Icon über
+    Titel/Beschreibung, die Vorlage Icon links daneben. Inhalte, Reihenfolge und Texte stimmen.
+  - Die Vorlage führt „Lager“ (stock) als eigene Kachel; Rust führt Lager im Modul Produkte, daher
+    fehlt diese eine Kachel (7 statt 8 bei persönlichem Konto).
+  - Abschluss: Rust hat einen Prüfschritt (Anzeigename, Benutzername, Layout, App-Anzahl); die
+    Vorlage springt von Apps direkt auf den Anmeldebildschirm (`showInitialSetup === false`).
+- Belege dieses Blocks: `docs/artifacts/gui-parity/rust-56-{language,welcome,account,appearance,apps,finish}-{light,dark}.png`,
+  `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png` (TS links, Rust
+  rechts, 1280×800), `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.
 - Belege: `docs/artifacts/gui-parity/rust-54-language-{light,dark}.png`,
   `rust-54-language-compare-{light,dark}.png` (TS links, Rust rechts),
   `rust-54-setup-welcome-light.png`.

@@ -3239,3 +3239,41 @@ reference build itself, measured through the browser DOM.
 - Evidence: `docs/artifacts/gui-parity/rust-54-language-{light,dark}.png`,
   `rust-54-language-compare-{light,dark}.png` (TS left, Rust right),
   `rust-54-setup-welcome-light.png`.
+
+## 16.34 Setup wizard follow-up: post-create sign-in, curated apps, account blocks (2026-11-28)
+
+- **Reference**: `SOCDOF - TS/src/components/auth/AuthGate.tsx` — `FirstAccount.onCreated` →
+  `setCreatedNotice(t('auth.accountCreatedSuccess'))` and the `LoginScreen` fallback
+  (`initialSuccessMessage={createdNotice}`), plus `SETUP_MODULE_OPTIONS`,
+  `SETUP_BUSINESS_ONLY_MODULES`, `SETUP_MODULE_DESCRIPTIONS` and `auth.setupTemplate`.
+- **Follow-up state after "Create administrator"**: `AuthState::create_first_admin` used to call
+  `login()`, which unlocked the session and dropped the user straight onto the desktop. It now ends
+  on `AuthView::Login` with the new username preselected, no session/token, and
+  `status = auth_setup_done`, which drives the reference's toast (`ACCOUNT CREATED` /
+  "Account created successfully! Please sign in with your password."). The extra success badge that
+  Rust painted under the password field is suppressed for that state, and the account strip above
+  the "Other user" tile captions the whole display name like the reference. Signing in with the
+  wizard password opens the desktop.
+- **Apps step**: the module grid no longer walks `app_store::modules` but `SETUP_MODULE_TILES`, a
+  curated list in the reference's `SETUP_MODULE_OPTIONS` order (invoices, accounting, contacts,
+  products, purchases, calendar, calculator, therapy, support, pos, widgets, reports). Personal
+  accounts keep contacts, products, calendar, calculator, practice, widgets and reports. The section
+  label `setup_apps_panel_title` now reads "App template" / "App-Vorlage" / "Modèle d'applications" /
+  "Plantilla de aplicaciones" (`auth.setupTemplate`), and the template card is "Practice"
+  (`auth.setupTemplate.practice`). Descriptions come from `auth.setupModuleDesc.*` in all four
+  languages (13 new catalogue keys, 2.796 total).
+- **Account step**: the duplicated password-rule box is gone (the reference states the rules once as
+  the muted line under the strength meter), so the block sequence is display name, username, account
+  type, profile picture, password, confirmation, offline notice, security question, answer.
+- **Appearance step**: the shared workspace panel header (title, subtitle, skip link) is back in both
+  optional steps, as the reference renders it on `wizardStep === 2` and `3`.
+- **Verification**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets --
+  -D warnings`, `cargo test -p socdof-ui` and `trunk build --release` green; hosted walkthrough in
+  both editions from the language card to the post-create screen, and password sign-in to the
+  desktop with the selected apps (contacts, calendar, calculator, widgets).
+- **Remaining, measured** (also in `docs/rust-parity-status.md`): appearance 510×628 vs 512×648,
+  account 1124 vs 1050 at 1280×1600 (both capped at 750 at 1280×800), taller app tiles
+  (138 vs 74), and no separate "stock" tile because Rust keeps stock inside Products.
+- **Evidence**: `docs/artifacts/gui-parity/rust-56-{language,welcome,account,appearance,apps,finish}-{light,dark}.png`,
+  `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png`,
+  `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.

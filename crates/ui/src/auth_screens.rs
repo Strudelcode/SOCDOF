@@ -46,6 +46,67 @@ pub const RECOVERY_QUESTION_IDS: [&str; 8] = [
 pub const BUSINESS_ONLY_MODULES: [&str; 5] =
     ["invoices", "accounting", "purchases", "pos", "support"];
 
+/// Curated app list of the setup apps step, in the order of the reference
+/// (`SETUP_MODULE_OPTIONS`).
+///
+/// Every entry maps to the app slug Rust actually ships: `calculator` and `widgets` are desktop
+/// apps, `therapy` is the practice module and `reports` is the tile the reference labels
+/// "Reports". The reference's `stock` entry has no Rust counterpart (stock lives inside Products).
+const SETUP_MODULE_TILES: [(&str, &str, &str); 12] = [
+    (
+        "invoices",
+        "settings_module_invoices",
+        "setup_module_desc_invoices",
+    ),
+    (
+        "accounting",
+        "settings_module_accounting",
+        "setup_module_desc_accounting",
+    ),
+    (
+        "contacts",
+        "settings_module_contacts",
+        "setup_module_desc_contacts",
+    ),
+    (
+        "products",
+        "settings_module_products",
+        "setup_module_desc_products",
+    ),
+    (
+        "purchases",
+        "settings_module_purchases",
+        "setup_module_desc_purchases",
+    ),
+    (
+        "calendar",
+        "settings_module_calendar",
+        "setup_module_desc_calendar",
+    ),
+    (
+        "calculator",
+        "app_calculator",
+        "setup_module_desc_calculator",
+    ),
+    (
+        "therapy",
+        "setup_module_practice",
+        "setup_module_desc_therapy",
+    ),
+    (
+        "support",
+        "settings_module_support",
+        "setup_module_desc_support",
+    ),
+    ("pos", "settings_module_pos", "setup_module_desc_pos"),
+    ("widgets", "app_widgets", "setup_module_desc_widgets"),
+    (
+        "reports",
+        "settings_module_reports",
+        "setup_module_desc_reports",
+    ),
+];
+
 const LANGUAGES: [(Language, &str, &str); 4] = [
     (Language::De, "DE", "setup_lang_de_subtitle"),
     (Language::En, "US", "setup_lang_en_subtitle"),
@@ -469,12 +530,9 @@ pub fn login(
                                 egui::Stroke::new(1.0_f32, kit::hairline_color(theme)),
                             );
                         }
+                        // The reference captions the strip with the whole display name.
                         let galley = ui.painter().layout(
-                            user.display_name
-                                .split_whitespace()
-                                .next()
-                                .unwrap_or_default()
-                                .to_owned(),
+                            user.display_name.clone(),
                             egui::FontId::proportional(11.0),
                             theme.palette.text,
                             140.0,
@@ -1111,6 +1169,10 @@ fn account_step(
     focus: &mut FocusState,
     state: &mut AuthState,
 ) {
+    // `space-y-3.5` of the reference is expressed with the explicit gaps below; egui's own vertical
+    // item spacing would add roughly 8 points between every label, field and panel and made the
+    // step about 70 points taller than the template.
+    ui.spacing_mut().item_spacing.y = 0.0;
     kit::field_label(ui, theme, texts.get("auth_display_name"), true);
     ui.add_space(4.0);
     kit::input(
@@ -1270,8 +1332,8 @@ fn account_step(
         );
     }
 
-    ui.add_space(12.0);
-    warning(ui, theme, texts.get("setup_password_warning"));
+    // The reference states the password rules once, as the muted line under the strength meter; an
+    // extra amber band here doubled that text and made the step taller than the template.
 
     // `auth.offlineNotice`: the reference explains the missing server right above the security
     // question, because that is where the recovery decision is taken.
@@ -1610,8 +1672,10 @@ fn appearance_step(
         // vertical item spacing would add roughly 8 points on top of every gap.
         ui.spacing_mut().item_spacing.y = 0.0;
         let width = ui.available_width();
-        // The legacy appearance step opens with `auth.setupAccent`; the workspace header with the
-        // skip link belongs to the apps step only.
+        // The reference wraps the appearance and the apps step in the same workspace panel, header
+        // and skip link included, so both steps carry the header block.
+        workspace_panel_header(ui, theme, texts, focus, state);
+        ui.add_space(10.0);
         section_label(ui, theme, Icon::Palette, texts.get("accent_title"));
         ui.add_space(2.0);
 
@@ -1791,7 +1855,7 @@ fn apps_step(
     texts: &UiTexts,
     focus: &mut FocusState,
     state: &mut AuthState,
-    store: &Store,
+    _store: &Store,
 ) {
     if state.setup_apps.is_empty() {
         state.setup_apps = template_apps_for(state.template_choice, state.account_type)
@@ -1805,6 +1869,9 @@ fn apps_step(
         ui.spacing_mut().item_spacing.y = 0.0;
         workspace_panel_header(ui, theme, texts, focus, state);
         ui.add_space(10.0);
+        // `auth.setupTemplate`: the reference labels the template row above the two cards.
+        section_row(ui, theme, texts.get("setup_apps_panel_title"), None);
+        ui.add_space(6.0);
         // The legacy cards hide business and retail for a personal account.
         let templates: Vec<_> = TEMPLATES
             .iter()
@@ -1847,16 +1914,16 @@ fn apps_step(
             Some(texts.get("setup_apps_hint")),
         );
         ui.add_space(8.0);
-        let modules = socdof_core::app_store::modules(store).unwrap_or_default();
-        let rows: Vec<_> = modules
+        // The reference offers a curated list (`SETUP_MODULE_OPTIONS`) instead of the whole module
+        // catalogue, in this order. "stock" has no Rust counterpart because stock lives inside
+        // Products; the reference's "feedback" tile is labelled "Reports" and maps to that module.
+        let rows: Vec<_> = SETUP_MODULE_TILES
             .iter()
-            .filter(|module| module.license != socdof_core::app_store::ModuleLicense::Locked)
-            .filter(|module| module_visible_for(state.account_type, module.module.as_str()))
+            .filter(|(slug, ..)| module_visible_for(state.account_type, slug))
             .collect();
         for row in rows.chunks(2) {
             kit::columns(ui, 10.0, 2, |ui, index, _| {
-                if let Some(module) = row.get(index) {
-                    let slug = module.module.as_str();
+                if let Some((slug, title_key, description_key)) = row.get(index).copied() {
                     let chrome = crate::chrome::app_chrome(slug);
                     let selected = state.setup_apps.iter().any(|item| item == slug);
                     if kit::app_tile(
@@ -1866,8 +1933,8 @@ fn apps_step(
                         slug,
                         chrome.icon,
                         crate::chrome::tint(chrome),
-                        texts.get(module.name_key),
-                        texts.get(module.description_key),
+                        texts.get(title_key),
+                        texts.get(description_key),
                         selected,
                     ) {
                         if selected {

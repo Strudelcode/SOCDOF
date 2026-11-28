@@ -324,6 +324,9 @@ fn locked_admin(now: i64) -> (Store, AuthState) {
     state
         .create_first_admin(&store, now)
         .expect("first administrator");
+    // The setup form ends on the sign-in screen, so the helper signs in before it locks.
+    state.password = "Socdof2026!".to_string();
+    state.login(&store, now).expect("sign in after setup");
     state.lock(now);
     (store, state)
 }
