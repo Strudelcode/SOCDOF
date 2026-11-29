@@ -10,8 +10,6 @@
 //! printable DOM; the mail draft uses the `mailto:`/EML route of the invoices screen, which the
 //! reference's purchases module does not have at all.
 
-use std::path::Path;
-
 use egui::{Context, RichText, ScrollArea};
 use socdof_core::domain::contact::Contact;
 use socdof_core::domain::mail;
@@ -334,9 +332,12 @@ impl PurchaseSheet {
             format!("{} {}", self.document_label, self.number),
             String::new(),
         ];
-        lines.extend(self.lines());
+        let mut sheet = self.lines();
+        // The signature lines close the draft, they are not repeated inside the sheet block.
+        let signature = sheet.split_off(sheet.len().saturating_sub(2));
+        lines.extend(sheet);
         lines.push(String::new());
-        lines.push(self.sign_purchaser.clone());
+        lines.extend(signature);
         lines.join("\n")
     }
 
@@ -485,7 +486,7 @@ pub fn dialogs(
                 texts.get("purchases_print_title"),
                 |ui| {
                     ScrollArea::vertical()
-                        .max_height(360.0)
+                        .max_height(560.0)
                         .auto_shrink([false, false])
                         .show(ui, |ui| draw_sheet(ui, theme, &sheet));
                     ui.add_space(8.0);
@@ -523,13 +524,13 @@ pub fn dialogs(
                                     path.push_str(".pdf");
                                 }
                                 actions.path = path.clone();
-                                match std::fs::write(
-                                    Path::new(&path),
-                                    sheet.pdf(texts.get("purchases_print_title")),
+                                match crate::file_save::save_document(
+                                    &path,
+                                    &sheet.pdf(texts.get("purchases_print_title")),
                                 ) {
-                                    Ok(()) => {
+                                    Ok(saved) => {
                                         actions.notice = Some(format!(
-                                            "{} {path}",
+                                            "{} {saved}",
                                             texts.get("purchases_print_saved")
                                         ));
                                     }
@@ -622,6 +623,29 @@ pub fn dialogs(
                             ui,
                             theme,
                             focus,
+                            texts.get("purchases_mail_send"),
+                            ButtonVariant::Primary,
+                        )
+                        .activated
+                        {
+                            let url = mail::mailto_url(
+                                &actions.recipient,
+                                &actions.subject,
+                                &actions.body,
+                            );
+                            if crate::file_save::open_mail_draft(&url) {
+                                actions.notice =
+                                    Some(texts.get("purchases_mail_opened").to_string());
+                            } else {
+                                ctx.output_mut(|output| output.copied_text = url);
+                                actions.notice =
+                                    Some(texts.get("purchases_mail_copied").to_string());
+                            }
+                        }
+                        if button(
+                            ui,
+                            theme,
+                            focus,
                             texts.get("purchases_mail_copy_eml"),
                             ButtonVariant::Secondary,
                         )
@@ -662,7 +686,7 @@ pub fn dialogs(
 }
 
 fn draw_sheet(ui: &mut egui::Ui, theme: &Theme, sheet: &PurchaseSheet) {
-    ui.set_width(520.0);
+    ui.set_width(560.0);
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.label(RichText::new(&sheet.company_name).size(18.0).strong());
@@ -756,6 +780,7 @@ fn draw_sheet(ui: &mut egui::Ui, theme: &Theme, sheet: &PurchaseSheet) {
             for row in &sheet.rows {
                 ui.label(RichText::new(row.position.to_string()).size(FONT_SMALL));
                 ui.vertical(|ui| {
+                    ui.set_min_width(230.0);
                     ui.label(RichText::new(&row.name).size(FONT_SMALL).strong());
                     if !row.sku.is_empty() {
                         ui.label(
@@ -772,53 +797,42 @@ fn draw_sheet(ui: &mut egui::Ui, theme: &Theme, sheet: &PurchaseSheet) {
             }
         });
     ui.add_space(10.0);
+    ui.label(RichText::new(&sheet.notes_title).size(FONT_SMALL).strong());
+    ui.label(
+        RichText::new(&sheet.note)
+            .size(FONT_SMALL)
+            .color(theme.palette.text_muted),
+    );
+    ui.add_space(6.0);
+    let width = ui.available_width();
     ui.horizontal(|ui| {
+        ui.add_space((width - 170.0).max(0.0));
         ui.vertical(|ui| {
-            ui.label(RichText::new(&sheet.notes_title).size(FONT_SMALL).strong());
             ui.label(
-                RichText::new(&sheet.note)
+                RichText::new(format!("{}: {}", sheet.gross_label, sheet.gross))
                     .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
+                    .strong(),
             );
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new(format!("{}: {}", sheet.net_label, sheet.net)).size(FONT_SMALL),
-                );
-                ui.label(
-                    RichText::new(format!("{}: {}", sheet.tax_label, sheet.tax)).size(FONT_SMALL),
-                );
-                ui.label(
-                    RichText::new(format!("{}: {}", sheet.gross_label, sheet.gross))
-                        .size(FONT_SMALL)
-                        .strong(),
-                );
-            });
+            ui.label(RichText::new(format!("{}: {}", sheet.tax_label, sheet.tax)).size(FONT_SMALL));
+            ui.label(RichText::new(format!("{}: {}", sheet.net_label, sheet.net)).size(FONT_SMALL));
         });
     });
-    ui.add_space(14.0);
+    ui.add_space(8.0);
     ui.separator();
-    ui.add_space(10.0);
+    ui.add_space(6.0);
     ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.add_space(8.0);
-            ui.separator();
-            ui.label(
-                RichText::new(&sheet.sign_purchaser)
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            );
-        });
-        ui.vertical(|ui| {
-            ui.add_space(8.0);
-            ui.separator();
-            ui.label(
-                RichText::new(&sheet.sign_vendor)
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            );
-        });
+        for label in [&sheet.sign_purchaser, &sheet.sign_vendor] {
+            ui.vertical(|ui| {
+                ui.set_width(260.0);
+                ui.add_space(6.0);
+                ui.separator();
+                ui.label(
+                    RichText::new(label)
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+            });
+        }
     });
 }
 

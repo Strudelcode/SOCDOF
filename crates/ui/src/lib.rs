@@ -39,6 +39,7 @@ pub mod desktop;
 pub mod display;
 pub mod documentation;
 pub mod editor;
+pub mod file_save;
 pub mod fleet;
 pub mod focus;
 pub mod form;

@@ -3331,12 +3331,15 @@ version = "26.0.0"
 dependencies = [
  "eframe",
  "egui",
+ "js-sys",
  "png",
  "rfd",
  "serde",
  "serde_json",
  "socdof-core",
  "uuid",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

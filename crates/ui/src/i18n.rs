@@ -1561,6 +1561,8 @@ pub const UI_KEYS: &[&str] = &[
     "purchases_mail_body",
     "purchases_mail_copied",
     "purchases_mail_copy_eml",
+    "purchases_mail_opened",
+    "purchases_mail_send",
     "purchases_mail_copy_mailto",
     "purchases_mail_recipient",
     "purchases_mail_subject",

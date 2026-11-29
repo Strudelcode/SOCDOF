@@ -3282,6 +3282,37 @@ reference build itself, measured through the browser DOM.
   `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png`,
   `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.
 
+## 16.39 Purchase order sheet in the browser: download, mail draft, seed harness (2026-11-29)
+
+- **Blocker found live**: the sheet saved through `std::fs::write`, which a WebAssembly host cannot do —
+  the browser reported "PDF konnte nicht geschrieben werden". A canvas app also has no `window.print()`
+  and the mail dialog only copied its draft into a text buffer.
+- **Change**: `crates/ui/src/file_save.rs` is the host split. The web host hands the same bytes to a
+  `Blob` object URL and a hidden `<a download>` (browsers place the file in the download folder and
+  report the file name), the desktop host keeps writing the typed path. `mail::plain_eml` +
+  `mail::mailto_url` feed a new "E-Mail senden" button that opens the draft through `window.open`, with
+  the clipboard copy as the desktop fallback.
+- **Reproducible capture**: `cargo run -p socdof-ui --bin socdof-ui-seed-sheet -- target/purchase-sheet.snapshot`
+  writes the app's own database image (single administrator with auto login, company profile, supplier,
+  product and the reference order) through `Store`; the capture only injects those bytes into the
+  IndexedDB key `socdof/app/sqlite` and reloads, so no wizard clicking is needed.
+- **Sheet fixes the live run exposed**: the mail body repeated the signature block and printed double
+  colons (labels carried one already), the item column wrapped mid-word and the totals overlapped the
+  notes box. Notes and totals now stack, the totals are right aligned, the signature lines sit in two
+  equal columns and the preview scrolls at 560 px so the whole sheet fits.
+- **Verified in the running browser**: the order opens from the seeded image, "Beleg drucken" produced
+  `Bestellung-PO-2026-0001.pdf` (3106 bytes, contains PO/2026/0001, Nordlicht Handels GmbH, 125,00 €
+  and 148,75 €), "E-Mail senden" opened a 999 character `mailto:` draft to einkauf@nordlicht.example
+  with subject and the full body. Evidence: `rust-60-purchase-sheet-print.png`,
+  `purchase-sheet-60-side-by-side.png`, `rust-60-purchase-order-po-2026-0001.pdf`.
+- **Remaining visual differences to the reference**: Inter vs the egui default font, `125.00 €` vs the
+  locale `125,00 €`, the reference boxes notes and totals side by side with borders while the edition
+  stacks them, the reference header carries a "Print Now" toolbar and its own badge block, and the
+  edition sheet scrolls inside the window instead of overlaying the desktop.
+- **Gates**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+  `cargo test -p socdof-ui` (478 lib plus the integration suites), `trunk build --release`, catalogue
+  2.839 keys, both preview URLs 200.
+
 ## 16.38 Purchase order sheet: print PDF and mail draft (2026-11-29)
 
 - **Reference**: `PurchasesModule.tsx` (print modal from the detail toolbar) renders the sheet as DOM

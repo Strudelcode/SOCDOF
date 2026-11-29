@@ -38,5 +38,14 @@ name = "socdof-ui-preview"
 path = "src/bin/preview.rs"
 
 [[bin]]
+name = "socdof-ui-seed-sheet"
+path = "src/bin/seed_sheet.rs"
+
+[[bin]]
 name = "socdof-ui-catalogue"
 path = "src/bin/catalogue.rs"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys.workspace = true
+wasm-bindgen.workspace = true
+web-sys.workspace = true

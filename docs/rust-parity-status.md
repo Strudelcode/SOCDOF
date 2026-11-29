@@ -130,7 +130,8 @@ mit ≥98 % Pixel-Übereinstimmung und ≥0,90 SSIM vor (`docs/parity`); die üb
 - [x] Ersteinrichtung: System-Theme im Web-Host (`prefers_dark`, `set_theme_mode`, Start im
       System-Theme), Pflichtfeld-Hinweis in jedem Schritt, Offline-Hinweis auf dem Kontoschritt,
       Bezeichner wie in der Vorlage (UI `crates/ui/src/auth_screens.rs`), Beleg `rust-53`
-- [x] **Einkauf** ist portiert (`crates/ui/src/purchases.rs`, `purchase_sheet.rs`): Duplizieren, Bestell-KPIs, DIN-A4-Belegdruck und E-Mail-Entwurf; offen bleibt nur der Browser-Druckdialog der Vorlage (ersetzt durch die PDF-Datei)
+- [x] **Einkauf** ist im Browser belegt: Seed-Abbild, Beleg-Vorschau, PDF-Download und `mailto`-Entwurf
+      laufen live (`docs/artifacts/gui-parity/purchase-sheet-60-side-by-side.png`). **Einkauf** ist portiert (`crates/ui/src/purchases.rs`, `purchase_sheet.rs`): Duplizieren, Bestell-KPIs, DIN-A4-Belegdruck und E-Mail-Entwurf; offen bleibt nur der Browser-Druckdialog der Vorlage (ersetzt durch die PDF-Datei)
 - [x] **Kalender & Termine** sind portiert (`crates/ui/src/appointments.rs`, Schema v23, Beleg `rust-49`); offen bleiben Google-Sync, Browser-Druck und die mobilen Sheets
 - [x] **Tabellenkalkulation `table`** ist portiert (`crates/ui/src/table.rs`, Schema v22, Beleg `rust-48`); offen bleibt nur der in der Vorlage ungenutzte Vorlagen-Speicher
 
