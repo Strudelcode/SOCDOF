@@ -2842,5 +2842,9 @@
   "start_pinned": "Pinned apps",
   "start_all_apps": "All apps",
   "start_fullscreen": "Fullscreen",
-  "start_theme": "Switch theme"
+  "start_theme": "Switch theme",
+  "settings_group_display": "Display & screens",
+  "settings_group_company": "Company & workflow",
+  "settings_group_system": "System & personalization",
+  "settings_group_accounts": "Accounts & profiles"
 }

@@ -1815,7 +1815,7 @@ fn settings_tabs(
     selected: &mut usize,
 ) -> bool {
     let mut changed = false;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         for (index, tab) in SettingsTab::ALL.iter().copied().enumerate() {
             let active = index == *selected;
@@ -1901,7 +1901,75 @@ fn settings_tabs(
 
 /// Renders the settings screen.
 /// Draws settings into an existing UI so it can be hosted inside a desktop window.
-/// Desktop-width Settings navigation: a compact sidebar with selected and keyboard states.
+/// Width of the desktop settings sidebar, measured on the reference window.
+///
+/// The reference card is 232 points wide with thirteen points of padding, so its entries are 206
+/// points wide and 32 points high (`DesktopWindowWorkspace.tsx`, settings hub sidebar).
+pub const SETTINGS_SIDEBAR_WIDTH: f32 = 206.0;
+/// Height of one sidebar entry.
+pub const SETTINGS_SIDEBAR_ROW: f32 = 32.0;
+
+/// Sidebar groups in the reference order (`ANZEIGE & BILDSCHIRME`, `UNTERNEHMEN & WORKFLOW`,
+/// `SYSTEM & PERSONALISIERUNG`, `KONTEN & PROFILE`).
+fn settings_groups() -> [(&'static str, &'static [SettingsTab]); 4] {
+    [
+        ("settings_group_display", &[SettingsTab::Display]),
+        (
+            "settings_group_company",
+            &[
+                SettingsTab::General,
+                SettingsTab::Payments,
+                SettingsTab::Letterhead,
+            ],
+        ),
+        (
+            "settings_group_system",
+            &[
+                SettingsTab::Appearance,
+                SettingsTab::Language,
+                SettingsTab::Shortcuts,
+                SettingsTab::Audio,
+                SettingsTab::Security,
+                SettingsTab::Backup,
+            ],
+        ),
+        (
+            "settings_group_accounts",
+            &[
+                SettingsTab::Users,
+                SettingsTab::Roles,
+                SettingsTab::Updates,
+                SettingsTab::Portable,
+            ],
+        ),
+    ]
+}
+
+/// Shortens a label until it fits `max_width` and appends an ellipsis.
+///
+/// The reference sidebar truncates its entries the same way (`Zahlungsmethoden & Te…`), which is
+/// what keeps every language inside the 206 point column.
+fn settings_fitted_label(
+    painter: &egui::Painter,
+    text: &str,
+    font: FontId,
+    color: egui::Color32,
+    max_width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut label = text.to_owned();
+    let mut galley = painter.layout_no_wrap(label.clone(), font.clone(), color);
+    while galley.size().x > max_width && !label.is_empty() {
+        label.pop();
+        galley = painter.layout_no_wrap(format!("{label}…"), font.clone(), color);
+    }
+    galley
+}
+
+/// Draws the desktop settings sidebar with the reference metrics.
+///
+/// The reference runs a 232 point card of 206 x 32 entries grouped under four captions, with the
+/// selected entry filled in the accent colour. Labels are truncated instead of clipped, so no
+/// language can push an entry past the card.
 fn settings_sidebar(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -1911,96 +1979,94 @@ fn settings_sidebar(
 ) -> bool {
     let mut changed = false;
     card(ui, theme, |ui| {
-        ui.horizontal(|ui| {
-            Icon::Settings.draw(
-                ui.painter(),
-                egui::Rect::from_min_size(ui.cursor().min, Vec2::splat(18.0)),
-                theme.accent_text(),
-                1.6,
-            );
-            ui.add_space(24.0);
-            ui.label(RichText::new(texts.get("settings_title")).family(crate::theme::semibold()));
-        });
-        ui.add_space(10.0);
-        for (index, tab) in SettingsTab::ALL.iter().copied().enumerate() {
-            let active = index == *selected;
-            let label = texts.get(tab.label_key());
-            let row_width = ui.available_width();
-            let (rect, response) =
-                ui.allocate_exact_size(Vec2::new(row_width, 36.0), Sense::click());
-            let focused = focus.register(response.id);
-            if response.clicked() {
-                focus.set_focus(Some(response.id));
+        ui.set_width(SETTINGS_SIDEBAR_WIDTH);
+        for (group, (caption, tabs)) in settings_groups().iter().enumerate() {
+            if group > 0 {
+                ui.add_space(14.0);
             }
-            let activated = response.clicked() || focus.activate(response.id);
-            if active || response.hovered() || focused {
-                ui.painter().rect(
-                    rect,
-                    egui::Rounding::same(8.0),
-                    if active {
-                        theme.accent.light
-                    } else {
-                        theme.palette.surface_muted
-                    },
-                    Stroke::new(
-                        if active { 1.0_f32 } else { 0.0_f32 },
+            let caption_galley = ui.painter().layout_no_wrap(
+                texts.get(caption).to_uppercase(),
+                FontId::new(11.0, crate::theme::semibold()),
+                theme.palette.text_muted,
+            );
+            let (caption_rect, _) =
+                ui.allocate_exact_size(Vec2::new(SETTINGS_SIDEBAR_WIDTH, 17.0), Sense::hover());
+            ui.painter().galley(
+                egui::Pos2::new(
+                    caption_rect.left() + 10.0,
+                    caption_rect.center().y - caption_galley.size().y / 2.0,
+                ),
+                caption_galley,
+                theme.palette.text_muted,
+            );
+            ui.add_space(6.0);
+            for tab in tabs.iter().copied() {
+                let index = tab.index();
+                let active = index == *selected;
+                let (rect, response) = ui.allocate_exact_size(
+                    Vec2::new(SETTINGS_SIDEBAR_WIDTH, SETTINGS_SIDEBAR_ROW),
+                    Sense::click(),
+                );
+                let focused = focus.register(response.id);
+                if response.clicked() {
+                    focus.set_focus(Some(response.id));
+                }
+                let activated = response.clicked() || focus.activate(response.id);
+                if active || response.hovered() || focused {
+                    ui.painter().rect_filled(
+                        rect,
+                        egui::Rounding::same(12.0),
                         if active {
-                            theme.accent.border
+                            theme.accent.base
                         } else {
-                            egui::Color32::TRANSPARENT
+                            theme.palette.surface_muted
+                        },
+                    );
+                }
+                let color = if active {
+                    egui::Color32::WHITE
+                } else {
+                    theme.palette.text_muted
+                };
+                tab_icon(tab).draw(
+                    ui.painter(),
+                    egui::Rect::from_center_size(
+                        egui::Pos2::new(rect.left() + 20.0, rect.center().y),
+                        Vec2::splat(16.0),
+                    ),
+                    color,
+                    1.5,
+                );
+                let galley = settings_fitted_label(
+                    ui.painter(),
+                    texts.get(tab.label_key()),
+                    FontId::new(
+                        FONT_SMALL,
+                        if active {
+                            crate::theme::semibold()
+                        } else {
+                            egui::FontFamily::Proportional
                         },
                     ),
+                    color,
+                    SETTINGS_SIDEBAR_WIDTH - 42.0,
                 );
-            }
-            let color = if active {
-                theme.accent_text()
-            } else {
-                theme.palette.text_muted
-            };
-            tab_icon(tab).draw(
-                ui.painter(),
-                egui::Rect::from_center_size(
-                    egui::Pos2::new(rect.left() + 17.0, rect.center().y),
-                    Vec2::splat(16.0),
-                ),
-                color,
-                1.5,
-            );
-            let galley = ui.painter().layout_no_wrap(
-                label.to_owned(),
-                FontId::new(
-                    FONT_SMALL,
-                    if active {
-                        crate::theme::semibold()
-                    } else {
-                        egui::FontFamily::Proportional
-                    },
-                ),
-                if active {
-                    theme.palette.text
-                } else {
-                    theme.palette.text_muted
-                },
-            );
-            ui.painter().galley(
-                egui::Pos2::new(rect.left() + 32.0, rect.center().y - galley.size().y / 2.0),
-                galley,
-                if active {
-                    theme.palette.text
-                } else {
-                    theme.palette.text_muted
-                },
-            );
-            if focused {
-                ui.painter().rect_stroke(
-                    rect.expand(1.0),
-                    egui::Rounding::same(9.0),
-                    Stroke::new(1.5_f32, theme.accent.base),
+                ui.painter().galley(
+                    egui::Pos2::new(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0),
+                    galley,
+                    color,
                 );
-            }
-            if activated && !active {
-                *selected = index;
-                changed = true;
+                if focused {
+                    ui.painter().rect_stroke(
+                        rect,
+                        egui::Rounding::same(12.0),
+                        Stroke::new(1.5_f32, theme.accent.base),
+                    );
+                }
+                if activated && !active {
+                    *selected = index;
+                    changed = true;
+                }
             }
         }
     });
@@ -2169,12 +2235,14 @@ pub fn settings_content(
         messages(ui, theme, texts, state);
         ui.add_space(6.0);
 
-        let wide_layout = ui.available_width() >= 980.0;
+        // The reference keeps its 232 point sidebar even in an 896 point window; only narrow
+        // phone-sized hosts fall back to the compact strip.
+        let wide_layout = ui.available_width() >= 640.0;
         let mut selected = state.tab.index();
         if wide_layout {
             ui.horizontal(|ui| {
                 ui.allocate_ui_with_layout(
-                    Vec2::new(214.0, 560.0),
+                    Vec2::new(SETTINGS_SIDEBAR_WIDTH + 28.0, 560.0),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         if settings_sidebar(ui, theme, focus, texts, &mut selected) {
@@ -2190,16 +2258,11 @@ pub fn settings_content(
                 });
             });
         } else {
-            // Width must fill the row, but the height has to shrink to the tab strip:
-            // a non-shrinking height made the strip claim the whole remaining viewport
-            // and pushed the section heading and its content below the visible area.
-            egui::ScrollArea::horizontal()
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    if settings_tabs(ui, theme, focus, texts, &mut selected) {
-                        state.set_tab(SettingsTab::from_index(selected));
-                    }
-                });
+            // Narrow hosts wrap the strip instead of scrolling it, so no tab can ever be clipped
+            // (the reference truncates and scrolls its sidebar entries, never a tab row).
+            if settings_tabs(ui, theme, focus, texts, &mut selected) {
+                state.set_tab(SettingsTab::from_index(selected));
+            }
             ui.add_space(10.0);
             settings_section_heading(ui, theme, texts, state.tab);
             ui.add_space(12.0);
@@ -5242,6 +5305,55 @@ impl SettingsState {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn no_settings_label_exceeds_the_sidebar_column_in_any_language() {
+        use socdof_core::domain::settings::Language;
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let budget = SETTINGS_SIDEBAR_WIDTH - 42.0;
+        let mut widest: Vec<(Language, f32, String)> = Vec::new();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let painter = ui.painter();
+                for language in [Language::De, Language::En, Language::Fr, Language::Es] {
+                    let texts = crate::i18n::UiTexts::embedded(language).expect("catalogue");
+                    let mut max = 0.0_f32;
+                    let mut worst = String::new();
+                    for tab in SettingsTab::ALL {
+                        for family in [egui::FontFamily::Proportional, crate::theme::semibold()] {
+                            let galley = settings_fitted_label(
+                                painter,
+                                texts.get(tab.label_key()),
+                                FontId::new(FONT_SMALL, family),
+                                egui::Color32::BLACK,
+                                budget,
+                            );
+                            assert!(
+                                galley.size().x <= budget + 0.5,
+                                "{language:?} clips {} at {:.1} points",
+                                texts.get(tab.label_key()),
+                                galley.size().x
+                            );
+                            if galley.size().x > max {
+                                max = galley.size().x;
+                                worst = texts.get(tab.label_key()).to_owned();
+                            }
+                        }
+                    }
+                    eprintln!("{language:?} widest {max:.1} of {budget:.0} :: {worst}");
+                    widest.push((language, max, worst));
+                }
+            });
+        });
+        // All four catalogues stay inside the measured column; the grid never clips a label.
+        for (language, width, label) in &widest {
+            assert!(
+                *width <= budget + 0.5,
+                "{language:?} {label} is {width:.1} points wide"
+            );
+        }
+    }
     use super::*;
     use crate::theme::Appearance;
 

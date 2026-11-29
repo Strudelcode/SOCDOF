@@ -540,6 +540,22 @@ impl WindowManager {
         };
     }
 
+    /// Keeps every open window inside the work area.
+    ///
+    /// The reference window manager never lets a window cover the taskbar, not even after the
+    /// host viewport shrank while a maximized window was open.
+    pub fn clamp_to_work_area(&mut self, work_area: Rect) {
+        for window in &mut self.windows {
+            if let Some(restore) = window.restore_rect.as_mut() {
+                *restore = clamp_rect(*restore, work_area);
+            }
+            let mut rect = window.rect.intersect(work_area);
+            rect.set_width(rect.width().max(WINDOW_MIN_WIDTH).min(work_area.width()));
+            rect.set_height(rect.height().max(WINDOW_MIN_HEIGHT).min(work_area.height()));
+            window.rect = clamp_rect(rect, work_area);
+        }
+    }
+
     /// Moves a window, keeping it inside the work area.
     pub fn move_by(&mut self, app: AppId, delta: Vec2, work_area: Rect) {
         let Some(window) = self.windows.iter_mut().find(|window| window.app == app) else {
@@ -2696,6 +2712,7 @@ fn desktop_impl(
     } = frame;
     let screen = ctx.screen_rect();
     let area = work_area(screen);
+    windows.clamp_to_work_area(area);
     let mut outcome = DesktopOutcome::default();
     if shell.start.is_open() && shell.start.accounts().is_empty() {
         if let Ok(users) = store.list_users() {

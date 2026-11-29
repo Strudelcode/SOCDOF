@@ -2842,5 +2842,9 @@
   "start_pinned": "Aplicaciones fijadas",
   "start_all_apps": "Todas las aplicaciones",
   "start_fullscreen": "Pantalla completa",
-  "start_theme": "Cambiar tema"
+  "start_theme": "Cambiar tema",
+  "settings_group_display": "Pantalla & pantallas",
+  "settings_group_company": "Empresa & flujo",
+  "settings_group_system": "Sistema & personalización",
+  "settings_group_accounts": "Cuentas & perfiles"
 }

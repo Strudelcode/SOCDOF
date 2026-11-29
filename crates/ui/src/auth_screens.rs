@@ -5,7 +5,7 @@
 //! clock/avatar sign-in screen. State and core calls stay in [`crate::auth`]; this module paints and
 //! reports what the user asked for.
 
-use egui::{Align, FontFamily, FontId, Layout, Pos2, Rect, RichText, Ui, Vec2};
+use egui::{Align, FontFamily, FontId, Layout, Pos2, Rect, RichText, Sense, Ui, Vec2};
 use socdof_core::domain::settings::{Language, ThemeMode};
 use socdof_core::domain::user::User;
 use socdof_core::store::Store;
@@ -269,6 +269,115 @@ fn tint(value: u32) -> egui::Color32 {
     )
 }
 
+/// Shortens a lock screen caption until it fits `max_width`, appending an ellipsis.
+fn lock_caption(
+    painter: &egui::Painter,
+    text: &str,
+    size: f32,
+    color: egui::Color32,
+    max_width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let font = FontId::proportional(size);
+    let mut label = text.to_owned();
+    let mut galley = painter.layout_no_wrap(label.clone(), font.clone(), color);
+    while galley.size().x > max_width && !label.is_empty() {
+        label.pop();
+        galley = painter.layout_no_wrap(format!("{label}…"), font.clone(), color);
+    }
+    galley
+}
+
+/// Draws the lock screen password pill and its submit square at the measured reference geometry.
+///
+/// The reference pill is 368 x 50 points with a 16 point radius, a 14 point placeholder and a
+/// 36 x 36 submit square of 12 point radius inset six points from the right edge.
+fn lock_password_field(
+    ui: &mut Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    state: &mut AuthState,
+    rect: Rect,
+    remaining: i64,
+    sign_in: &mut bool,
+) {
+    let painter = ui.painter().clone();
+    painter.rect(
+        rect,
+        egui::Rounding::same(16.0),
+        egui::Color32::from_black_alpha(115),
+        egui::Stroke::new(1.0_f32, egui::Color32::from_white_alpha(51)),
+    );
+    let arrow = Rect::from_center_size(
+        Pos2::new(rect.right() - 24.0, rect.center().y),
+        Vec2::splat(36.0),
+    );
+    let edit_rect = Rect::from_min_max(
+        Pos2::new(rect.left() + 16.0, rect.top() + 13.0),
+        Pos2::new(arrow.left() - 12.0, rect.bottom() - 13.0),
+    );
+    let id = egui::Id::new("socdof-lock-password");
+    if ui.memory(|memory| memory.has_focus(id)) {
+        painter.rect_stroke(
+            rect.expand(1.0),
+            egui::Rounding::same(17.0),
+            egui::Stroke::new(2.0_f32, egui::Color32::from_white_alpha(102)),
+        );
+    }
+    // `Ui::put` scopes the editor to the measured rectangle; a plain child UI would let egui
+    // treat the field as clipped and drop the typed characters.
+    let response = ui.put(
+        edit_rect,
+        egui::TextEdit::singleline(&mut state.password)
+            .id(id)
+            .password(true)
+            .hint_text(
+                RichText::new(texts.get("auth_password"))
+                    .size(14.0)
+                    .color(with_alpha(theme.palette.text, 130)),
+            )
+            .frame(false)
+            .desired_width(f32::INFINITY)
+            .font(FontId::proportional(14.0))
+            .text_color(theme.palette.text),
+    );
+    // The reference focuses the field as soon as the screen appears.
+    if state.password.is_empty()
+        && !response.has_focus()
+        && ui.memory(|memory| memory.focused().is_none())
+    {
+        ui.memory_mut(|memory| memory.request_focus(id));
+    }
+    let submit = ui.interact(arrow, ui.id().with("socdof-lock-submit"), Sense::click());
+    let enabled = remaining == 0;
+    if submit.hovered() && enabled {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    painter.rect(
+        arrow,
+        egui::Rounding::same(12.0),
+        egui::Color32::from_white_alpha(if !enabled {
+            20
+        } else if submit.hovered() {
+            72
+        } else {
+            51
+        }),
+        egui::Stroke::NONE,
+    );
+    Icon::ChevronRight.draw(
+        &painter,
+        Rect::from_center_size(arrow.center(), Vec2::splat(16.0)),
+        egui::Color32::from_white_alpha(if enabled { 255 } else { 90 }),
+        1.8,
+    );
+    if submit.clicked() && enabled {
+        *sign_in = true;
+    }
+    if enabled && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+        *sign_in = true;
+    }
+}
+
 /// Draws the sign-in screen and reports the chosen action through the state.
 #[allow(clippy::too_many_arguments)]
 pub fn login(
@@ -301,10 +410,9 @@ pub fn login(
     let mut recover = false;
     let mut switch_to: Option<String> = None;
     let mut clear_user = false;
-    let mut quick_desktop = false;
     let security = socdof_core::auth_security::load(store).unwrap_or_default();
-    // The reference shows the auto-login notice while exactly one account exists.
-    let auto_login_card = security.auto_login_single_user && active.len() == 1 && !state.other_user;
+    // The reference lock screen never advertises auto-login; the setting only affects the boot.
+    let _ = &security;
     let account_avatars: Vec<(Uuid, Option<crate::wallpaper::CustomWallpaper>)> = active
         .iter()
         .map(|user| (user.id, state.avatar_for(store, user.id)))
@@ -327,39 +435,59 @@ pub fn login(
     // is running.
     let remaining = state.lockout_seconds(now);
 
-    let top = ((ui.available_height() - 560.0) * 0.22).max(8.0);
-    ui.add_space(top);
-    kit::centered(ui, 520.0, |ui| {
-        ui.vertical_centered(|ui| {
+    // Geometry measured on the reference lock screen at 896 x 961 (CSS points): clock line 60,
+    // date 132, avatar 349, display name 463, password pill 515.5 x 368 x 50, recovery link 613.5
+    // and the account strip 845 high, 32 above the bottom edge. Anchoring every block to the
+    // screen keeps the centres and gaps identical instead of letting flow spacing drift.
+    let screen = ui.ctx().screen_rect();
+    let scale = (screen.height() / 961.0).clamp(0.7, 1.0);
+    let mid = screen.center().x;
+    let slot = |top: f32, width: f32, height: f32| {
+        egui::Rect::from_min_size(
+            Pos2::new(mid - width * scale * 0.5, screen.top() + top * scale),
+            Vec2::new(width * scale, height * scale),
+        )
+    };
+    ui.allocate_ui_at_rect(slot(60.0, 520.0, 72.0), |ui| {
+        ui.with_layout(Layout::top_down(Align::Center), |ui| {
             ui.label(
                 RichText::new(state.clock.sign_in_time(now))
-                    .size(36.0)
+                    .size(60.0 * scale)
                     .family(crate::theme::light())
                     .color(theme.palette.text),
             );
+        });
+    });
+    ui.allocate_ui_at_rect(slot(130.0, 520.0, 24.0), |ui| {
+        ui.with_layout(Layout::top_down(Align::Center), |ui| {
             ui.label(
                 RichText::new(state.clock.sign_in_date(now))
-                    .size(12.0)
+                    .size(16.0 * scale)
                     .family(crate::theme::semibold())
                     .color(crate::tokens::with_alpha(theme.palette.text, 217)),
             );
-            // The legacy screen centres the account block in the space below the clock.
-            ui.add_space((ui.available_height() * 0.22).max(28.0));
-            let (name, initials) = match &selected {
-                Some(user) => (user.display_name.clone(), kit::initials(&user.display_name)),
-                None => (texts.get("auth_other_user").to_string(), String::new()),
-            };
+        });
+    });
+    let (name, initials) = match &selected {
+        Some(user) => (user.display_name.clone(), kit::initials(&user.display_name)),
+        None => (texts.get("auth_other_user").to_string(), String::new()),
+    };
+    ui.allocate_ui_at_rect(slot(349.0, 96.0, 92.0), |ui| {
+        ui.with_layout(Layout::top_down(Align::Center), |ui| {
             kit::avatar(
                 ui,
                 theme,
                 selected_avatar.as_ref().or(state.avatar.as_ref()),
                 &initials,
-                80.0,
+                92.0 * scale,
             );
-            ui.add_space(14.0);
+        });
+    });
+    ui.allocate_ui_at_rect(slot(461.0, 520.0, 34.0), |ui| {
+        ui.with_layout(Layout::top_down(Align::Center), |ui| {
             ui.label(
                 RichText::new(&name)
-                    .size(20.0)
+                    .size(24.0 * scale)
                     .family(crate::theme::semibold())
                     .color(theme.palette.text),
             );
@@ -370,122 +498,61 @@ pub fn login(
                         .color(with_alpha(theme.palette.text, 166)),
                 );
             }
-            ui.add_space(14.0);
-            if auto_login_card {
-                // `auth.autologin_active_notice` card with the "Direkt zum Desktop" shortcut.
-                egui::Frame::none()
-                    .fill(egui::Color32::from_white_alpha(38))
-                    .rounding(egui::Rounding::same(16.0))
-                    .inner_margin(egui::Margin::symmetric(10.0, 8.0))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(texts.get("auth_autologin_notice"))
-                                    .size(11.0)
-                                    .color(theme.palette.text),
-                            );
-                            let button = egui::Button::new(
-                                RichText::new(format!(
-                                    "{} \u{2192}",
-                                    texts.get("auth_autologin_quick_enter")
-                                ))
-                                .size(11.0)
-                                .strong()
-                                .color(theme.palette.text),
-                            )
-                            .fill(egui::Color32::from_white_alpha(56))
-                            .rounding(egui::Rounding::same(10.0));
-                            if ui.add(button).clicked() {
-                                quick_desktop = true;
-                            }
-                        });
-                    });
-                ui.add_space(8.0);
-            }
-            kit::centered(ui, 324.0, |ui| {
-                if state.other_user {
-                    kit::input(
-                        ui,
-                        theme,
-                        focus,
-                        &mut state.username,
-                        texts.get("auth_username"),
-                        texts.get("auth_username"),
-                    );
-                    ui.add_space(8.0);
-                }
-                if let Some(label) = continue_label.as_deref() {
-                    // A passwordless account has no password field; the reference shows a single
-                    // "continue as" button instead.
-                    if kit::primary_button(ui, theme, focus, label) {
-                        sign_in = true;
-                    }
-                    return;
-                }
-                let field = kit::password_input(
-                    ui,
-                    theme,
-                    focus,
-                    &mut state.password,
-                    texts.get("auth_password"),
-                    texts.get("auth_password_hint"),
-                    kit::PasswordField {
-                        autofocus: true,
-                        enabled: remaining == 0,
-                        ..Default::default()
-                    },
-                );
-                let frame = field.rect.expand2(Vec2::new(12.0, 11.0));
-                let arrow = egui::Rect::from_center_size(
-                    Pos2::new(frame.right() - 24.0, frame.center().y),
-                    Vec2::splat(34.0),
-                );
-                if remaining == 0 {
-                    if kit::overlay_circle_button(
-                        ui,
-                        theme,
-                        focus,
-                        arrow,
-                        Icon::ChevronRight,
-                        texts.get("auth_sign_in"),
-                    ) {
-                        sign_in = true;
-                    }
-                } else {
-                    // `disabled:opacity-30` of the legacy submit button.
-                    ui.painter().circle_filled(
-                        arrow.center(),
-                        17.0,
-                        egui::Color32::from_white_alpha(40),
-                    );
-                    Icon::ChevronRight.draw(
-                        ui.painter(),
-                        egui::Rect::from_center_size(arrow.center(), Vec2::splat(18.0)),
-                        egui::Color32::from_white_alpha(90),
-                        1.6,
-                    );
+        });
+    });
+    if state.other_user {
+        ui.allocate_ui_at_rect(slot(404.0, 260.0, 34.0), |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut state.username)
+                    .id(egui::Id::new("socdof-lock-username"))
+                    .hint_text(texts.get("auth_username"))
+                    .desired_width(f32::INFINITY),
+            );
+        });
+    }
+    if let Some(label) = continue_label.as_deref() {
+        // A passwordless account has no password field; the reference shows one button instead.
+        ui.allocate_ui_at_rect(slot(515.0, 368.0, 50.0), |ui| {
+            ui.with_layout(Layout::top_down(Align::Center), |ui| {
+                if kit::primary_button(ui, theme, focus, label) {
+                    sign_in = true;
                 }
             });
-            // Fixed-height slot: the countdown or error appears here without moving the link.
-            ui.add_space(6.0);
-            ui.allocate_ui_with_layout(
-                Vec2::new(ui.available_width(), 22.0),
-                Layout::top_down(Align::Center),
-                |ui| {
-                    if remaining > 0 {
-                        ui.label(
-                            RichText::new(format!("{} {}s", texts.get("auth_retry"), remaining))
-                                .size(12.0)
-                                .color(theme.palette.warning),
-                        );
-                    } else {
-                        messages(ui, theme, texts, state, now, true);
-                    }
-                },
-            );
-            ui.add_space(2.0);
+        });
+    } else {
+        lock_password_field(
+            ui,
+            theme,
+            texts,
+            state,
+            slot(515.0, 368.0, 50.0),
+            remaining,
+            &mut sign_in,
+        );
+    }
+    // Fixed-height slot: the countdown or the wrong-password message appears where the reference
+    // keeps its status line, without moving the recovery link.
+    ui.allocate_ui_at_rect(slot(576.0, 368.0, 22.0), |ui| {
+        ui.with_layout(Layout::top_down(Align::Center), |ui| {
+            if remaining > 0 {
+                ui.label(
+                    RichText::new(format!("{} {}s", texts.get("auth_retry"), remaining))
+                        .size(12.0)
+                        .color(theme.palette.warning),
+                );
+            } else if let Some(key) = state.error {
+                ui.label(
+                    RichText::new(texts.get(key))
+                        .size(14.0)
+                        .color(theme.palette.danger),
+                );
+            }
+        });
+    });
+    ui.allocate_ui_at_rect(slot(616.0, 520.0, 28.0), |ui| {
+        ui.with_layout(Layout::top_down(Align::Center), |ui| {
             let link_color = if crate::auth_kit::dark(theme) {
-                with_alpha(theme.palette.text, 75)
+                with_alpha(theme.palette.text, 191)
             } else {
                 theme.accent_text()
             };
@@ -501,108 +568,133 @@ pub fn login(
         });
     });
 
-    // Account strip along the bottom, like the legacy sign-in screen: left aligned on the desktop
-    // and centred on a narrow window.
-    let screen = ui.ctx().screen_rect();
-    let strip_width = active.len() as f32 * 94.0 + 100.0;
-    let strip_left = if screen.width() < kit::COMPACT_WIDTH {
-        screen.left() + ((screen.width() - strip_width) * 0.5).max(0.0)
-    } else {
-        screen.left() + 28.0
-    };
+    // Account strip along the bottom edge: 84 point tiles, 32 above the bottom, 20 from the left
+    // and a 10 point gap, exactly like the reference. Captions are truncated, never clipped.
+    let strip_bottom = screen.bottom() - 32.0 * scale;
+    let tile_height = 84.0 * scale;
+    let mut strip_x = screen.left() + 20.0 * scale;
+    for (index, user) in active.iter().enumerate() {
+        let selected_tile = !state.other_user && selected.as_ref().map(|u| u.id) == Some(user.id);
+        let tile_width = 104.0 * scale;
+        let rect = egui::Rect::from_min_size(
+            Pos2::new(strip_x, strip_bottom - tile_height),
+            Vec2::new(tile_width, tile_height),
+        );
+        let response = ui.interact(
+            rect,
+            ui.id().with(("socdof-login-account", user.id, index)),
+            Sense::click(),
+        );
+        if selected_tile || response.hovered() {
+            ui.painter().rect(
+                rect,
+                egui::Rounding::same(16.0 * scale),
+                if selected_tile {
+                    egui::Color32::from_white_alpha(64)
+                } else {
+                    crate::tokens::with_alpha(theme.palette.text_muted, 10)
+                },
+                egui::Stroke::new(
+                    1.0_f32,
+                    if selected_tile {
+                        egui::Color32::from_white_alpha(51)
+                    } else {
+                        kit::hairline_color(theme)
+                    },
+                ),
+            );
+        }
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let avatar_rect = egui::Rect::from_min_size(
+            Pos2::new(rect.center().x - 22.0 * scale, rect.top() + 8.0 * scale),
+            Vec2::splat(44.0 * scale),
+        );
+        let avatar = account_avatars
+            .iter()
+            .find(|(id, _)| *id == user.id)
+            .and_then(|(_, avatar)| avatar.as_ref());
+        kit::draw_avatar(
+            ui,
+            theme,
+            avatar_rect,
+            avatar,
+            &kit::initials(&user.display_name),
+        );
+        let caption = lock_caption(
+            ui.painter(),
+            &user.display_name,
+            12.0 * scale,
+            theme.palette.text,
+            tile_width - 8.0 * scale,
+        );
+        ui.painter().galley(
+            Pos2::new(
+                rect.center().x - caption.size().x * 0.5,
+                rect.bottom() - 25.0 * scale,
+            ),
+            caption,
+            theme.palette.text,
+        );
+        if response.clicked() {
+            switch_to = Some(user.username.clone());
+        }
+        strip_x += tile_width + 10.0 * scale;
+    }
     {
-        egui::Area::new(egui::Id::new("socdof-login-accounts"))
-            .fixed_pos(Pos2::new(strip_left, screen.bottom() - 32.0 - 86.0))
-            .order(egui::Order::Foreground)
-            .show(ui.ctx(), |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 18.0;
-                    for user in &active {
-                        let (rect, response) =
-                            ui.allocate_exact_size(Vec2::new(76.0, 86.0), egui::Sense::click());
-                        let avatar_rect = egui::Rect::from_min_size(
-                            Pos2::new(rect.center().x - 22.0, rect.top()),
-                            Vec2::splat(44.0),
-                        );
-                        let avatar = account_avatars
-                            .iter()
-                            .find(|(id, _)| *id == user.id)
-                            .and_then(|(_, avatar)| avatar.as_ref());
-                        kit::draw_avatar(
-                            ui,
-                            theme,
-                            avatar_rect,
-                            avatar,
-                            &kit::initials(&user.display_name),
-                        );
-                        if response.hovered() {
-                            ui.painter().rect(
-                                rect.shrink(2.0),
-                                egui::Rounding::same(12.0),
-                                crate::tokens::with_alpha(theme.palette.text_muted, 10),
-                                egui::Stroke::new(1.0_f32, kit::hairline_color(theme)),
-                            );
-                        }
-                        // The reference captions the strip with the whole display name.
-                        let galley = ui.painter().layout(
-                            user.display_name.clone(),
-                            egui::FontId::proportional(11.0),
-                            theme.palette.text,
-                            140.0,
-                        );
-                        let caption = egui::Rect::from_min_size(
-                            Pos2::new(rect.center().x - 37.0, avatar_rect.bottom() + 6.0),
-                            Vec2::new(74.0, 14.0),
-                        );
-                        ui.painter().with_clip_rect(caption).galley(
-                            Pos2::new(rect.center().x - galley.size().x * 0.5, caption.top()),
-                            galley,
-                            theme.palette.text,
-                        );
-                        if response.clicked() {
-                            switch_to = Some(user.username.clone());
-                        }
-                    }
-                    let (rect, response) =
-                        ui.allocate_exact_size(Vec2::new(86.0, 86.0), egui::Sense::click());
-                    let tile = egui::Rect::from_min_size(
-                        Pos2::new(rect.center().x - 22.0, rect.top()),
-                        Vec2::splat(44.0),
-                    );
-                    ui.painter().circle(
-                        tile.center(),
-                        22.0,
-                        egui::Color32::TRANSPARENT,
-                        egui::Stroke::new(1.4_f32, kit::hairline_color(theme)),
-                    );
-                    Icon::User.draw(
-                        ui.painter(),
-                        egui::Rect::from_center_size(tile.center(), Vec2::splat(20.0)),
-                        theme.palette.text_muted,
-                        1.5,
-                    );
-                    // The caption wraps inside the tile: the label is longer than the 86 point
-                    // column, and a single line was clipped at the tile edge.
-                    let galley = ui.painter().layout(
-                        texts.get("auth_other_user").to_owned(),
-                        egui::FontId::proportional(11.0),
-                        theme.palette.text_muted,
-                        110.0,
-                    );
-                    let caption = egui::Rect::from_min_size(
-                        Pos2::new(rect.center().x - 55.0, tile.bottom() + 6.0),
-                        Vec2::new(110.0, 30.0),
-                    );
-                    ui.painter().with_clip_rect(caption).galley(
-                        Pos2::new(rect.center().x - galley.size().x * 0.5, caption.top()),
-                        galley,
-                        theme.palette.text_muted,
-                    );
-                    if response.clicked() {
-                        clear_user = true;
-                    }
-                });
-            });
+        let rect = egui::Rect::from_min_size(
+            Pos2::new(strip_x, strip_bottom - tile_height),
+            Vec2::new(126.0 * scale, tile_height),
+        );
+        let response = ui.interact(
+            rect,
+            ui.id().with("socdof-login-other-user"),
+            Sense::click(),
+        );
+        if response.hovered() {
+            ui.painter().rect(
+                rect,
+                egui::Rounding::same(16.0 * scale),
+                crate::tokens::with_alpha(theme.palette.text_muted, 10),
+                egui::Stroke::new(1.0_f32, kit::hairline_color(theme)),
+            );
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let tile = egui::Rect::from_min_size(
+            Pos2::new(rect.center().x - 22.0 * scale, rect.top() + 8.0 * scale),
+            Vec2::splat(44.0 * scale),
+        );
+        ui.painter().circle(
+            tile.center(),
+            22.0 * scale,
+            egui::Color32::TRANSPARENT,
+            egui::Stroke::new(1.4_f32, kit::hairline_color(theme)),
+        );
+        Icon::User.draw(
+            ui.painter(),
+            egui::Rect::from_center_size(tile.center(), Vec2::splat(20.0 * scale)),
+            theme.palette.text_muted,
+            1.5,
+        );
+        let caption = lock_caption(
+            ui.painter(),
+            texts.get("auth_other_user"),
+            12.0 * scale,
+            theme.palette.text_muted,
+            rect.width() - 8.0 * scale,
+        );
+        ui.painter().galley(
+            Pos2::new(
+                rect.center().x - caption.size().x * 0.5,
+                rect.bottom() - 25.0 * scale,
+            ),
+            caption,
+            theme.palette.text_muted,
+        );
+        if response.clicked() {
+            clear_user = true;
+        }
     }
 
     // Window controls and the language selector share the top right corner, like the legacy
@@ -654,23 +746,6 @@ pub fn login(
             });
         });
 
-    if state.status.is_some() {
-        egui::Area::new(egui::Id::new("socdof-login-toast"))
-            .fixed_pos(Pos2::new(screen.right() - 356.0, screen.bottom() - 108.0))
-            .order(egui::Order::Foreground)
-            .show(ui.ctx(), |ui| {
-                kit::toast(
-                    ui,
-                    theme,
-                    texts.get("setup_toast_created_title"),
-                    texts.get("setup_toast_created_body"),
-                );
-            });
-    }
-
-    if quick_desktop {
-        let _ = state.auto_login(store, now);
-    }
     if let Some(username) = switch_to {
         state.other_user = false;
         state.begin_switch(&username);
@@ -2224,7 +2299,7 @@ pub(crate) fn language_selector(
         style.visuals.widgets.active.bg_fill = theme.palette.surface_muted;
         egui::ComboBox::from_id_source("socdof-setup-language")
             .selected_text(language_label(current))
-            .width(96.0)
+            .width(68.0)
             .show_ui(ui, |ui| {
                 for language in socdof_core::i18n::EMBEDDED_LANGUAGES {
                     if ui
