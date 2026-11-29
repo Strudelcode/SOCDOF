@@ -2838,5 +2838,9 @@
   "window_reopen_cancel": "Cancelar",
   "window_reopen_confirm": "Abrir",
   "window_reopen_title": "¿Volver a abrir?",
-  "window_restore": "Restaurar"
+  "window_restore": "Restaurar",
+  "start_pinned": "Aplicaciones fijadas",
+  "start_all_apps": "Todas las aplicaciones",
+  "start_fullscreen": "Pantalla completa",
+  "start_theme": "Cambiar tema"
 }

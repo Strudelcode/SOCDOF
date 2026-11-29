@@ -1114,12 +1114,14 @@ fn capture_desktop(
                     username: String::from("anna"),
                     name: String::from("Anna Weber"),
                     current: true,
+                    role: String::from("Administrator"),
                 },
                 crate::shell::AccountEntry {
                     id: uuid::Uuid::from_u128(2),
                     username: String::from("ben"),
                     name: String::from("Ben Ostermann"),
                     current: false,
+                    role: String::from("Benutzer"),
                 },
             ]);
             shell.start.open_power();

@@ -139,6 +139,8 @@ pub enum Icon {
     Expand,
     /// Two offset squares, restore a maximized window.
     Restore,
+    /// Power symbol (lucide `power`), the start menu's energy toggle.
+    Power,
     /// Four squares, the start menu.
     Grid,
     /// Battery outline with a charge level.
@@ -669,6 +671,10 @@ impl Icon {
             Icon::Expand => {
                 // lucide `maximize-2`: corner brackets at 15..21 and 3..9 with one diagonal each.
                 lucide("M15 3h6v6M21 3l-7 7M3 21l7-7M9 21H3v-6");
+            }
+            Icon::Power => {
+                // lucide `power`: the stem above a nine point arc that opens at the top.
+                lucide("M12 2v10M18.36 6.64a9 9 0 1 1-12.73 0");
             }
             Icon::Restore => {
                 painter.rect_stroke(

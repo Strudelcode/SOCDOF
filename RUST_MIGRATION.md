@@ -3282,6 +3282,44 @@ reference build itself, measured through the browser DOM.
   `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png`,
   `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.
 
+## 16.47 Start menu and taskbar left cluster rebuilt to the reference (2026-11-29)
+
+- **Start menu**: the panel was a 320 point list with a plain `Start` heading, an account list and
+  one row per app. It is now the reference card (`DesktopWindowWorkspace.tsx`, `w-96 p-5`): 384
+  points wide, anchored at `left-4` 56 points above the screen edge, twenty points of padding,
+  sixteen point radius, soft shadow. Inside, in the reference order: the 36 point mark plus the
+  company name, a hairline, the search field, `ANGEHEFTETE APPS` with `Alle Apps (n)` on the right,
+  a four column grid of 40 point tiles with 11 point labels (settings, dashboard, app store,
+  documentation, contacts, calendar, calculator, widgets - the start menu order, which differs from
+  the column-first desktop grid) and the footer with avatar, display name, role and the fullscreen,
+  theme and power discs. `Alle Apps` opens the command palette, the power disc opens the existing
+  flyout (lock / sign out / quit), the other two toggle the viewport and the theme.
+- **Taskbar left cluster**: the reference runs `Start`, the search pill (106 points), the task view,
+  then the app row. The edition had the task view first and a 132 point pill, and pinned only three
+  apps. Now: search pill at x 52..158, task view at 162..198, dashboard at 202, contacts, calendar,
+  settings (four pins).
+- **Measured** against the hover-free TypeScript capture, taskbar band (`y = h-96 .. h-6`):
+
+  | Band | before | after |
+  |---|---|---|
+  | whole bar | 13.29 | **12.46** |
+  | start button | 11.40 | 11.37 |
+  | search + task view (x 110..400 px) | 19.41 | **17.16** |
+  | pinned apps (x 400..760 px) | 16.44 | **14.33** |
+  | tray | 12.16 | 12.09 |
+- **Start menu panel**: same width, header, search, section header, four column tile grid and footer
+  as the reference; panel-relative mean over the reference card rect 27.35 with 23.6 % identical
+  pixels. Still missing against the reference: the `SOCDOF Desktop herunterladen` card and the
+  `DE / Handbuch / GitHub / Reports` chip row (about eighty points of height). They need a real
+  installer URL and chip destinations, so the panel currently ends eighty points higher than the
+  reference.
+- **i18n**: `start_pinned`, `start_all_apps`, `start_fullscreen`, `start_theme` added to all four
+  locales, catalogue regenerated (2.844 keys).
+- **Artifacts**: `start-menu-67-{side-by-side,diff}.png`, `ts-67-start-menu.png`,
+  `rust-67-start-menu.png`, `taskbar-67-before-after.png`, `desktop-67-{side-by-side,diff}-light.png`.
+- **Gates**: fmt, clippy `-D warnings`, `cargo test -p socdof-ui` (goldens regenerated for the new
+  panel) and `trunk build --release`.
+
 ## 16.46 Tray anchored to the reference clock box, seconds-free clock capture (2026-11-29)
 
 - **The last offset had a layout cause, not a glyph cause.** The reference clock button is `px-2.5`

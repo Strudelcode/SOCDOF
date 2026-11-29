@@ -1980,7 +1980,7 @@ fn desktop_controls(
 /// The shell shows the persisted taskbar pins (`pinnedTaskbar`,
 /// `SOCDOF - TS/src/components/shell/DesktopWindowWorkspace.tsx:178–180`, `:4143`), not every desktop
 /// icon; the personal setup installs only the first three of the default list.
-pub const PINNED_TASKBAR: [&str; 3] = ["dashboard", "contacts", "calendar"];
+pub const PINNED_TASKBAR: [&str; 4] = ["dashboard", "contacts", "calendar", "settings"];
 
 /// Default rectangle of the `index`th window opened on a work area.
 pub fn default_window_rect(work_area: Rect, index: usize) -> Rect {
@@ -2706,6 +2706,14 @@ fn desktop_impl(
                     username: user.username.clone(),
                     name: user.display_name.clone(),
                     current: current_user == Some(user.id),
+                    role: match user.role {
+                        socdof_core::domain::user::UserRole::Admin => {
+                            texts.get("settings_role_admin").to_owned()
+                        }
+                        socdof_core::domain::user::UserRole::User => {
+                            texts.get("settings_role_user").to_owned()
+                        }
+                    },
                 })
                 .collect();
             shell.start.set_accounts(accounts);
@@ -3379,7 +3387,29 @@ fn desktop_impl(
             apply_action(action, shell, icons, windows, area, now, &mut outcome);
         }
     } else if shell.start.is_open() {
-        if let Some(choice) = start_menu(ctx, theme, texts, focus, &mut shell.start, icons) {
+        let company = store
+            .company_profile()
+            .map(|profile| profile.name)
+            .unwrap_or_default();
+        let account = shell
+            .start
+            .accounts()
+            .iter()
+            .find(|account| account.current)
+            .cloned();
+        let header = crate::shell::StartMenuHeader {
+            company: &company,
+            user: account
+                .as_ref()
+                .map(|a| a.name.as_str())
+                .unwrap_or_default(),
+            role: account
+                .as_ref()
+                .map(|a| a.role.as_str())
+                .unwrap_or_default(),
+        };
+        if let Some(choice) = start_menu(ctx, theme, texts, focus, &mut shell.start, icons, header)
+        {
             match choice {
                 StartMenuChoice::App(app) => {
                     activate_app(icons, windows, app, area, now);
@@ -3400,6 +3430,9 @@ fn desktop_impl(
                     shell.close_overlays();
                     outcome.switch_account = Some(username);
                 }
+                StartMenuChoice::Fullscreen => toggle_fullscreen(ctx),
+                StartMenuChoice::ToggleTheme => outcome.toggle_theme = true,
+                StartMenuChoice::OpenPalette => shell.open_palette(),
             }
         }
     } else if shell.tray.is_open() {
@@ -3526,24 +3559,25 @@ fn desktop_impl(
                 shell.toggle_start();
             }
 
-            // The legacy bar puts the task view right behind the logo and paints it there
-            // (`DesktopWindowWorkspace.tsx:4090`), before the app buttons.
+            // The reference bar runs `Start`, the search pill, the task view, then the app row
+            // (`DesktopWindowWorkspace.tsx:4090`); the pill is 106 points wide, the task view
+            // follows it with the same four point gap as the app buttons.
             let mut x = start_rect.right() + 4.0;
+            if bar.width() >= TASKBAR_SEARCH_MIN_WIDTH {
+                let search_rect = Rect::from_min_size(
+                    Pos2::new(x, bar.top() + 6.0),
+                    Vec2::new(106.0, crate::tokens::TASKBAR_BUTTON),
+                );
+                if search_pill(ui, theme, focus, search_rect, texts.get("taskbar_search")) {
+                    shell.open_palette();
+                }
+                x += 106.0 + 4.0;
+            }
             let task_view_rect = Rect::from_min_size(
                 Pos2::new(x, bar.top() + 6.0),
                 Vec2::splat(crate::tokens::TASKBAR_BUTTON),
             );
             x += crate::tokens::TASKBAR_BUTTON + 4.0;
-            if bar.width() >= TASKBAR_SEARCH_MIN_WIDTH {
-                let search_rect = Rect::from_min_size(
-                    Pos2::new(x, bar.top() + 6.0),
-                    Vec2::new(132.0, crate::tokens::TASKBAR_BUTTON),
-                );
-                if search_pill(ui, theme, focus, search_rect, texts.get("taskbar_search")) {
-                    shell.open_palette();
-                }
-                x += 136.0;
-            }
             // App buttons that no longer fit are dropped instead of pushing the tray off the bar.
             let wide = bar.width() >= TASKBAR_SEARCH_MIN_WIDTH;
             let right_limit = tray_left - 10.0;
@@ -5362,7 +5396,7 @@ fn paint_folder_tile(
 }
 
 /// Draws one small app square inside a folder tile or the folder modal.
-fn paint_app_chip(painter: &egui::Painter, _theme: &Theme, rect: Rect, app: AppId) {
+pub(crate) fn paint_app_chip(painter: &egui::Painter, _theme: &Theme, rect: Rect, app: AppId) {
     let chrome = crate::chrome::app_chrome(app.as_str());
     crate::tokens::gradient_round_rect(
         painter,

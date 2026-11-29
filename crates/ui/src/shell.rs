@@ -7,8 +7,8 @@
 //! outside their panel.
 
 use egui::{
-    Align2, Context, FontId, Id, Key, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2, WidgetInfo,
-    WidgetType,
+    Align2, Color32, Context, FontId, Id, Key, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2,
+    WidgetInfo, WidgetType,
 };
 use socdof_core::store::Store;
 
@@ -160,6 +160,8 @@ pub struct AccountEntry {
     pub name: String,
     /// Whether this is the signed-in account.
     pub current: bool,
+    /// Role label printed under the display name.
+    pub role: String,
 }
 
 /// Entry of the start menu power flyout.
@@ -193,6 +195,12 @@ pub enum StartMenuChoice {
     Power(PowerAction),
     /// Switch to another account by its sign-in name.
     Switch(String),
+    /// Toggle the fullscreen mode of the host viewport.
+    Fullscreen,
+    /// Switch between the light and the dark appearance.
+    ToggleTheme,
+    /// Open the command palette with every command and app.
+    OpenPalette,
 }
 
 /// Height the start menu's app list may grow to before it scrolls.
@@ -1223,6 +1231,437 @@ fn panel_frame(theme: &Theme) -> egui::Frame {
         .inner_margin(egui::Margin::same(12.0))
 }
 
+/// Company and account line of the start menu header and footer.
+pub struct StartMenuHeader<'a> {
+    /// Company name printed next to the logo.
+    pub company: &'a str,
+    /// Display name of the signed-in account.
+    pub user: &'a str,
+    /// Role label under the display name.
+    pub role: &'a str,
+}
+
+/// Content width of the start menu panel.
+///
+/// The reference panel is 384 points wide with twenty points of padding on both sides, so its
+/// content column is 342 points wide (`DesktopWindowWorkspace.tsx`, `w-96 p-5`).
+pub const START_MENU_WIDTH: f32 = 342.0;
+/// Tile order of the start menu's pinned grid, left to right and top to bottom.
+///
+/// The reference lists the pinned desktop apps in this order in the start menu
+/// (`DesktopWindowWorkspace.tsx`, `pinnedDesktop`), which differs from the column-first desktop grid.
+pub const START_MENU_APPS: [&str; 8] = [
+    "settings",
+    "dashboard",
+    "app-store",
+    "documentation",
+    "contacts",
+    "calendar",
+    "calculator",
+    "widgets",
+];
+/// Margin inside the start menu frame (the reference `p-5`).
+pub const START_FRAME_MARGIN: f32 = 20.0;
+/// Left inset of the panel from the screen edge (the reference `left-4`).
+pub const START_MENU_INSET: f32 = 16.0;
+
+/// Frame of the start menu panel: white card, twelve point radius, twenty point padding.
+fn start_frame(theme: &Theme) -> egui::Frame {
+    egui::Frame::none()
+        .fill(theme.palette.surface)
+        .stroke(Stroke::new(1.0_f32, theme.palette.border))
+        .rounding(egui::Rounding::same(16.0))
+        .inner_margin(egui::Margin::same(START_FRAME_MARGIN))
+        .shadow(egui::epaint::Shadow {
+            offset: egui::Vec2::new(0.0, 6.0),
+            blur: 24.0,
+            spread: 0.0,
+            color: Color32::from_black_alpha(if theme.appearance.is_dark() { 90 } else { 34 }),
+        })
+}
+
+/// Shortens a label until it fits `max_width` and appends an ellipsis.
+fn fitted_label(
+    painter: &egui::Painter,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    max_width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut label = text.to_owned();
+    let mut galley = painter.layout_no_wrap(label.clone(), font.clone(), color);
+    while galley.size().x > max_width && !label.is_empty() {
+        label.pop();
+        galley = painter.layout_no_wrap(format!("{label}…"), font.clone(), color);
+    }
+    galley
+}
+
+/// Horizontal rule between the sections of the start menu.
+fn start_rule(ui: &mut Ui, theme: &Theme) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, theme.palette.border);
+}
+
+/// Square icon button of the start menu footer.
+fn start_footer_button(
+    ui: &mut Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    rect: Rect,
+    icon: Icon,
+    label: &str,
+    active: bool,
+) -> bool {
+    let id = Id::new(("socdof-start-footer", label));
+    let response = ui.interact(rect, id, Sense::click());
+    let focused = focus.register(id);
+    let painter = ui.painter();
+    // The reference footer toggles sit on a soft slate disc (`p-1.5 rounded-full bg-slate-100`).
+    painter.circle_filled(
+        rect.center(),
+        14.0,
+        if active || focused || response.hovered() {
+            theme.accent.light
+        } else {
+            theme.palette.surface_muted
+        },
+    );
+    icon.draw(
+        painter,
+        Rect::from_center_size(rect.center(), Vec2::splat(16.0)),
+        if active || focused {
+            theme.accent_text()
+        } else {
+            theme.palette.text_muted
+        },
+        1.6,
+    );
+    if focused {
+        focus_ring(ui, theme, rect);
+    }
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
+    response.clicked()
+}
+
+/// Everything the start menu panel paints with, grouped to keep the painter call readable.
+struct StartMenuDraw<'a> {
+    theme: &'a Theme,
+    texts: &'a UiTexts,
+    icons: &'a IconGrid,
+    header: &'a StartMenuHeader<'a>,
+}
+
+/// Draws the start menu card: company header, search, pinned tiles and the account footer.
+fn start_menu_panel(
+    ui: &mut Ui,
+    draw: &StartMenuDraw<'_>,
+    focus: &mut FocusState,
+    state: &mut StartMenu,
+    chosen: &mut Option<StartMenuChoice>,
+) {
+    let StartMenuDraw {
+        theme,
+        texts,
+        icons,
+        header,
+    } = draw;
+    let width = START_MENU_WIDTH.min(ui.available_width());
+    ui.set_width(width);
+    let painter = ui.painter().clone();
+    // Header (`flex items-center gap-2.5 pb-3.5 border-b`): the mark, then the company name.
+    let (head, _) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::hover());
+    let logo = Rect::from_min_size(head.min, Vec2::splat(36.0));
+    crate::tokens::gradient_round_rect(
+        &painter,
+        logo,
+        12.0,
+        &[
+            Color32::from_rgb(0x47, 0x55, 0x69),
+            Color32::from_rgb(0x0f, 0x17, 0x2a),
+        ],
+    );
+    painter.text(
+        logo.center(),
+        Align2::CENTER_CENTER,
+        "S",
+        FontId::new(20.0, crate::theme::semibold()),
+        Color32::WHITE,
+    );
+    let company = fitted_label(
+        &painter,
+        header.company,
+        FontId::new(14.0, crate::theme::semibold()),
+        theme.palette.text,
+        width - 46.0,
+    );
+    painter.galley(
+        Pos2::new(head.left() + 46.0, head.center().y - company.size().y / 2.0),
+        company,
+        theme.palette.text,
+    );
+    ui.add_space(14.0);
+    start_rule(ui, theme);
+    // Search (`py-2.5` around a thirty point field).
+    ui.add_space(10.0);
+    search_field(
+        ui,
+        theme,
+        focus,
+        &mut state.query,
+        texts.get("start_search"),
+    );
+    ui.add_space(10.0);
+    let results = state.results(icons);
+    let filtering = !state.query.trim().is_empty();
+    if filtering {
+        if results.is_empty() {
+            ui.label(
+                RichText::new(texts.get("start_empty"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+        }
+        let (down, up) = ui.input(|input| {
+            (
+                !state.power_open() && input.key_pressed(Key::ArrowDown),
+                !state.power_open() && input.key_pressed(Key::ArrowUp),
+            )
+        });
+        let mut navigated = false;
+        if !results.is_empty() {
+            if down {
+                state.move_selection(1, results.len());
+                navigated = true;
+            }
+            if up {
+                state.move_selection(-1, results.len());
+                navigated = true;
+            }
+        }
+        let selected = if results.is_empty() {
+            0
+        } else {
+            state.selected().min(results.len() - 1)
+        };
+        state.select(selected);
+        egui::ScrollArea::vertical()
+            .max_height(START_MENU_LIST_HEIGHT)
+            .show(ui, |ui| {
+                for (position, index) in results.iter().enumerate() {
+                    let icon = &icons.icons()[*index];
+                    let row_id = Id::new(("socdof-start-item", icon.app().as_str()));
+                    if navigated && position == selected {
+                        focus.set_focus(Some(row_id));
+                    }
+                    if shell_row(
+                        ui,
+                        theme,
+                        focus,
+                        row_id,
+                        Some(icon.icon()),
+                        icon.label(),
+                        position == selected,
+                    ) {
+                        *chosen = Some(StartMenuChoice::App(icon.app()));
+                    }
+                }
+            });
+        if ui.input(|input| input.key_pressed(Key::Enter))
+            && chosen.is_none()
+            && !state.power_open()
+            && !results.is_empty()
+        {
+            *chosen = results
+                .get(selected)
+                .map(|index| StartMenuChoice::App(icons.icons()[*index].app()));
+        }
+    } else {
+        // Section header (`text-[11px] font-bold uppercase tracking-wider` + `Alle Apps (n)`).
+        let (section, _) = ui.allocate_exact_size(Vec2::new(width, 17.0), Sense::hover());
+        let caption = theme.palette.text_muted;
+        let title = painter.layout_no_wrap(
+            texts.get("start_pinned").to_uppercase(),
+            FontId::new(11.0, crate::theme::semibold()),
+            caption,
+        );
+        painter.galley(section.min, title, caption);
+        let all_label = format!("{} ({})", texts.get("start_all_apps"), icons.icons().len());
+        let all = painter.layout_no_wrap(
+            all_label,
+            FontId::new(11.0, crate::theme::semibold()),
+            theme.accent_text(),
+        );
+        let all_rect = Rect::from_min_size(
+            Pos2::new(section.right() - all.size().x, section.top()),
+            all.size(),
+        );
+        let all_id = Id::new("socdof-start-all-apps");
+        let all_response = ui.interact(all_rect, all_id, Sense::click());
+        painter.galley(all_rect.min, all, theme.accent_text());
+        if all_response.clicked() {
+            *chosen = Some(StartMenuChoice::OpenPalette);
+        }
+        ui.add_space(8.0);
+        // Pinned tiles: four columns of 78.5 x 76.5 with a forty point tile (`grid gap-2`).
+        let pinned: Vec<_> = START_MENU_APPS
+            .iter()
+            .filter_map(|slug| {
+                icons
+                    .icons()
+                    .iter()
+                    .find(|icon| icon.app().as_str() == *slug)
+            })
+            .collect();
+        let apps: Vec<_> = if pinned.is_empty() {
+            icons.icons().iter().collect()
+        } else {
+            pinned
+        };
+        let rows = apps.len().div_ceil(4).max(1) as f32;
+        let gap = 8.0;
+        let cell_width = (width - gap * 3.0) / 4.0;
+        let cell_height = 76.5;
+        let (grid, _) = ui.allocate_exact_size(
+            Vec2::new(width, cell_height * rows + gap * (rows - 1.0)),
+            Sense::hover(),
+        );
+        let (down, up) = ui.input(|input| {
+            (
+                !state.power_open() && input.key_pressed(Key::ArrowDown),
+                !state.power_open() && input.key_pressed(Key::ArrowUp),
+            )
+        });
+        if !apps.is_empty() {
+            if down {
+                state.move_selection(1, apps.len());
+            }
+            if up {
+                state.move_selection(-1, apps.len());
+            }
+            let selected = state.selected().min(apps.len() - 1);
+            state.select(selected);
+            if ui.input(|input| input.key_pressed(Key::Enter)) && chosen.is_none() {
+                *chosen = Some(StartMenuChoice::App(apps[selected].app()));
+            }
+        }
+        for (position, icon) in apps.iter().enumerate() {
+            let column = position % 4;
+            let row = position / 4;
+            let cell = Rect::from_min_size(
+                Pos2::new(
+                    grid.left() + column as f32 * (cell_width + gap),
+                    grid.top() + row as f32 * (cell_height + gap),
+                ),
+                Vec2::new(cell_width, cell_height),
+            );
+            let id = Id::new(("socdof-start-tile", icon.app().as_str()));
+            let response = ui.interact(cell, id, Sense::click());
+            let focused = focus.register(id);
+            if response.hovered() || focused {
+                painter.rect_filled(
+                    cell,
+                    egui::Rounding::same(12.0),
+                    theme.palette.surface_muted,
+                );
+            }
+            let tile = Rect::from_min_size(
+                Pos2::new(cell.center().x - 20.0, cell.top() + 8.0),
+                Vec2::splat(40.0),
+            );
+            crate::desktop::paint_app_chip(&painter, theme, tile, icon.app());
+            let label = fitted_label(
+                &painter,
+                icon.label(),
+                FontId::proportional(11.0),
+                theme.palette.text,
+                cell_width - 8.0,
+            );
+            painter.galley(
+                Pos2::new(cell.center().x - label.size().x / 2.0, tile.bottom() + 4.0),
+                label,
+                theme.palette.text,
+            );
+            if focused {
+                focus_ring(ui, theme, cell);
+            }
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, icon.label()));
+            if response.clicked() {
+                *chosen = Some(StartMenuChoice::App(icon.app()));
+            }
+        }
+    }
+    ui.add_space(12.0);
+    start_rule(ui, theme);
+    ui.add_space(12.0);
+    // Footer (`flex items-center gap-3 border-t pt-3`): account on the left, three toggles right.
+    let (foot, _) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::hover());
+    painter.circle_filled(
+        Pos2::new(foot.left() + 18.0, foot.center().y),
+        18.0,
+        theme.accent.light,
+    );
+    Icon::User.draw(
+        &painter,
+        Rect::from_center_size(
+            Pos2::new(foot.left() + 18.0, foot.center().y),
+            Vec2::splat(18.0),
+        ),
+        theme.accent_text(),
+        1.6,
+    );
+    let name = fitted_label(
+        &painter,
+        header.user,
+        FontId::new(13.0, crate::theme::semibold()),
+        theme.palette.text,
+        width - 46.0 - 108.0,
+    );
+    painter.galley(
+        Pos2::new(foot.left() + 46.0, foot.center().y - 9.0),
+        name,
+        theme.palette.text,
+    );
+    let role = fitted_label(
+        &painter,
+        header.role,
+        FontId::proportional(11.0),
+        theme.palette.text_muted,
+        width - 46.0 - 108.0,
+    );
+    painter.galley(
+        Pos2::new(foot.left() + 46.0, foot.center().y + 4.0),
+        role,
+        theme.palette.text_muted,
+    );
+    let theme_icon = if theme.appearance.is_dark() {
+        Icon::Sun
+    } else {
+        Icon::Moon
+    };
+    let buttons = [
+        (Icon::Expand, "start_fullscreen"),
+        (theme_icon, "start_theme"),
+        (Icon::Power, "start_power"),
+    ];
+    let mut right = foot.right();
+    for (index, (icon, id)) in buttons.into_iter().enumerate().rev() {
+        let rect = Rect::from_min_size(
+            Pos2::new(right - 28.0, foot.center().y - 14.0),
+            Vec2::splat(28.0),
+        );
+        right = rect.left() - 6.0;
+        let active = index == 2 && state.power_open();
+        if start_footer_button(ui, theme, focus, rect, icon, id, active) {
+            match index {
+                0 => *chosen = Some(StartMenuChoice::Fullscreen),
+                1 => *chosen = Some(StartMenuChoice::ToggleTheme),
+                _ => state.toggle_power(),
+            }
+        }
+    }
+}
+
 /// Draws one selectable overlay row and reports whether it was activated.
 fn shell_row(
     ui: &mut Ui,
@@ -1310,6 +1749,7 @@ pub fn start_menu(
     focus: &mut FocusState,
     state: &mut StartMenu,
     icons: &IconGrid,
+    header: StartMenuHeader<'_>,
 ) -> Option<StartMenuChoice> {
     if !state.is_open() {
         return None;
@@ -1347,113 +1787,17 @@ pub fn start_menu(
         .order(egui::Order::Foreground)
         .anchor(
             Align2::LEFT_BOTTOM,
-            Vec2::new(12.0, -(TASKBAR_HEIGHT + 8.0)),
+            Vec2::new(START_MENU_INSET, -(TASKBAR_HEIGHT + 8.0)),
         )
         .show(ctx, |ui| {
-            panel_frame(theme).show(ui, |ui| {
-                ui.set_width(320.0);
-                ui.label(
-                    RichText::new(texts.get("start_title"))
-                        .size(FONT_HEADING)
-                        .strong(),
-                );
-                ui.add_space(6.0);
-                search_field(
-                    ui,
+            start_frame(theme).show(ui, |ui| {
+                let draw = StartMenuDraw {
                     theme,
-                    focus,
-                    &mut state.query,
-                    texts.get("start_search"),
-                );
-                ui.add_space(4.0);
-                let accounts = state.accounts().to_vec();
-                if !accounts.is_empty() {
-                    ui.label(
-                        RichText::new(texts.get("start_accounts"))
-                            .size(FONT_SMALL)
-                            .color(theme.palette.text_muted),
-                    );
-                    ui.add_space(2.0);
-                    for account in accounts {
-                        let row_id = Id::new(("socdof-start-account", account.id.to_string()));
-                        let label = if account.current {
-                            format!("{} · {}", account.name, texts.get("start_current"))
-                        } else {
-                            account.name.clone()
-                        };
-                        if shell_row(ui, theme, focus, row_id, Some(Icon::User), &label, false) {
-                            chosen = Some(StartMenuChoice::Switch(account.username));
-                        }
-                    }
-                }
-                let results = state.results(icons);
-                if results.is_empty() {
-                    ui.label(
-                        RichText::new(texts.get("start_empty"))
-                            .size(FONT_SMALL)
-                            .color(theme.palette.text_muted),
-                    );
-                } else {
-                    let (down, up) = ui.input(|input| {
-                        (
-                            !state.power_open() && input.key_pressed(Key::ArrowDown),
-                            !state.power_open() && input.key_pressed(Key::ArrowUp),
-                        )
-                    });
-                    let mut navigated = false;
-                    if down {
-                        state.move_selection(1, results.len());
-                        navigated = true;
-                    }
-                    if up {
-                        state.move_selection(-1, results.len());
-                        navigated = true;
-                    }
-                    let selected = state.selected().min(results.len() - 1);
-                    state.select(selected);
-                    egui::ScrollArea::vertical()
-                        .max_height(START_MENU_LIST_HEIGHT)
-                        .show(ui, |ui| {
-                            for (position, index) in results.iter().enumerate() {
-                                let icon = &icons.icons()[*index];
-                                let row_id = Id::new(("socdof-start-item", icon.app().as_str()));
-                                if navigated && position == selected {
-                                    focus.set_focus(Some(row_id));
-                                }
-                                if shell_row(
-                                    ui,
-                                    theme,
-                                    focus,
-                                    row_id,
-                                    Some(icon.icon()),
-                                    icon.label(),
-                                    position == selected,
-                                ) {
-                                    chosen = Some(StartMenuChoice::App(icon.app()));
-                                }
-                            }
-                        });
-                    if ui.input(|input| input.key_pressed(Key::Enter))
-                        && chosen.is_none()
-                        && !state.power_open()
-                    {
-                        chosen = results
-                            .get(selected)
-                            .map(|index| StartMenuChoice::App(icons.icons()[*index].app()));
-                    }
-                }
-                ui.add_space(8.0);
-                if shell_row(
-                    ui,
-                    theme,
-                    focus,
-                    Id::new("socdof-start-power"),
-                    Some(Icon::Moon),
-                    texts.get("start_power"),
-                    state.power_open(),
-                ) {
-                    state.toggle_power();
-                }
+                    texts,
+                    icons,
+                    header: &header,
+                };
+                start_menu_panel(ui, &draw, focus, state, &mut chosen);
             });
         });
     let mut flyout_rect = None;
@@ -1462,7 +1806,7 @@ pub fn start_menu(
         let width = POWER_FLYOUT_WIDTH.min((screen.width() - 24.0).max(120.0));
         // The panel frame adds its padding around the clamped panel width, so the flyout needs
         // more room on the right than the bare width suggests (it ended at 444 px on the phone).
-        let x: f32 = (12.0_f32 + 320.0 + 8.0)
+        let x: f32 = (START_MENU_INSET + START_MENU_WIDTH + START_FRAME_MARGIN * 2.0 + 8.0)
             .min(screen.width() - width - 40.0)
             .max(12.0);
         let selected = state.power_selected();
@@ -2129,7 +2473,19 @@ mod tests {
             ctx.run(input(), |ctx| {
                 focus.begin_frame(ctx);
                 theme.apply(ctx);
-                start_menu(ctx, &theme, &texts, &mut focus, &mut start, &grid);
+                start_menu(
+                    ctx,
+                    &theme,
+                    &texts,
+                    &mut focus,
+                    &mut start,
+                    &grid,
+                    StartMenuHeader {
+                        company: "SOCDOF Demo GmbH",
+                        user: "Anna Weber",
+                        role: "Administrator",
+                    },
+                );
                 focus.finish_frame();
             })
         };
@@ -2207,6 +2563,7 @@ mod start_power_tests {
             username: username.to_owned(),
             name: username.to_owned(),
             current,
+            role: String::from("Administrator"),
         }
     }
 

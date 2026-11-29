@@ -399,6 +399,28 @@ Vorlage: `SOCDOF - TS/src/components/auth/AuthGate.tsx` (Setup-Wizard, `setupThe
   `rust-57-account-1600(-filled).png`, `rust-57-ts-apps-800.png` (Referenz-Kachelraster),
   `rust-58-{language,welcome}-800.png` (live, hell).
 
+## Startmenü und Taskbar links (2026-11-29)
+
+Das Startmenü ist jetzt die Referenzkarte: 384 Punkte breit bei `left-4`, 20 Punkte Polster,
+Firmenkopf mit 36-Punkte-Marke, Suche, „ANGEHEFTETE APPS" mit „Alle Apps (8)", 4×2-Kachelraster in
+der Reihenfolge der Vorlage (Einstellungen, Dashboard, App Store, Handbuch / Kontakte, Kalender,
+Taschenrechner, Widgets), Fußzeile mit Konto und den Scheiben für Vollbild, Design und Energie
+(öffnet den vorhandenen Flyout mit Sperren / Abmelden / Beenden). „Alle Apps" öffnet die
+Befehlspalette.
+
+Taskbar links: Suchpille vor der Task-Ansicht, 106 Punkte breit, danach die Task-Ansicht und vier
+angeheftete Apps (Dashboard, Kontakte, Kalender, Einstellungen) - wie die Vorlage.
+
+Gemessen (hell, hover-freie Referenz, Band `y = h-96 .. h-6`): Taskbar gesamt 13,29 → **12,46**,
+Suchpille + Task-Ansicht (x 110–400) 19,41 → **17,16**, angeheftete Apps (x 400–760) 16,44 →
+**14,33**, Tray 12,16 → 12,09. Startmenüfläche über der Referenzkarte: Mittel 27,35, 23,6 %
+identische Pixel.
+
+Offen im Startmenü: die Karte „SOCDOF Desktop herunterladen" und die Chip-Reihe
+DE / Handbuch / GitHub / Reports (zusammen etwa 80 Punkte Höhe) - sie brauchen eine echte
+Installer-URL und Chip-Ziele. Belege `start-menu-67-*`, `taskbar-67-before-after.png`,
+`desktop-67-*-light.png`.
+
 ## Desktop live vermessen, hell und dunkel (2026-11-29)
 
 | Theme | Mittel | identisch | ≤ 24/255 | Tray-Band |
