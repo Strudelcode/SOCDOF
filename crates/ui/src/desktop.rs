@@ -2360,6 +2360,12 @@ fn tray_cluster(
 ) -> f32 {
     let painter = ui.painter().clone();
     let dark = theme.appearance.is_dark();
+    // `text-slate-500 dark:text-slate-400` on the sound and fullscreen toggles.
+    let muted_color = if dark {
+        Color32::from_rgb(0x94, 0xa3, 0xb8)
+    } else {
+        Color32::from_rgb(0x64, 0x74, 0x8b)
+    };
     // The reference pill prints the current locale code (`currentLang`) uppercased.
     let language = "DE";
     let preview_label = texts.get("preview.taskbar_badge");
@@ -2390,11 +2396,7 @@ fn tray_cluster(
     let preview_left = preview_right - preview_width;
 
     let buttons = [
-        (
-            Icon::SpeakerOff,
-            "socdof-taskbar-sound",
-            Color32::from_rgb(0x64, 0x74, 0x8b),
-        ),
+        (Icon::SpeakerOff, "socdof-taskbar-sound", muted_color),
         (
             if dark { Icon::Sun } else { Icon::Moon },
             "socdof-taskbar-theme",
@@ -2414,7 +2416,7 @@ fn tray_cluster(
             if fullscreen {
                 Color32::from_rgb(0x10, 0xb9, 0x81)
             } else {
-                Color32::from_rgb(0x64, 0x74, 0x8b)
+                muted_color
             },
         ),
     ];
@@ -2433,9 +2435,9 @@ fn tray_cluster(
                 rect,
                 Rounding::same(8.0),
                 if dark {
-                    with_alpha(Color32::WHITE, 18)
+                    with_alpha(Color32::WHITE, 26)
                 } else {
-                    with_alpha(Color32::BLACK, 12)
+                    with_alpha(Color32::BLACK, 13)
                 },
                 Stroke::NONE,
             );
@@ -2444,7 +2446,7 @@ fn tray_cluster(
             &painter,
             Rect::from_center_size(rect.center(), Vec2::splat(16.0)),
             color,
-            1.8,
+            1.35,
         );
         let clicked = response.clicked();
         response.on_hover_text(texts.get("taskbar_status"));
@@ -3455,15 +3457,21 @@ fn desktop_impl(
             } else {
                 Color32::from_rgb(0x64, 0x74, 0x8b)
             };
-            let clock = painter.layout_no_wrap(
-                shell.clock.taskbar_time(now),
-                FontId::new(12.0, crate::theme::mono_bold()),
+            let clock = letter_spaced(
+                &painter,
+                &shell.clock.taskbar_time(now),
+                12.0,
+                crate::theme::mono_bold(),
                 clock_color,
+                -0.27,
             );
-            let date = painter.layout_no_wrap(
-                shell.clock.taskbar_date(now),
-                FontId::new(10.0, crate::theme::mono_bold()),
+            let date = letter_spaced(
+                &painter,
+                &shell.clock.taskbar_date(now),
+                10.0,
+                crate::theme::mono_bold(),
                 date_color,
+                -0.27,
             );
             let clock_right = bar.right() - 22.0;
             let clock_left = clock_right - clock.size().x.max(date.size().x);
@@ -3477,8 +3485,15 @@ fn desktop_impl(
             let fullscreen = ui
                 .ctx()
                 .input(|input| input.viewport().fullscreen.unwrap_or(false));
-            let tray_left =
-                tray_cluster(ui, theme, texts, bar, clock_left, fullscreen, &mut outcome);
+            let tray_left = tray_cluster(
+                ui,
+                theme,
+                texts,
+                bar,
+                clock_left - 10.0,
+                fullscreen,
+                &mut outcome,
+            );
 
             let start_rect = Rect::from_min_size(
                 Pos2::new(bar.left() + 12.0, bar.top() + 6.0),

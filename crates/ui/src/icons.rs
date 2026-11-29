@@ -427,18 +427,25 @@ impl Icon {
                 polyline(vec![p(0.72, 0.12), p(0.86, 0.3), p(0.64, 0.34)]);
             }
             Icon::Sun => {
-                painter.circle_stroke(center, radius * 0.24, stroke);
+                // lucide `sun`: circle r 4 in a 24 box, eight rays from radius 8 to 10.
+                painter.circle_stroke(center, radius * 0.32, stroke);
                 for step in 0..8 {
                     let angle = step as f32 * std::f32::consts::TAU / 8.0;
                     let (sin, cos) = angle.sin_cos();
+                    // The reference sun runs the four axis rays long and keeps the diagonals short.
+                    let (inner, outer) = if step % 2 == 0 {
+                        (0.52, 0.80)
+                    } else {
+                        (0.64, 0.80)
+                    };
                     polyline(vec![
                         Pos2::new(
-                            center.x + cos * radius * 0.46,
-                            center.y + sin * radius * 0.46,
+                            center.x + cos * radius * inner,
+                            center.y + sin * radius * inner,
                         ),
                         Pos2::new(
-                            center.x + cos * radius * 0.78,
-                            center.y + sin * radius * 0.78,
+                            center.x + cos * radius * outer,
+                            center.y + sin * radius * outer,
                         ),
                     ]);
                 }
@@ -501,10 +508,11 @@ impl Icon {
                 );
             }
             Icon::Expand => {
-                polyline(vec![p(0.2, 0.62), p(0.2, 0.8), p(0.38, 0.8)]);
-                polyline(vec![p(0.2, 0.8), p(0.42, 0.58)]);
-                polyline(vec![p(0.8, 0.38), p(0.8, 0.2), p(0.62, 0.2)]);
-                polyline(vec![p(0.8, 0.2), p(0.58, 0.42)]);
+                // lucide `maximize-2`: corner brackets at 3..9 and 15..21 of a 24 box.
+                polyline(vec![p(0.125, 0.625), p(0.125, 0.875), p(0.375, 0.875)]);
+                polyline(vec![p(0.125, 0.875), p(0.417, 0.583)]);
+                polyline(vec![p(0.625, 0.125), p(0.875, 0.125), p(0.875, 0.375)]);
+                polyline(vec![p(0.875, 0.125), p(0.583, 0.417)]);
             }
             Icon::Restore => {
                 painter.rect_stroke(
@@ -1036,16 +1044,17 @@ impl Icon {
             }
             // lucide `volume-x`: the muted speaker.
             Icon::SpeakerOff => {
+                // lucide `volume-x`: body from 2 to 11, cross from 16 to 22 of a 24 box.
                 polygon(vec![
-                    p(0.12, 0.4),
-                    p(0.3, 0.4),
-                    p(0.52, 0.22),
-                    p(0.52, 0.78),
-                    p(0.3, 0.6),
-                    p(0.12, 0.6),
+                    p(0.458, 0.208),
+                    p(0.25, 0.375),
+                    p(0.083, 0.375),
+                    p(0.083, 0.625),
+                    p(0.25, 0.625),
+                    p(0.458, 0.792),
                 ]);
-                polyline(vec![p(0.66, 0.38), p(0.86, 0.62)]);
-                polyline(vec![p(0.86, 0.38), p(0.66, 0.62)]);
+                polyline(vec![p(0.667, 0.375), p(0.917, 0.625)]);
+                polyline(vec![p(0.917, 0.375), p(0.667, 0.625)]);
             }
             // lucide `wrench`: the Studio and maintenance control.
             Icon::Wrench => {

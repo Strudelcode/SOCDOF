@@ -403,11 +403,12 @@ Vorlage: `SOCDOF - TS/src/components/auth/AuthGate.tsx` (Setup-Wizard, `setupThe
 
 | Theme | Mittel | identisch | ≤ 24/255 | Tray-Band |
 |---|---|---|---|---|
-| hell | **3,47** (vorher 3,50, davor 4,56) | 7,3 % | **96,7 %** (vorher 96,6 %) | 15,96 (vorher 17,18) |
-| dunkel | **4,28** (vorher 4,31) | 0,3 % | 96,7 % | 20,36 (vorher 21,46) |
+| hell | **3,42** (vorher 3,47) | 7,3 % | **96,7 %** | 13,92 (vorher 15,96) |
+| dunkel | **4,24** (vorher 4,28) | 0,3 % | 96,7 % | 18,42 (vorher 20,36) |
 
-Regionen hell: Pille 19,29 → 18,61 · Sprachpille 23,14 → 21,52 · Uhr 23,30 → 19,93 · Icons
-unverändert 8,58. Dunkel: Pille 30,03 → 29,17 · Sprachpille 19,51 → 18,84 · Uhr 23,81 → 20,83.
+Regionen hell: Icons 8,58 → 6,75 · Pille 18,61 → 17,26 · Sprachpille 21,52 → 15,12 · Uhr
+19,48 → 18,03. Dunkel: Icons 10,84 → 9,68 · Pille 29,17 → 27,63 · Sprachpille 18,84 → 14,03 ·
+Uhr 20,87 → 18,27.
 
 - Der Messlauf ist ohne Einrichtung wiederholbar: `scripts/gui-parity/seed-desktop.js` schreibt das
   Seed-Image in IndexedDB, `scripts/gui-parity/README.md` beschreibt die Schritte.

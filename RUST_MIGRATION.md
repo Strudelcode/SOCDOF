@@ -3282,6 +3282,41 @@ reference build itself, measured through the browser DOM.
   `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png`,
   `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.
 
+## 16.44 Tray icon geometry, clock padding and the icon group (2026-11-29)
+
+- **Root cause of the icon group**: the three tray toggles were painted at 1.8 point strokes with
+  the glyphs drawn inside a 0.12–0.86 inset of the 16 point box, while the reference renders lucide
+  icons at the native 2/24 stroke (1.33 points) and keeps the artwork in the full 0–1 box. The
+  whole cluster also sat 7 points too far right, because the clock button carries `px-2.5` (10
+  points) and the tray was laid out from the clock *text* edge instead of the button edge.
+- **Repairs**: `Icon::Sun` rebuilt to the reference geometry (circle 0.32 of the half box, four long
+  axis rays 0.52–0.80, four short diagonals 0.64–0.80), `Icon::SpeakerOff` and `Icon::Expand`
+  redrawn on their 24 unit grid (body 2–11 / cross 16–22; brackets 3–9 and 15–21), stroke 1.35,
+  `text-slate-500 dark:text-slate-400` on both toggles, clock lines tracked −0.27 so the mono string
+  is the 78 points wide the reference is, and the tray now starts at `clock_left - 10`.
+- **Measured**, seeded run, 896 x 961 at DPR 2:
+
+  | Theme | mean | identical | <= 24/255 | tray band |
+  |---|---|---|---|---|
+  | light | **3.42** (was 3.47) | 7.3 % | 96.7 % | 13.92 (was 15.96) |
+  | dark | **4.24** (was 4.28) | 0.3 % | 96.7 % | 18.42 (was 20.36) |
+
+  | Region | light before -> after | dark before -> after |
+  |---|---|---|
+  | icon group | 8.58 -> **6.75** | 10.84 -> **9.68** |
+  | Web preview pill | 18.61 -> **17.26** | 29.17 -> **27.63** |
+  | locale pill | 21.52 -> **15.12** | 18.84 -> **14.03** |
+  | clock | 19.48 -> **18.03** | 20.87 -> **18.27** |
+
+- **What still holds the icon group up**: the reference dark capture has the theme button hovered
+  (`dark:hover:bg-white/10`), the edition is measured with the pointer parked away, so a 28 x 28
+  tile of the payment-free state counts against it; and the sun keeps its own antialiasing profile
+  against the translucent bar. The geometry, stroke and colour now match the lucide source.
+- **Artifacts**: `desktop-64-{side-by-side,diff,tray}-{light,dark}.png` and the icon before/after
+  strips `desktop-64-region-icons-{light,dark}.png`; the 61–63 series stay untouched.
+- **Gates**: fmt, clippy `-D warnings`, `cargo test -p socdof-ui` and `trunk build --release` green;
+  desktop goldens regenerated because the tray glyphs and clock metrics changed.
+
 ## 16.43 Tray text, clock baseline and the pill wash (2026-11-29)
 
 - **Clock**: the reference prints both clock lines lower than the edition did. The time line moved
