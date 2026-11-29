@@ -272,6 +272,182 @@ pub const ALL_ICONS: [Icon; 59] = [
     Icon::TrendingUp,
 ];
 
+/// Flattens an SVG path from the lucide set onto the 24 unit grid.
+///
+/// Only the commands the tray glyphs use are supported: `M`, `L`, `H`, `V`, `A` and `Z`, absolute
+/// and relative. Arcs are converted to their center parameterisation and sampled, which is exact
+/// enough at the 16 point sizes the taskbar paints. Keeping the reference path data here means the
+/// glyphs scale from the same viewBox the browser uses instead of a hand-fitted approximation.
+fn svg_path(d: &str) -> Vec<Vec<(f32, f32)>> {
+    let mut subpaths: Vec<Vec<(f32, f32)>> = Vec::new();
+    let mut current: Vec<(f32, f32)> = Vec::new();
+    let mut cursor = (0.0_f32, 0.0_f32);
+    let mut start = cursor;
+    let bytes = d.as_bytes();
+    let mut index = 0;
+    let mut command = b'M';
+    let number = |index: &mut usize| -> Option<f32> {
+        while *index < bytes.len() && matches!(bytes[*index], b' ' | b',') {
+            *index += 1;
+        }
+        let begin = *index;
+        if *index < bytes.len() && matches!(bytes[*index], b'-' | b'+') {
+            *index += 1;
+        }
+        let mut dot = false;
+        while *index < bytes.len() {
+            let byte = bytes[*index];
+            if byte.is_ascii_digit() {
+                *index += 1;
+            } else if byte == b'.' && !dot {
+                dot = true;
+                *index += 1;
+            } else {
+                break;
+            }
+        }
+        if begin == *index {
+            return None;
+        }
+        std::str::from_utf8(&bytes[begin..*index])
+            .ok()?
+            .parse::<f32>()
+            .ok()
+    };
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte.is_ascii_alphabetic() {
+            command = byte;
+            index += 1;
+        }
+        let relative = command.is_ascii_lowercase();
+        let upper = command.to_ascii_uppercase();
+        let read = |index: &mut usize| number(index).unwrap_or(0.0);
+        match upper {
+            b'M' => {
+                let x = read(&mut index);
+                let y = read(&mut index);
+                cursor = if relative {
+                    (cursor.0 + x, cursor.1 + y)
+                } else {
+                    (x, y)
+                };
+                if !current.is_empty() {
+                    subpaths.push(std::mem::take(&mut current));
+                }
+                start = cursor;
+                current.push(cursor);
+                command = if relative { b'l' } else { b'L' };
+            }
+            b'L' => {
+                let x = read(&mut index);
+                let y = read(&mut index);
+                cursor = if relative {
+                    (cursor.0 + x, cursor.1 + y)
+                } else {
+                    (x, y)
+                };
+                current.push(cursor);
+            }
+            b'H' => {
+                let x = read(&mut index);
+                cursor.0 = if relative { cursor.0 + x } else { x };
+                current.push(cursor);
+            }
+            b'V' => {
+                let y = read(&mut index);
+                cursor.1 = if relative { cursor.1 + y } else { y };
+                current.push(cursor);
+            }
+            b'A' => {
+                let rx = read(&mut index);
+                let ry = read(&mut index);
+                let rotation = read(&mut index);
+                let large = read(&mut index) != 0.0;
+                let sweep = read(&mut index) != 0.0;
+                let x = read(&mut index);
+                let y = read(&mut index);
+                let end = if relative {
+                    (cursor.0 + x, cursor.1 + y)
+                } else {
+                    (x, y)
+                };
+                arc_points(&mut current, cursor, end, (rx, ry, rotation, large, sweep));
+                cursor = end;
+            }
+            b'Z' => {
+                current.push(start);
+                if !current.is_empty() {
+                    subpaths.push(std::mem::take(&mut current));
+                }
+                cursor = start;
+            }
+            _ => index += 1,
+        }
+    }
+    if !current.is_empty() {
+        subpaths.push(current);
+    }
+    subpaths
+}
+
+/// Samples an SVG elliptical arc from `from` to `to` (endpoint parameterisation, SVG 1.1 §8.3.8).
+fn arc_points(
+    out: &mut Vec<(f32, f32)>,
+    from: (f32, f32),
+    to: (f32, f32),
+    arc: (f32, f32, f32, bool, bool),
+) {
+    let (rx, ry, rotation, large, sweep) = arc;
+    let (mut rx, mut ry) = (rx.abs(), ry.abs());
+    if rx < f32::EPSILON || ry < f32::EPSILON {
+        out.push(to);
+        return;
+    }
+    let phi = rotation.to_radians();
+    let (sin, cos) = phi.sin_cos();
+    let dx = (from.0 - to.0) * 0.5;
+    let dy = (from.1 - to.1) * 0.5;
+    let x1 = cos * dx + sin * dy;
+    let y1 = -sin * dx + cos * dy;
+    let lambda = x1 * x1 / (rx * rx) + y1 * y1 / (ry * ry);
+    if lambda > 1.0 {
+        let scale = lambda.sqrt();
+        rx *= scale;
+        ry *= scale;
+    }
+    let denominator = rx * rx * y1 * y1 + ry * ry * x1 * x1;
+    let numerator = rx * rx * ry * ry - denominator;
+    let factor = if large != sweep { 1.0 } else { -1.0 }
+        * (numerator.max(0.0) / denominator.max(f32::EPSILON)).sqrt();
+    let cxp = factor * rx * y1 / ry;
+    let cyp = -factor * ry * x1 / rx;
+    let center = (
+        cos * cxp - sin * cyp + (from.0 + to.0) * 0.5,
+        sin * cxp + cos * cyp + (from.1 + to.1) * 0.5,
+    );
+    let ux = (x1 - cxp) / rx;
+    let uy = (y1 - cyp) / ry;
+    let vx = (-x1 - cxp) / rx;
+    let vy = (-y1 - cyp) / ry;
+    let theta = uy.atan2(ux);
+    let mut delta = (ux * vy - uy * vx).atan2(ux * vx + uy * vy);
+    if !sweep && delta > 0.0 {
+        delta -= std::f32::consts::TAU;
+    } else if sweep && delta < 0.0 {
+        delta += std::f32::consts::TAU;
+    }
+    let steps = ((delta.abs() / (std::f32::consts::PI / 8.0)).ceil() as usize).max(1);
+    for step in 1..=steps {
+        let t = theta + delta * step as f32 / steps as f32;
+        let (sin_t, cos_t) = t.sin_cos();
+        out.push((
+            center.0 + cos * rx * cos_t - sin * ry * sin_t,
+            center.1 + sin * rx * cos_t + cos * ry * sin_t,
+        ));
+    }
+}
+
 impl Icon {
     /// Paints the glyph into `rect` in `color`.
     ///
@@ -286,6 +462,22 @@ impl Icon {
         };
         let polyline = |points: Vec<Pos2>| {
             painter.add(egui::Shape::line(points, stroke));
+        };
+        // Reference glyphs: the lucide path data on its 24 unit grid, stroked with round caps.
+        let lucide = |path: &str| {
+            for subpath in svg_path(path) {
+                let points: Vec<Pos2> = subpath
+                    .iter()
+                    .map(|&(x, y)| p(x / 24.0, y / 24.0))
+                    .collect();
+                if points.len() < 2 {
+                    continue;
+                }
+                for end in [points.first(), points.last()].into_iter().flatten() {
+                    painter.circle_filled(*end, width * 0.5, color);
+                }
+                painter.add(egui::Shape::line(points, stroke));
+            }
         };
         let polygon = |points: Vec<Pos2>| {
             painter.add(egui::Shape::closed_line(points, stroke));
@@ -427,46 +619,13 @@ impl Icon {
                 polyline(vec![p(0.72, 0.12), p(0.86, 0.3), p(0.64, 0.34)]);
             }
             Icon::Sun => {
-                // lucide `sun`: circle r 4 in a 24 box, eight rays from radius 8 to 10.
-                painter.circle_stroke(center, radius * 0.32, stroke);
-                for step in 0..8 {
-                    let angle = step as f32 * std::f32::consts::TAU / 8.0;
-                    let (sin, cos) = angle.sin_cos();
-                    // The reference sun runs the four axis rays long and keeps the diagonals short.
-                    let (inner, outer) = if step % 2 == 0 {
-                        (0.52, 0.80)
-                    } else {
-                        (0.64, 0.80)
-                    };
-                    polyline(vec![
-                        Pos2::new(
-                            center.x + cos * radius * inner,
-                            center.y + sin * radius * inner,
-                        ),
-                        Pos2::new(
-                            center.x + cos * radius * outer,
-                            center.y + sin * radius * outer,
-                        ),
-                    ]);
-                }
+                // lucide `sun`: <circle r="4"/> plus eight rays from radius 8 to 10 of 24.
+                painter.circle_stroke(center, radius * (4.0 / 12.0), stroke);
+                lucide("M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41");
             }
             Icon::Moon => {
-                let mut points = Vec::new();
-                for step in 0..=14 {
-                    let angle = 0.9 + step as f32 * (std::f32::consts::TAU * 0.62 / 14.0);
-                    points.push(Pos2::new(
-                        center.x + angle.cos() * radius * 0.4,
-                        center.y + angle.sin() * radius * 0.4,
-                    ));
-                }
-                for step in 0..=14 {
-                    let angle = 2.6 - step as f32 * (std::f32::consts::TAU * 0.54 / 14.0);
-                    points.push(Pos2::new(
-                        center.x + angle.cos() * radius * 0.22 + radius * 0.16,
-                        center.y + angle.sin() * radius * 0.22,
-                    ));
-                }
-                polyline(points);
+                // lucide `moon`: a 9 unit disc with a 6 unit bite (`M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z`).
+                lucide("M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z");
             }
             Icon::Globe => {
                 painter.circle_stroke(center, radius * 0.72, stroke);
@@ -508,11 +667,8 @@ impl Icon {
                 );
             }
             Icon::Expand => {
-                // lucide `maximize-2`: corner brackets at 3..9 and 15..21 of a 24 box.
-                polyline(vec![p(0.125, 0.625), p(0.125, 0.875), p(0.375, 0.875)]);
-                polyline(vec![p(0.125, 0.875), p(0.417, 0.583)]);
-                polyline(vec![p(0.625, 0.125), p(0.875, 0.125), p(0.875, 0.375)]);
-                polyline(vec![p(0.875, 0.125), p(0.583, 0.417)]);
+                // lucide `maximize-2`: corner brackets at 15..21 and 3..9 with one diagonal each.
+                lucide("M15 3h6v6M21 3l-7 7M3 21l7-7M9 21H3v-6");
             }
             Icon::Restore => {
                 painter.rect_stroke(
@@ -1044,17 +1200,8 @@ impl Icon {
             }
             // lucide `volume-x`: the muted speaker.
             Icon::SpeakerOff => {
-                // lucide `volume-x`: body from 2 to 11, cross from 16 to 22 of a 24 box.
-                polygon(vec![
-                    p(0.458, 0.208),
-                    p(0.25, 0.375),
-                    p(0.083, 0.375),
-                    p(0.083, 0.625),
-                    p(0.25, 0.625),
-                    p(0.458, 0.792),
-                ]);
-                polyline(vec![p(0.667, 0.375), p(0.917, 0.625)]);
-                polyline(vec![p(0.917, 0.375), p(0.667, 0.625)]);
+                // lucide `volume-x`: the rounded speaker body plus the cross at 16-22 of 24.
+                lucide("M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298zM22 9l-6 6M16 9l6 6");
             }
             // lucide `wrench`: the Studio and maintenance control.
             Icon::Wrench => {

@@ -2058,9 +2058,10 @@ impl ClockSettings {
     /// Taskbar clock in the configured zone, printed like the reference (`03:43:05 PM`).
     pub fn taskbar_time(&self, millis: i64) -> String {
         let _ = &self.timezone;
-        // `formatSystemTime` of the reference uses the runtime locale clock, which the desktop shows
-        // as the twelve hour form with an uppercase meridiem.
-        clock_label(millis, self.taskbar_seconds())
+        // `formatSystemTime` of the reference uses the runtime locale clock, so the taskbar follows
+        // the runtime zone instead of UTC, printed as the twelve hour form with an uppercase meridiem.
+        let offset = socdof_core::date::runtime_offset_seconds(millis) * 1_000;
+        clock_label(millis + offset, self.taskbar_seconds())
     }
 
     /// Taskbar date in the configured format and zone.
@@ -3463,7 +3464,7 @@ fn desktop_impl(
                 12.0,
                 crate::theme::mono_bold(),
                 clock_color,
-                -0.27,
+                -0.05,
             );
             let date = letter_spaced(
                 &painter,
@@ -3471,14 +3472,19 @@ fn desktop_impl(
                 10.0,
                 crate::theme::mono_bold(),
                 date_color,
-                -0.27,
+                -0.05,
             );
             let clock_right = bar.right() - 22.0;
+            // Both lines are right aligned in the reference (`text-right` on the clock button).
             let clock_left = clock_right - clock.size().x.max(date.size().x);
             let clock_height = clock.size().y;
-            painter.galley(Pos2::new(clock_left, bar.top() + 10.5), clock, clock_color);
             painter.galley(
-                Pos2::new(clock_left, bar.top() + 8.5 + clock_height),
+                Pos2::new(clock_right - clock.size().x, bar.top() + 10.5),
+                clock,
+                clock_color,
+            );
+            painter.galley(
+                Pos2::new(clock_right - date.size().x, bar.top() + 8.5 + clock_height),
                 date,
                 date_color,
             );
@@ -4215,7 +4221,7 @@ fn task_view_overlay(
             painter.rect_filled(screen, 0.0, colors.backdrop);
             painter.rect_filled(
                 Rect::from_min_size(screen.min, Vec2::new(screen.width(), bar_h)),
-                0.0,
+                -0.05,
                 colors.bar,
             );
             painter.line_segment(

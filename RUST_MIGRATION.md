@@ -3282,6 +3282,48 @@ reference build itself, measured through the browser DOM.
   `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png`,
   `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.
 
+## 16.45 Hover-free reference, lucide path data and the runtime clock (2026-11-29)
+
+- **Reference fixed first**: the TypeScript capture used for the tray comparison had the theme button
+  hovered (`dark:hover:bg-white/10`), so every region carried a foreign 28 x 28 tile. The reference
+  is captured again with the pointer parked on the desktop in both themes, on the same seeded
+  database, viewport 896 x 961 at DPR 2; the crop confirms no hover tile at (1470, 1874).
+- **Glyphs from path data**: `crates/ui/src/icons.rs` now carries a small SVG path reader
+  (`M`, `L`, `H`, `V`, `A`, `Z`, absolute and relative, arcs converted to their centre
+  parameterisation) and the tray glyphs use the path strings the reference actually renders:
+  `sun` (`<circle r="4"/>` plus eight rays from radius 8 to 10 of 24), `volume-x` (the rounded
+  speaker body plus the cross at 16-22) and `maximize-2` (brackets 15-21 / 3-9 with one diagonal
+  each), stroked at 1.35 points with round caps, `slate-500` light and `slate-400` dark.
+- **Two layout bugs found on the way**: the taskbar clock printed UTC while the reference prints the
+  runtime zone (five hours apart in this container), and the date line was left aligned inside a
+  right aligned button. `socdof_core::date::runtime_offset_seconds` now feeds the taskbar clock and
+  both lines are right aligned to the button edge.
+- **Measured**, seeded run, 896 x 961 at DPR 2, hover-free reference:
+
+  | Theme | mean | identical | <= 24/255 | tray band |
+  |---|---|---|---|---|
+  | light | **3.38** (was 3.42) | 7.3 % | 96.7 % | 13.81 (was 13.92) |
+  | dark | **4.19** (was 4.24) | 0.3 % | **96.9 %** | 17.66 (was 18.42) |
+
+  | Region | light before -> after | dark before -> after |
+  |---|---|---|
+  | icon group | 6.75 -> **6.76** | 9.68 -> **7.16** |
+  | Web preview pill | 17.26 -> **17.06** | 27.63 -> **27.38** |
+  | locale pill | 15.12 -> **14.00** | 14.03 -> **12.95** |
+  | clock | 18.03 -> 18.34 | 18.27 -> 18.55 |
+
+- **What is left, measured**: the icon group is 3 points (6 screenshot pixels) left of the reference
+  in both themes — the edition's mono face renders the clock string 6 pixels narrower than the
+  browser's, and the tray is chained to the clock edge, so the whole cluster inherits the offset;
+  the clock region is dominated by the two screenshots showing different seconds (two glyphs of the
+  eight). The remaining per-glyph cost after aligning by 3 points drops the icon group to 3.15
+  (light) and 3.4 (dark) on the same captures, i.e. the glyphs themselves match.
+- **Artifacts**: `desktop-65-{side-by-side,diff,tray}-{light,dark}.png` and
+  `desktop-65-region-icons-{light,dark}.png` (TS / Rust 64 / Rust 65); the 61-64 series stay
+  untouched.
+- **Gates**: fmt, clippy `-D warnings`, `cargo test -p socdof-ui` and `trunk build --release` green;
+  desktop goldens regenerated for the clock tracking and the new tray glyphs.
+
 ## 16.44 Tray icon geometry, clock padding and the icon group (2026-11-29)
 
 - **Root cause of the icon group**: the three tray toggles were painted at 1.8 point strokes with

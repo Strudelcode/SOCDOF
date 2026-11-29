@@ -403,12 +403,15 @@ Vorlage: `SOCDOF - TS/src/components/auth/AuthGate.tsx` (Setup-Wizard, `setupThe
 
 | Theme | Mittel | identisch | ≤ 24/255 | Tray-Band |
 |---|---|---|---|---|
-| hell | **3,42** (vorher 3,47) | 7,3 % | **96,7 %** | 13,92 (vorher 15,96) |
-| dunkel | **4,24** (vorher 4,28) | 0,3 % | 96,7 % | 18,42 (vorher 20,36) |
+| hell | **3,38** (vorher 3,42) | 7,3 % | **96,7 %** | 13,81 (vorher 13,92) |
+| dunkel | **4,19** (vorher 4,24) | 0,3 % | **96,9 %** | 17,66 (vorher 18,42) |
 
-Regionen hell: Icons 8,58 → 6,75 · Pille 18,61 → 17,26 · Sprachpille 21,52 → 15,12 · Uhr
-19,48 → 18,03. Dunkel: Icons 10,84 → 9,68 · Pille 29,17 → 27,63 · Sprachpille 18,84 → 14,03 ·
-Uhr 20,87 → 18,27.
+Referenz jetzt hover-frei aufgenommen; Tray-Glyphen aus den echten lucide-Pfaddaten gezeichnet,
+Taskbar-Uhr folgt der Laufzeit-Zeitzone, Datum rechtsbündig.
+
+Regionen hell: Icons 6,75 → 6,76 · Pille 17,26 → 17,06 · Sprachpille 15,12 → 14,00 · Uhr
+18,03 → 18,34. Dunkel: Icons 9,68 → 7,16 · Pille 27,63 → 27,38 · Sprachpille 14,03 → 12,95 ·
+Uhr 18,27 → 18,55.
 
 - Der Messlauf ist ohne Einrichtung wiederholbar: `scripts/gui-parity/seed-desktop.js` schreibt das
   Seed-Image in IndexedDB, `scripts/gui-parity/README.md` beschreibt die Schritte.

@@ -263,6 +263,22 @@ fn last_weekday_day(year: i64, month: u32) -> i64 {
     last_day - weekday_last
 }
 
+/// Offset the runtime applies to UTC at `millis`, in seconds.
+///
+/// The reference taskbar prints the browser clock, so the browser build asks `Date` for its zone
+/// offset. The native build carries no zone database; it reports UTC like `now_millis`.
+pub fn runtime_offset_seconds(millis: i64) -> i64 {
+    let _ = millis;
+    #[cfg(target_arch = "wasm32")]
+    {
+        -(js_sys::Date::new_0().get_timezone_offset() as i64) * 60
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        0
+    }
+}
+
 /// Daylight-saving offset of `zone` at `millis` in seconds.
 ///
 /// The reference settings offer seven zones; their rules are fixed enough to encode here: the
