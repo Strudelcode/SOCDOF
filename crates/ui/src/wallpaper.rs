@@ -314,14 +314,14 @@ fn plain_image(width: usize, height: usize, accent: Color32, dark: bool) -> Colo
             0.25_f32,
             accent,
         ),
-        // The reference wallpaper keeps a teal glow in the right half (the second `bg-teal-500/20`
-        // disc), which is what makes the desktop read as blue-green instead of plain violet.
+        // `bottom-1/3 right-1/4 w-[550px] h-[550px] opacity-20 accent-hover`: the second glow keeps
+        // the surface violet instead of adding a second hue.
         (
             width as f32 * 0.75 - 275.0,
             height as f32 * 2.0 / 3.0 - 275.0,
             275.0_f32,
-            0.22_f32,
-            Color32::from_rgb(0x0d, 0x94, 0x88),
+            0.20_f32,
+            accent,
         ),
     ];
     let mut rgb = Vec::with_capacity(width * height * 3);

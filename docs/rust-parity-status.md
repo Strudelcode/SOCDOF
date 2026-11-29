@@ -399,6 +399,17 @@ Vorlage: `SOCDOF - TS/src/components/auth/AuthGate.tsx` (Setup-Wizard, `setupThe
   `rust-57-account-1600(-filled).png`, `rust-57-ts-apps-800.png` (Referenz-Kachelraster),
   `rust-58-{language,welcome}-800.png` (live, hell).
 
+## Desktop am Referenzbild gemessen (2026-11-29)
+
+- **Desktop**: gleiche acht Standardkacheln in gleicher Reihenfolge, gleiches Raster (104 × 116, sechs
+  Zeilen je Spalte), gleiche Kachel- und Labelgröße, Verlauf mit zwei Akzent-Glows statt der teal
+  getönten Fläche, kein Sitzungs-Chip mehr über der Taskleiste, Uhrzeit im 12-Stunden-Format der
+  Vorlage. Messung im gleichen 1792 × 1922-Bild: **4,56/255** mittlere Abweichung, **96,0 %** der
+  Pixel ≤ 24/255.
+- **Offen**: „Web-Vorschau"-Pille und Lautsprecher in der Taskleiste, Reihenfolge der Status-Icons,
+  Label-Umbruch (`Taschenrechn er`) und die Schrift (Inter vs. egui-Standardschrift).
+- Belege: `docs/artifacts/gui-parity/desktop-61-side-by-side.png`, `desktop-61-diff-x6.png`.
+
 ## Beide Editionen aus dem Repo gehostet, Einkauf auf Referenzstand (2026-11-29)
 
 - **Hosting**: `npm install` im Wurzel-Workspace installiert beide Apps (Vite + React der Referenz),

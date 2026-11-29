@@ -184,10 +184,7 @@ fn primitives_match_the_golden_files() {
                     // prints as its 24 hour label in the configured zone with seconds; that line
                     // proves the shell drew a clock. The clock widget column of the older shell
                     // is gone.
-                    let expected = format!(
-                        "\"{}\"",
-                        socdof_core::date::format_time_24h(1_000, true, "Europe/Berlin")
-                    );
+                    let expected = format!("\"{}\"", socdof_ui::desktop::clock_label(1_000, true));
                     assert!(
                         painted.contains(&expected),
                         "{variant:?} scene is missing its desktop clock {expected} ({language:?}, {appearance:?})"

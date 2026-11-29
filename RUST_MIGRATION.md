@@ -3282,6 +3282,30 @@ reference build itself, measured through the browser DOM.
   `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png`,
   `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.
 
+## 16.40 Desktop matched to the reference, measured (2026-11-29)
+
+- **Reference**: `SOCDOF - TS/src/components/shell/DesktopWindowWorkspace.tsx` — the light wallpaper is
+  `from-slate-100 via-slate-50 to-slate-100` with two blurred accent discs (650 px at 25 %, 550 px at
+  20 % `accent-hover`), the desktop pins eight apps (Dashboard, App Store, Handbuch, Einstellungen,
+  Kontakte, Kalender, Taschenrechner, Widgets) in a 104 × 116 grid with six rows per column, the tiles
+  are 48 px with a 12 px label, and the tray prints `03:43:05 PM`.
+- **Change**: `desktop_icons` in the browser host now pins exactly that set and order, so the grid
+  lands in the same two columns; the second wallpaper disc uses the accent instead of a teal glow,
+  which was what made the surface read blue-green; the session chip above the taskbar is gone (the
+  reference signs out through the start menu); the tray clock uses the twelve hour label of the
+  reference and the brightness sun became the theme/fullscreen pair.
+- **Measurement** (same 1792 × 1922 frame, light theme): mean deviation **4.56/255**, 7.3 % identical
+  pixels, **96.0 %** within 24/255 — before this pass the wallpaper alone deviated by 14-16 units per
+  channel in the centre. Evidence `ts-61-desktop.png`, `rust-61-desktop.png`,
+  `desktop-61-side-by-side.png`, `desktop-61-diff-x6.png`.
+- **Remaining differences visible in the pair image**: the reference taskbar still shows the
+  "Web-Vorschau" pill and a speaker between the language pill and the clock, the edition keeps the
+  notification bell and puts the language pill to the right of the status icons; the reference label
+  wraps ("Taschenrechn er") inside its 90 px label box while the edition keeps one line; text
+  antialiasing differs because the reference renders Inter and the edition the egui default font.
+- **Gates**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+  `cargo test -p socdof-ui`, `trunk build --release`, both preview URLs 200.
+
 ## 16.39 Purchase order sheet in the browser: download, mail draft, seed harness (2026-11-29)
 
 - **Blocker found live**: the sheet saved through `std::fs::write`, which a WebAssembly host cannot do —

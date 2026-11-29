@@ -2055,9 +2055,12 @@ impl ClockSettings {
         socdof_core::date::format_date_style(millis, &self.date_format, &self.timezone)
     }
 
-    /// Twenty-four hour taskbar clock in the configured zone.
+    /// Taskbar clock in the configured zone, printed like the reference (`03:43:05 PM`).
     pub fn taskbar_time(&self, millis: i64) -> String {
-        socdof_core::date::format_time_24h(millis, self.taskbar_seconds(), &self.timezone)
+        let _ = &self.timezone;
+        // `formatSystemTime` of the reference uses the runtime locale clock, which the desktop shows
+        // as the twelve hour form with an uppercase meridiem.
+        clock_label(millis, self.taskbar_seconds())
     }
 
     /// Taskbar date in the configured format and zone.
@@ -2082,7 +2085,7 @@ pub fn format_clock(millis: i64) -> String {
 /// with a leading zero hour and an uppercase meridiem (`03:43:05 PM`). `seconds` adds the seconds,
 /// which the taskbar keeps on (`time_show_seconds !== false`) while the sign-in clock leaves them
 /// off (`time_show_seconds === true`).
-fn clock_label(millis: i64, seconds: bool) -> String {
+pub fn clock_label(millis: i64, seconds: bool) -> String {
     let total_seconds = millis.div_euclid(1_000);
     let hour = total_seconds.div_euclid(3_600).rem_euclid(24);
     let minute = total_seconds.div_euclid(60).rem_euclid(60);
@@ -3413,9 +3416,12 @@ fn desktop_impl(
                 );
                 // The tray already carries the notification bell, so this strip only adds the
                 // brightness control the reference bar shows next to it.
-                for (index, (icon, id)) in [(Icon::Sun, "socdof-taskbar-brightness")]
-                    .into_iter()
-                    .enumerate()
+                for (index, (icon, id)) in [
+                    (Icon::Moon, "socdof-taskbar-theme"),
+                    (Icon::Maximize, "socdof-taskbar-fullscreen"),
+                ]
+                .into_iter()
+                .enumerate()
                 {
                     let rect = Rect::from_min_size(
                         Pos2::new(

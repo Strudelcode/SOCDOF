@@ -1019,63 +1019,6 @@ impl WebApp {
         // hint once the screen closes.
         self.windows = WindowManager::default();
     }
-
-    /// Draws the session chip with the signed-in account and the sign-out action.
-    fn account_chip(&mut self, ctx: &Context, theme: &Theme, texts: &UiTexts, now: i64) {
-        let Some(user) = self.auth.user.clone() else {
-            return;
-        };
-        let mut sign_out = false;
-        egui::Area::new(Id::new("socdof-web-account"))
-            // Directly above the taskbar in the free right-hand area. The icon grid reserves the
-            // same band (`desktop::SESSION_CHIP_BAND`), so the chip never covers icon labels.
-            .anchor(
-                Align2::RIGHT_BOTTOM,
-                egui::vec2(-18.0, -(TASKBAR_HEIGHT + 8.0)),
-            )
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                egui::Frame::none()
-                    .fill(theme.palette.surface)
-                    .rounding(egui::Rounding::same(14.0))
-                    .stroke(egui::Stroke::new(1.0_f32, theme.palette.border))
-                    .inner_margin(egui::Margin::symmetric(12.0, 8.0))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(&user.display_name)
-                                    .size(FONT_SMALL)
-                                    .strong()
-                                    .color(theme.palette.text),
-                            );
-                            ui.label(
-                                RichText::new(format!("@{}", user.username))
-                                    .size(FONT_SMALL)
-                                    .color(theme.palette.text_muted),
-                            );
-                            if button(
-                                ui,
-                                theme,
-                                &mut self.focus,
-                                texts.get("auth_sign_out"),
-                                ButtonVariant::Secondary,
-                            )
-                            .activated
-                            {
-                                sign_out = true;
-                            }
-                        });
-                    });
-            });
-        if sign_out {
-            let _ = self.auth.sign_out(&self.store, now);
-            self.open = None;
-            self.dashboard = None;
-            self.windows = WindowManager::default();
-            self.shell = ShellState::new();
-            self.shell.onboarding = Onboarding::restore(true);
-        }
-    }
 }
 
 impl eframe::App for WebApp {
@@ -1189,7 +1132,6 @@ impl eframe::App for WebApp {
             self.render_screen(ctx, &theme, &texts, now);
         } else {
             self.render_desktop(ctx, &theme, &texts, now);
-            self.account_chip(ctx, &theme, &texts, now);
         }
         self.focus.finish_frame();
         let user_acted = ctx.input(|input| {
@@ -1265,38 +1207,25 @@ fn startup_app_id(slug: &str) -> Option<AppId> {
 
 /// Desktop and start-menu icons of the modules that are currently enabled.
 fn desktop_icons(texts: &UiTexts, active: &[AppModule]) -> IconGrid {
+    // The reference desktop pins a curated set by default (dashboard, app store, manual, settings,
+    // contacts, calendar, calculator, widgets); every other module lives in the start menu and the
+    // app store. Keeping that order is what makes the grid land in the same two columns.
     let mut icons = Vec::new();
-    for (module, slug) in [
-        (AppModule::Dashboard, "dashboard"),
-        (AppModule::Contacts, "contacts"),
-        (AppModule::Products, "products"),
-        (AppModule::Invoices, "invoices"),
-        (AppModule::Accounting, "accounting"),
-        (AppModule::Purchases, "purchases"),
-        (AppModule::Pos, "pos"),
-        (AppModule::Calendar, "calendar"),
-        (AppModule::Support, "support"),
-        (AppModule::Reports, "reports"),
-        (AppModule::Therapy, "therapy"),
-        (AppModule::Users, "users"),
-        (AppModule::Settings, "settings"),
-        (AppModule::Editor, "editor"),
-        (AppModule::Projects, "projects"),
-        (AppModule::Fleet, "fleet"),
-        (AppModule::Restaurant, "restaurant"),
-        (AppModule::Documentation, "documentation"),
+    for (slug, module) in [
+        ("dashboard", Some(AppModule::Dashboard)),
+        ("app-store", None),
+        ("documentation", Some(AppModule::Documentation)),
+        ("settings", Some(AppModule::Settings)),
+        ("contacts", Some(AppModule::Contacts)),
+        ("calendar", Some(AppModule::Calendar)),
+        ("calculator", None),
+        ("widgets", None),
     ] {
-        if !active.contains(&module) {
-            continue;
+        if let Some(module) = module {
+            if !active.contains(&module) {
+                continue;
+            }
         }
-        let app = app_chrome(slug);
-        icons.push(DesktopIcon::new(
-            AppId::new(app.slug),
-            texts.get(app.title_key),
-            app.icon,
-        ));
-    }
-    for slug in ["app-store", "calculator", "widgets"] {
         let app = app_chrome(slug);
         icons.push(DesktopIcon::new(
             AppId::new(app.slug),
