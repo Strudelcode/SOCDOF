@@ -2134,17 +2134,53 @@ fn day_of_month(millis: i64) -> u32 {
 
 /// Width of the locale pill in the taskbar tray (`px-2`, 16 point flag, 6 point gap, label).
 fn locale_pill_width(painter: &egui::Painter, label: &str) -> f32 {
-    8.0 + 16.0
+    10.0 + 18.0
         + 6.0
-        + painter
-            .layout_no_wrap(
-                label.to_uppercase(),
-                FontId::new(11.0, crate::theme::heavy()),
-                Color32::WHITE,
-            )
-            .size()
-            .x
+        + letter_spaced(
+            painter,
+            &label.to_uppercase(),
+            11.0,
+            crate::theme::heavy(),
+            Color32::WHITE,
+            0.55,
+        )
+        .size()
+        .x
         + 10.0
+}
+
+/// Lays out one line with a CSS-like letter spacing (`tracking-tight` is -0.025em, `wider` 0.05em).
+fn letter_spaced(
+    painter: &egui::Painter,
+    text: &str,
+    size: f32,
+    family: egui::FontFamily,
+    color: Color32,
+    spacing: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        egui::TextFormat {
+            font_id: FontId::new(size, family),
+            color,
+            extra_letter_spacing: spacing,
+            ..Default::default()
+        },
+    );
+    job.wrap.max_width = f32::INFINITY;
+    painter.layout_job(job)
+}
+
+/// Color at `t` through the three CSS stops of the preview pill wash.
+fn wash_at(stops: &[(u8, u8, u8); 3], t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0) * 2.0;
+    let (from, to, local) = if t < 1.0 {
+        (stops[0], stops[1], t)
+    } else {
+        (stops[1], stops[2], t - 1.0)
+    };
+    let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * local).round() as u8;
+    Color32::from_rgba_unmultiplied(mix(from.0, to.0), mix(from.1, to.1), mix(from.2, to.2), 38)
 }
 
 /// Paints the locale pill of the reference tray (`DesktopWindowWorkspace.tsx:4322`) and returns
@@ -2184,8 +2220,8 @@ fn language_pill(
         Stroke::new(1.0_f32, border),
     );
     let flag = Rect::from_min_size(
-        Pos2::new(rect.left() + 10.0, rect.center().y - 5.5),
-        Vec2::new(16.0, 11.0),
+        Pos2::new(rect.left() + 10.0, rect.center().y - 6.0),
+        Vec2::new(18.0, 12.0),
     );
     let stripe = flag.height() / 3.0;
     for (index, color) in [
@@ -2206,11 +2242,17 @@ fn language_pill(
             Stroke::NONE,
         );
     }
-    painter.text(
-        Pos2::new(flag.right() + 6.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        label.to_uppercase(),
-        FontId::new(11.0, crate::theme::heavy()),
+    let galley = letter_spaced(
+        painter,
+        &label.to_uppercase(),
+        11.0,
+        crate::theme::heavy(),
+        text_color,
+        0.55,
+    );
+    painter.galley(
+        Pos2::new(flag.right() + 6.0, rect.center().y - galley.size().y / 2.0),
+        galley,
         text_color,
     );
     rect.left()
@@ -2231,26 +2273,50 @@ fn preview_pill(painter: &egui::Painter, theme: &Theme, bar: Rect, right: f32, l
     } else {
         Color32::from_rgb(0x4f, 0x46, 0xe5)
     };
-    let galley = painter.layout_no_wrap(
-        label.to_owned(),
-        FontId::new(11.0, crate::theme::heavy()),
+    let galley = letter_spaced(
+        painter,
+        label,
+        11.0,
+        crate::theme::heavy(),
         text_color,
+        -0.55,
     );
     let width = 10.0 + 8.0 + 6.0 + 14.0 + 6.0 + galley.size().x + 10.0;
     let rect = Rect::from_min_size(
         Pos2::new(right - width, bar.center().y - 12.0),
         Vec2::new(width, 24.0),
     );
-    // `from-indigo-500/15 via-purple-500/15 to-pink-500/15` over the translucent bar.
+    // `from-indigo-500/15 via-purple-500/15 to-pink-500/15`: three washes across the pill. The
+    // slices follow the sRGB ramp of the CSS gradient, which vertex interpolation misses, and stay
+    // clear of the rounded corners so none of them bleeds outside the border.
     painter.rect(
         rect,
         Rounding::same(8.0),
-        Color32::from_rgba_unmultiplied(0xa8, 0x55, 0xf7, 38),
+        Color32::TRANSPARENT,
         Stroke::new(
             1.0_f32,
             Color32::from_rgba_unmultiplied(0x63, 0x66, 0xf1, 77),
         ),
     );
+    let wash_stops = [(0x63, 0x66, 0xf1), (0xa8, 0x55, 0xf7), (0xec, 0x48, 0x99)];
+    let inner = Rect::from_min_max(
+        Pos2::new(rect.left() + 8.0, rect.top() + 1.0),
+        Pos2::new(rect.right() - 8.0, rect.bottom() - 1.0),
+    );
+    let slices = 48;
+    for index in 0..slices {
+        let t0 = index as f32 / slices as f32;
+        let t1 = (index + 1) as f32 / slices as f32;
+        painter.rect(
+            Rect::from_min_max(
+                Pos2::new(inner.left() + inner.width() * t0, inner.top()),
+                Pos2::new(inner.left() + inner.width() * t1 + 0.5, inner.bottom()),
+            ),
+            Rounding::ZERO,
+            wash_at(&wash_stops, t0),
+            Stroke::NONE,
+        );
+    }
     let dot = Pos2::new(rect.left() + 14.0, rect.center().y);
     // `animate-ping` leaves the outer ring at three quarter opacity around the solid dot.
     painter.circle_filled(
@@ -2299,15 +2365,16 @@ fn tray_cluster(
     let preview_label = texts.get("preview.taskbar_badge");
     const GAP: f32 = 6.0;
     const BUTTON: f32 = 28.0;
-    let preview_width = painter
-        .layout_no_wrap(
-            preview_label.to_owned(),
-            FontId::new(11.0, crate::theme::heavy()),
-            Color32::WHITE,
-        )
-        .size()
-        .x
-        + 10.0
+    let preview_width = letter_spaced(
+        &painter,
+        preview_label,
+        11.0,
+        crate::theme::heavy(),
+        Color32::WHITE,
+        -0.55,
+    )
+    .size()
+    .x + 10.0
         + 8.0
         + 6.0
         + 14.0
@@ -3401,9 +3468,9 @@ fn desktop_impl(
             let clock_right = bar.right() - 22.0;
             let clock_left = clock_right - clock.size().x.max(date.size().x);
             let clock_height = clock.size().y;
-            painter.galley(Pos2::new(clock_left, bar.top() + 8.0), clock, clock_color);
+            painter.galley(Pos2::new(clock_left, bar.top() + 10.5), clock, clock_color);
             painter.galley(
-                Pos2::new(clock_left, bar.top() + 8.0 + clock_height + 1.0),
+                Pos2::new(clock_left, bar.top() + 8.5 + clock_height),
                 date,
                 date_color,
             );

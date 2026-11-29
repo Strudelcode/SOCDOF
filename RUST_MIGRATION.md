@@ -3282,6 +3282,43 @@ reference build itself, measured through the browser DOM.
   `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png`,
   `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.
 
+## 16.43 Tray text, clock baseline and the pill wash (2026-11-29)
+
+- **Clock**: the reference prints both clock lines lower than the edition did. The time line moved
+  from `bar.top() + 8.0` to `+ 10.5`, the date follows at `+ 8.5 + line height`, which puts the ink
+  where the reference puts it (time ink 2.5 points higher before, date 0.5).
+- **Tray text**: the reference sets `tracking-tight` on the preview caption and `tracking-wider` on
+  the locale code. `letter_spaced` lays both out through `TextFormat::extra_letter_spacing`
+  (-0.55 / +0.55), which narrows the caption by the seven points it was too wide and widens the
+  locale code; the flag grew to 18 x 12 and the pill padding to 10 points.
+- **Pill wash**: the flat purple fill became three sRGB stops (indigo, purple, pink at 15 %) painted
+  as 48 slices inside the rounded border, because vertex interpolation does not follow a CSS
+  gradient. The base rect is stroke-only now; a fill underneath doubled the tint in the dark theme.
+- **Measured**, same seeded run, 896 x 961 at DPR 2:
+
+  | Theme | mean | identical | <= 24/255 | tray band |
+  |---|---|---|---|---|
+  | light | **3.47** (was 3.50) | 7.3 % | **96.7 %** (was 96.6 %) | 15.96 (was 17.18) |
+  | dark | **4.28** (was 4.31) | 0.3 % | 96.7 % | 20.36 (was 21.46) |
+
+  | Region | light before -> after | dark before -> after |
+  |---|---|---|
+  | Web preview pill | 19.29 -> **18.61** | 30.03 -> **29.17** |
+  | locale pill | 23.14 -> **21.52** | 19.51 -> **18.84** |
+  | icon group | 8.58 -> 8.58 | 10.84 -> 10.84 |
+  | clock | 23.30 -> **19.93** | 23.81 -> **20.83** |
+
+- **What still holds the regions up**: the icon group is untouched this round (8.58 / 10.84 is the
+  same number, the tiles were not edited); the preview pill stays at 29 in the dark theme because
+  the wash sits on the translucent bar and the extrabold caption keeps its own antialiasing, and the
+  locale pill keeps the flag edges plus the DE kerning.
+- **Artifacts**: `desktop-63-side-by-side-{light,dark}.png`, `desktop-63-diff-{light,dark}.png`,
+  `desktop-63-tray-{light,dark}.png` and one before/after crop per region:
+  `desktop-63-region-{pill,locale,icons,clock}-{light,dark}.png`. The 61 and 62 series stay untouched.
+- **Gates**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+  `cargo test -p socdof-ui`, `trunk build --release` green; desktop goldens regenerated for the new
+  tray text metrics.
+
 ## 16.42 Measured desktop, light and dark (2026-11-29)
 
 - **Reproducible run**: `scripts/gui-parity/seed-desktop.js` writes the seed image
