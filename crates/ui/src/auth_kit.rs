@@ -153,7 +153,7 @@ pub fn card_padding(ui: &Ui) -> f32 {
     if compact(ui) {
         20.0
     } else {
-        28.0
+        29.0
     }
 }
 

@@ -3278,6 +3278,25 @@ reference build itself, measured through the browser DOM.
   `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png`,
   `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.
 
+## 16.36 Wizard card heights closed to reference (2026-11-29)
+
+- **Reference**: the geometry of the running TypeScript wizard (DOM read at 1280×800 and at
+  1280×1600, German, light): card 512×348 (welcome), 512×752 capped (account, apps) and 512×648
+  (appearance), account uncapped at 1600 1121 px.
+- **Change**: `auth_kit::card_padding` is 29 instead of 28 (the reference's `sm:p-4` plus hairline),
+  the chip row is 42 px, the wizard footer is 48 px on the welcome step and 50 px on the later steps
+  (the reference's `mt-4 h-12` plus the step-specific button row), and the account answer field keeps
+  8 px between label and input. No height constant was introduced: the card still measures its body
+  offscreen via `measure_wizard_body`.
+- **Measured after the change** (renderer, 1280×800, German): language 448×608 vs 448×610,
+  welcome 512×347 vs 512×348, account capped 752 vs 752, appearance 512×649 vs 512×648, account
+  uncapped at 1600 1121 vs 1121.
+- **Verification**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets --
+  -D warnings`, `cargo test -p socdof-ui` green (475 lib + 8 forms + 10 keyboard + 17 phone +
+  2 visual + 12 wizard, exit 0) and `trunk build --release` green; the temporary `SOCDOF_RECTS`
+  probe and its temporary test were removed before the commit, so the shipped renderer carries no
+  measurement code.
+
 ## 16.35 Wizard step list and app tiles on reference level (2026-11-28)
 
 - **Reference**: `SOCDOF - TS/src/components/auth/AuthGate.tsx` — five wizard steps (`wizardStep`

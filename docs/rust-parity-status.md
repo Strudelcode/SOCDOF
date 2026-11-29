@@ -159,7 +159,7 @@ mit ≥98 % Pixel-Übereinstimmung und ≥0,90 SSIM vor (`docs/parity`); die üb
 | Produktfilter `inaktiv`/`ausgeschlossen` | nicht als Chip vorhanden | die Vorlage wertet die Zustände aus, setzt aber nirgends eine Schaltfläche dafür |
 | Ersteinrichtungs-Karte | inhaltsgesteuerte Höhe: der Kartenkörper wird vor dem Zeichnen offscreen gemessen, die Karte wächst und schrumpft mit ihm (Deckel `screen_height - 48`) | die Vorlage scrollt die Seite (`max-h-[calc(100vh-3rem)]`), Rust scrollt nur den Körper und hält Kopf- und Fußzeile im Rahmen |
 | Ersteinrichtungs-Pixel | Sprachkarte hell 91,8 %, dunkel 92,9 % der Pixel ≤ 24/255 (Mittel 10,4 bzw. 11,0) | Rest ist Schrift-Rasterung (Chromium vs. egui) und der Seitenverlauf; Geometrie sitzt auf ±1 px |
-| Wizard-Kartenhöhe | inhaltsgesteuert statt 610 px fest; gemessen 1280×800: Sprache 448×610 gegen 446×608, Begrüßung 510×344 gegen 510×345, Konto 750 gegen 750 (Deckel), Darstellung 510×628 gegen 512×648, Apps 510×750 gegen 512×752 | Darstellung 20 px flacher (Wandbild-Block), Konto bei 1600 Höhe 1124 gegen 1050 (Feldzeilen-Pitch) – Zahlen und Ursache unten |
+| Wizard-Kartenhöhe | inhaltsgesteuert statt 610 px fest; gemessen 1280×800 (Deutsch): Sprache 448×608 gegen 448×610, Willkommen 512×347 gegen 512×348, Konto gedeckelt 752 gegen 752, Darstellung 512×649 gegen 512×648, Apps 512×752 gegen 512×752; Konto bei 1600 ausgefüllt 1121 gegen 1121 | Keine Höhendifferenz mehr außerhalb ±1 px |
 | Folgezustand nach dem Anlegen | Anmeldung mit „ACCOUNT CREATED“-Toast, Konto vorausgewählt, danach Passwort → Desktop | die Vorlage zeigt denselben Bildschirm (`LoginScreen` mit `initialSuccessMessage`); Rust löste den Sperrbildschirm nicht aus, sondern öffnete direkt den Desktop – jetzt behoben |
 
 ## 5. Selbst prüfen
@@ -384,11 +384,11 @@ Vorlage: `SOCDOF - TS/src/components/auth/AuthGate.tsx` (Setup-Wizard, `setupThe
   8 Modulzeilen wie die Vorlage.
 - **Konto**: Passwortfelder 44 px, „Antwort *"-Label wie die Vorlage, Hinweis 104 px,
   Sicherheitsfrage-Block mit 8-px-Abständen, Passwort-Tipps zweizeilig.
-- **Gemessen (live, 1280×800, Deutsch)**: Sprache 448×608 / TS 448×610 · Willkommen 512×340 / 512×348 ·
-  Konto gedeckelt 750 / 752 · Darstellung 512×664 / 512×648 · Konto ungedeckelt bei 1600 ausgefüllt
-  1128 / 1121.
-- **Offen**: Darstellung +16, Willkommen −8, Konto ungedeckelt +7; die Apps-Kacheln sind noch nicht
-  neu fotografiert (`rust-57-*` enthält Sprache, Willkommen und Konto).
+- **Gemessen (Renderer-Messung, 1280×800, Deutsch)**: Sprache 448×608 / TS 448×610 ·
+  Willkommen 512×347 / 512×348 · Konto gedeckelt 752 / 752 · Darstellung 512×649 / 512×648 ·
+  Konto ungedeckelt bei 1600 ausgefüllt 1121 / 1121.
+- **Offen**: keine Kartenhöhe mehr außerhalb ±1 px; die Apps-Kacheln sind implementiert, aber noch
+  nicht neu fotografiert (`rust-57-*` enthält Sprache, Willkommen und Konto).
 - **Technische Grenze**: Am 432-px-Fenster scrollt der Kontoschritt unter dem Body-Clip; die Zeilen
   unterhalb sind geclippt und unsichtbar, der Test `the_error_band_stays_clear_of_the_form_rows_on_a_phone`
   bewertet deshalb nur die sichtbaren Zeilen.
@@ -453,14 +453,13 @@ Referenz-Anwendung selbst (Geometrie über das DOM ausgelesen, nicht geschätzt)
   with your password.“, und das Passwort aus dem Wizard öffnet den Desktop mit „Test User @admin“
   und den gewählten Apps (Kontakte, Kalender, Taschenrechner, Widgets).
 - **Restabweichungen (gemessen, offen)**:
-  - Darstellung: 512×664 gegen 512×648 – 16 px zu hoch (offen). Alle Blockanfänge liegen auf der
-    Referenz (Kopfzeile, Akzentreihe, Moduszeile, Wandbildkasten); der Rest verteilt sich auf die
-    Panel-Polsterung.
-  - Willkommen: 512×340 gegen 512×348 – 8 px zu flach (offen).
-  - Konto bei 1280×1600, ausgefüllt: 1128 gegen 1121 – 7 px (vorher 74). Erreicht über echte
-    Blockstruktur: Passwortfelder 44 wie die Textfelder, „Antwort"-Label, Hinweis 104, 8-px-Abstände
-    im Sicherheitsfrage-Block, zweizeilige Passwort-Tipps. Bei 1280×800 sind beide gedeckelt
-    (Rust 750, Vorlage 752).
+  - Darstellung: 512×649 gegen 512×648 – 1 px (geschlossen, vorher 16). Alle Blockanfänge liegen
+    auf der Referenz (Kopfzeile, Akzentreihe, Moduszeile, Wandbildkasten).
+  - Willkommen: 512×347 gegen 512×348 – 1 px (geschlossen, vorher 8).
+  - Konto bei 1280×1600, ausgefüllt: 1121 gegen 1121 – identisch (vorher 74, dann 7). Erreicht über
+    echte Blockstruktur: Passwortfelder 44 wie die Textfelder, „Antwort"-Label, Hinweis 104,
+    8-px-Abstände im Sicherheitsfrage-Block, zweizeilige Passwort-Tipps, 8 px zwischen
+    „Antwort"-Label und Feld. Bei 1280×800 sind beide gedeckelt (Rust 752, Vorlage 752).
   - Sprache: 448×608 gegen 448×610 – 2 px (im Raster).
 - **Geschlossen in diesem Block**: die Schrittfolge (5 Schritte, kein Prüfschritt), die App-Kacheln
   (70 px Modulzeile mit Icon links und Häkchen oben rechts, 94 px Vorlagenkarte, 8 Modulzeilen

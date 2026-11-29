@@ -752,7 +752,6 @@ fn quit_confirmation(
         });
 }
 
-/// Draws the body of the current wizard step (`form space-y-3.5` of the reference).
 fn wizard_body(
     ui: &mut Ui,
     theme: &Theme,
@@ -875,7 +874,7 @@ pub fn setup(
         // The row itself is as tall as the combo box egui measures, so the padding absorbs the
         // difference and the hairline keeps the reference's 41 px from the card's inner top.
         let row_height = header.response.rect.height();
-        ui.add_space((41.0 - row_height - 1.0).max(0.0));
+        ui.add_space((42.0 - row_height - 1.0).max(0.0));
         kit::divider(ui, theme);
         ui.add_space(16.0);
         kit::icon_tile(ui, Icon::Shield, 44.0, theme.accent.base);
@@ -932,8 +931,9 @@ pub fn setup(
         // scroll area then cannot paint past the band the footer keeps, which is what made the
         // last row overlap the buttons and swallow their clicks.
         let full = ui.available_rect_before_wrap();
-        // `py-3` on a 24 px line: the action row is 48 px high and 14 px above it.
-        let footer_height = 48.0;
+        // `py-3` on a 24 px line: the single action of the welcome step is 48 px high and 14 px
+        // above it; the two-button rows of the later steps measure 50 px in the reference.
+        let footer_height = if state.setup_step == 1 { 48.0 } else { 50.0 };
         let footer_top = (full.bottom() - footer_height).max(full.top());
         let mut body_bottom = (footer_top - 14.0).max(full.top());
         // A rejected "Continue" has to be readable without scrolling. The message owns a band
@@ -1242,7 +1242,6 @@ fn account_step(
                 .collect();
         }
     });
-
     ui.add_space(14.0);
     kit::field_label(ui, theme, texts.get("setup_profile_picture"), false);
     ui.add_space(6.0);
@@ -1297,7 +1296,6 @@ fn account_step(
             apply_avatar(state, &bytes);
         }
     }
-
     if state.account_type == SetupAccountType::Business {
         ui.add_space(12.0);
         business_panel(ui, theme, texts, focus, state);
@@ -1354,7 +1352,6 @@ fn account_step(
                 .color(theme.palette.warning),
         );
     }
-
     // The reference states the password rules once, as the muted line under the strength meter; an
     // extra amber band here doubled that text and made the step taller than the template.
 
@@ -1362,7 +1359,6 @@ fn account_step(
     // question, because that is where the recovery decision is taken.
     ui.add_space(12.0);
     warning(ui, theme, texts.get("setup_offline_notice"));
-
     // `auth.securityQuestionsTitle` + one select + answer of the legacy setup form; the reference
     // packs this tail with 8 point gaps instead of the 14 of the field groups above.
     ui.add_space(8.0);
@@ -1384,7 +1380,7 @@ fn account_step(
         // `auth.answer` label of the reference sits above the field like every other label.
         ui.add_space(8.0);
         kit::field_label(ui, theme, texts.get("setup_answer"), true);
-        ui.add_space(4.0);
+        ui.add_space(8.0);
         kit::input(
             ui,
             theme,
@@ -1791,7 +1787,6 @@ fn appearance_step(
                 ui.add_space(4.0);
             }
         }
-
         ui.add_space(14.0);
         section_label(ui, theme, Icon::Sun, texts.get("setup_display_mode"));
         ui.add_space(8.0);
@@ -1828,7 +1823,6 @@ fn appearance_step(
                 });
             }
         });
-
         ui.add_space(14.0);
         section_label(ui, theme, Icon::Monitor, texts.get("wallpaper_title"));
         ui.add_space(8.0);
@@ -1871,6 +1865,7 @@ fn appearance_step(
                         1.5,
                     );
                     let text_width = (width - 80.0 - 12.0).max(120.0);
+                    // `p-2.5` row with a `h-12 w-20` thumbnail; the reference's row is 70 px.
                     ui.allocate_ui_with_layout(
                         Vec2::new(text_width, 0.0),
                         Layout::top_down(Align::Min),
