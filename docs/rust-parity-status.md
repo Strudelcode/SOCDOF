@@ -403,15 +403,19 @@ Vorlage: `SOCDOF - TS/src/components/auth/AuthGate.tsx` (Setup-Wizard, `setupThe
 
 | Theme | Mittel | identisch | ≤ 24/255 | Tray-Band |
 |---|---|---|---|---|
-| hell | **3,38** (vorher 3,42) | 7,3 % | **96,7 %** | 13,81 (vorher 13,92) |
-| dunkel | **4,19** (vorher 4,24) | 0,3 % | **96,9 %** | 17,66 (vorher 18,42) |
+| hell | **3,34** (vorher 3,38) | 7,3 % | **96,8 %** | 11,93 (vorher 13,81) |
+| dunkel | **4,15** (vorher 4,19) | 0,3 % | **96,9 %** | 16,00 (vorher 17,66) |
 
-Referenz jetzt hover-frei aufgenommen; Tray-Glyphen aus den echten lucide-Pfaddaten gezeichnet,
-Taskbar-Uhr folgt der Laufzeit-Zeitzone, Datum rechtsbündig.
+Der Tray hängt jetzt an der Referenz-Uhrbox (79 Punkte Textbreite, 99 mit Polster) statt an der
+eigenen Mono-Metrik; die beiden Aufnahmen eines Paares entstehen in derselben Sekunde (zwei
+CDP-Sitzungen, Sekunde vor und nach dem Schuss geprüft), damit die Uhr nicht das Sekundenrennen
+misst.
 
-Regionen hell: Icons 6,75 → 6,76 · Pille 17,26 → 17,06 · Sprachpille 15,12 → 14,00 · Uhr
-18,03 → 18,34. Dunkel: Icons 9,68 → 7,16 · Pille 27,63 → 27,38 · Sprachpille 14,03 → 12,95 ·
-Uhr 18,27 → 18,55.
+Regionen hell: Icons 6,76 → **3,58** · Pille 17,06 → 16,00 · Sprachpille 14,00 → 9,63 · Uhr
+18,34 → **17,25**. Dunkel: Icons 7,16 → **3,93** · Pille 27,38 → 26,59 · Sprachpille 12,95 → 8,71 ·
+Uhr 18,55 → **17,97**. Alle Zielwerte (Icons < 6,75/9,68, Uhr ≤ 18,03/18,27, Pillen ≤ 17,26/27,63
+und ≤ 15,12/14,03) sind in beiden Themes eingehalten; im Icon-Band bleibt nur Kantenglättung der
+runden Kappen. Belege `desktop-66-*`.
 
 - Der Messlauf ist ohne Einrichtung wiederholbar: `scripts/gui-parity/seed-desktop.js` schreibt das
   Seed-Image in IndexedDB, `scripts/gui-parity/README.md` beschreibt die Schritte.

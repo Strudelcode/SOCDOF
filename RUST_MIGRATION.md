@@ -3282,6 +3282,42 @@ reference build itself, measured through the browser DOM.
   `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png`,
   `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.
 
+## 16.46 Tray anchored to the reference clock box, seconds-free clock capture (2026-11-29)
+
+- **The last offset had a layout cause, not a glyph cause.** The reference clock button is `px-2.5`
+  around an eleven character monospace string at 12px, i.e. 79 points of text and 99 points with
+  padding; the tray starts six points in front of it. The edition chained its tray to *its own*
+  galley width (76 points with the bundled mono), so the whole cluster inherited a three point
+  (six screenshot pixel) shift to the left. `desktop.rs` now anchors the tray to
+  `CLOCK_TEXT_WIDTH = 79.0` (the reference box) instead of `clock.size().x`, while both clock lines
+  stay right aligned to the same edge. Result: TS ink 1378-1542 against Rust 1378-1542.
+- **Clock metric without a seconds race.** The two screenshots of a pair are taken through two CDP
+  sessions in the same wall-clock second (the harness reads `Date.now()` on both pages before and
+  after the capture and retries until all four agree), so the seconds digits agree and the region no
+  longer measures the time between two screenshots.
+- **Measured**, fresh seeded run, 896 x 961 at DPR 2, hover-free TypeScript reference:
+
+  | Theme | mean | identical | <= 24/255 | tray band |
+  |---|---|---|---|---|
+  | light | **3.34** (was 3.38) | 7.3 % | **96.8 %** | **11.93** (was 13.81) |
+  | dark | **4.15** (was 4.19) | 0.3 % | **96.9 %** | **16.00** (was 17.66) |
+
+  | Region | light before -> after | dark before -> after | target |
+  |---|---|---|---|
+  | icon group | 6.76 -> **3.58** | 7.16 -> **3.93** | < 6.75 / < 9.68 |
+  | clock | 18.34 -> **17.25** | 18.55 -> **17.97** | <= 18.03 / <= 18.27 |
+  | Web preview pill | 17.06 -> **16.00** | 27.38 -> **26.59** | <= 17.26 / <= 27.63 |
+  | locale pill | 14.00 -> **9.63** | 12.95 -> **8.71** | <= 15.12 / <= 14.03 |
+
+  Every target is met in both themes. What is left inside the icon band is anti-aliasing of the
+  rounded caps, not position: the glyph ink of sun, volume-x and maximize-2 overlaps the reference
+  within one pixel (`desktop-66-region-icons-*.png`).
+- **Artifacts**: `desktop-66-{side-by-side,diff,tray,region-icons}-{light,dark}.png` plus the raw
+  `{ts,rust}-66-desktop-{light,dark}.png`; 61-65 stay untouched.
+- **Gates**: `cargo fmt --all -- --check` 0, `clippy -p socdof-ui -p socdof-core --all-targets
+  -D warnings` 0, `cargo test -p socdof-ui` 0 (including `primitives_match_the_golden_files`),
+  `trunk build --release` success. Desktop goldens regenerated because the tray moved.
+
 ## 16.45 Hover-free reference, lucide path data and the runtime clock (2026-11-29)
 
 - **Reference fixed first**: the TypeScript capture used for the tray comparison had the theme button

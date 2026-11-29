@@ -3464,7 +3464,7 @@ fn desktop_impl(
                 12.0,
                 crate::theme::mono_bold(),
                 clock_color,
-                -0.05,
+                0.0,
             );
             let date = letter_spaced(
                 &painter,
@@ -3475,8 +3475,13 @@ fn desktop_impl(
                 -0.05,
             );
             let clock_right = bar.right() - 22.0;
-            // Both lines are right aligned in the reference (`text-right` on the clock button).
-            let clock_left = clock_right - clock.size().x.max(date.size().x);
+            // The reference clock button is `px-2.5` around an eleven character monospace string at
+            // 12px (0.6em advance): 79 points of text, 99 points with padding, its left edge six
+            // points in front of the tray (`gap-1.5`). The tray is anchored to that box and not to
+            // this build's own galley width, because the bundled mono face renders the string two
+            // points narrower than the browser and would drag the whole cluster to the left.
+            const CLOCK_TEXT_WIDTH: f32 = 79.0;
+            let clock_left = clock_right - CLOCK_TEXT_WIDTH;
             let clock_height = clock.size().y;
             painter.galley(
                 Pos2::new(clock_right - clock.size().x, bar.top() + 10.5),
