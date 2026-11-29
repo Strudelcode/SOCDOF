@@ -127,6 +127,8 @@ pub enum Icon {
     Moon,
     /// Circled i.
     Info,
+    /// Globe with a meridian and the equator (lucide `globe`), the browser preview marker.
+    Globe,
     /// Warning triangle.
     Warning,
     /// Horizontal bar, window minimize.
@@ -456,6 +458,27 @@ impl Icon {
                     ));
                 }
                 polyline(points);
+            }
+            Icon::Globe => {
+                painter.circle_stroke(center, radius * 0.72, stroke);
+                let mut meridian = Vec::new();
+                for step in 0..=20 {
+                    let angle = step as f32 * std::f32::consts::TAU / 20.0;
+                    meridian.push(Pos2::new(
+                        center.x + angle.sin() * radius * 0.3,
+                        center.y - angle.cos() * radius * 0.72,
+                    ));
+                }
+                polyline(meridian);
+                let mut equator = Vec::new();
+                for step in 0..=20 {
+                    let angle = step as f32 * std::f32::consts::TAU / 20.0;
+                    equator.push(Pos2::new(
+                        center.x - radius * 0.72 * angle.cos(),
+                        center.y + radius * 0.18 * angle.sin(),
+                    ));
+                }
+                polyline(equator);
             }
             Icon::Info => {
                 painter.circle_stroke(center, radius * 0.72, stroke);

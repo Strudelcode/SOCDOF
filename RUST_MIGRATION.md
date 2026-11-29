@@ -3282,6 +3282,26 @@ reference build itself, measured through the browser DOM.
   `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png`,
   `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.
 
+## 16.41 Tray zone, label wrap and the font question (2026-11-29)
+
+- **Tray**: the bar now draws the right cluster of the reference
+  (`DesktopWindowWorkspace.tsx:4295-4405`) right to left: clock, fullscreen, theme, sound, locale
+  pill, "Web-Vorschau" pill — six points apart, `px-2.5 py-1 rounded-lg` pills, an eight point pink
+  dot with its pulse ring, the lucide globe, `text-[11px] font-extrabold` captions, the indigo border
+  over the indigo→pink wash and the emerald speaker. The notification bell left the bar, so the bar
+  no longer shows an element the reference does not have; the tray flyout stays reachable through the
+  overflow button wherever apps are hidden.
+- **Labels**: the caption box is 86 points wide, the width the reference leaves inside `max-w-[90px]`
+  plus `px-0.5`, so "Taschenrechner" breaks the way the reference breaks it.
+- **Font**: the reference does not load Inter. `SOCDOF - TS/index.html:55` requests Plus Jakarta Sans
+  (300-800) and JetBrains Mono, and `index.css:42` only adds a system-ui fallback; both families are
+  already embedded in `crates/ui/assets/fonts` and installed by `theme::install_fonts`. Adding Inter
+  would set type in a family the reference never uses, so it was not embedded.
+- **Unverified this round**: the live desktop of both editions could not be re-captured — the preview
+  renderer dropped back into the onboarding flow, so the last measured pair remains
+  `desktop-61-*` (4.56/255, 96.0 % ≤ 24). The tray change is covered by the regenerated desktop
+  goldens, which now paint the pill, the globe, the speaker and the twelve hour clock.
+
 ## 16.40 Desktop matched to the reference, measured (2026-11-29)
 
 - **Reference**: `SOCDOF - TS/src/components/shell/DesktopWindowWorkspace.tsx` — the light wallpaper is

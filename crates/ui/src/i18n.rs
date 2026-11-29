@@ -2741,6 +2741,7 @@ pub const UI_KEYS: &[&str] = &[
     "tray_onboarding",
     "tray_theme",
     "tray_title",
+    "preview.taskbar_badge",
     "tray_wallpaper",
     "users_active",
     "users_active_label",

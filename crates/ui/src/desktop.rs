@@ -104,7 +104,7 @@ pub const ICON_GLYPH: f32 = 24.0;
 /// The legacy caption is `text-xs font-semibold ... max-w-[90px]`
 /// (`DesktopWindowWorkspace.tsx:2914`); the cell itself is 96 points wide. The wrap width uses the
 /// whole cell so "Taschenrechner" stays on one line instead of breaking inside the word.
-pub const ICON_LABEL_WIDTH: f32 = 94.0;
+pub const ICON_LABEL_WIDTH: f32 = 86.0;
 /// Distance between the desktop edge and the first icon cell.
 pub const DESKTOP_MARGIN: f32 = 24.0;
 /// Height of the desktop window control bar in the top right corner (`h-8`).
@@ -2132,24 +2132,60 @@ fn day_of_month(millis: i64) -> u32 {
     (day_of_year - (153 * month_index + 2) / 5 + 1) as u32
 }
 
-/// Width of the locale pill in the taskbar tray.
-const LANGUAGE_PILL_WIDTH: f32 = 40.0;
+/// Width of the locale pill in the taskbar tray (`px-2`, 16 point flag, 6 point gap, label).
+fn locale_pill_width(painter: &egui::Painter, label: &str) -> f32 {
+    8.0 + 16.0
+        + 6.0
+        + painter
+            .layout_no_wrap(
+                label.to_uppercase(),
+                FontId::new(11.0, crate::theme::heavy()),
+                Color32::WHITE,
+            )
+            .size()
+            .x
+        + 8.0
+}
 
-/// Paints the German locale pill of the reference tray in front of the clock.
-fn language_pill(painter: &egui::Painter, theme: &Theme, bar: Rect, right: f32) {
+/// Paints the locale pill of the reference tray (`DesktopWindowWorkspace.tsx:4322`) and returns
+/// its left edge: `bg-slate-200/70`, `border-slate-300/80`, `rounded-lg`, eleven point extrabold.
+fn language_pill(
+    painter: &egui::Painter,
+    theme: &Theme,
+    bar: Rect,
+    right: f32,
+    label: &str,
+) -> f32 {
+    let dark = theme.appearance.is_dark();
+    let width = locale_pill_width(painter, label);
     let rect = Rect::from_min_size(
-        Pos2::new(right - LANGUAGE_PILL_WIDTH, bar.center().y - 11.0),
-        Vec2::new(LANGUAGE_PILL_WIDTH, 22.0),
+        Pos2::new(right - width, bar.center().y - 12.0),
+        Vec2::new(width, 24.0),
     );
+    let background = if dark {
+        Color32::from_rgb(0x1e, 0x29, 0x3b)
+    } else {
+        Color32::from_rgb(0xea, 0xee, 0xf4)
+    };
+    let border = if dark {
+        Color32::from_rgb(0x33, 0x41, 0x55)
+    } else {
+        Color32::from_rgb(0xcb, 0xd5, 0xe1)
+    };
+    let text_color = if dark {
+        Color32::from_rgb(0xe2, 0xe8, 0xf0)
+    } else {
+        Color32::from_rgb(0x33, 0x41, 0x55)
+    };
     painter.rect(
         rect,
-        Rounding::same(11.0),
-        theme.palette.surface,
-        Stroke::new(1.0_f32, theme.palette.border),
+        Rounding::same(8.0),
+        background,
+        Stroke::new(1.0_f32, border),
     );
     let flag = Rect::from_min_size(
-        Pos2::new(rect.left() + 6.0, rect.center().y - 5.0),
-        Vec2::new(16.0, 10.0),
+        Pos2::new(rect.left() + 8.0, rect.center().y - 5.5),
+        Vec2::new(16.0, 11.0),
     );
     let stripe = flag.height() / 3.0;
     for (index, color) in [
@@ -2171,12 +2207,189 @@ fn language_pill(painter: &egui::Painter, theme: &Theme, bar: Rect, right: f32) 
         );
     }
     painter.text(
-        Pos2::new(rect.right() - 7.0, rect.center().y),
-        Align2::RIGHT_CENTER,
-        "DE",
-        FontId::new(10.0, crate::theme::semibold()),
-        theme.palette.text,
+        Pos2::new(flag.right() + 6.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label.to_uppercase(),
+        FontId::new(11.0, crate::theme::heavy()),
+        text_color,
     );
+    rect.left()
+}
+
+/// Paints the "Web-Vorschau" pill of the reference tray (`DesktopWindowWorkspace.tsx:4297`) and
+/// returns its left edge: a pink status dot, the globe, the eleven point extrabold caption, the
+/// indigo border and the indigo to pink wash the reference shows on the browser build.
+fn preview_pill(painter: &egui::Painter, theme: &Theme, bar: Rect, right: f32, label: &str) -> f32 {
+    let dark = theme.appearance.is_dark();
+    let text_color = if dark {
+        Color32::from_rgb(0xa5, 0xb4, 0xfc)
+    } else {
+        Color32::from_rgb(0x43, 0x38, 0xca)
+    };
+    let globe_color = if dark {
+        Color32::from_rgb(0x81, 0x8c, 0xf8)
+    } else {
+        Color32::from_rgb(0x4f, 0x46, 0xe5)
+    };
+    let galley = painter.layout_no_wrap(
+        label.to_owned(),
+        FontId::new(11.0, crate::theme::heavy()),
+        text_color,
+    );
+    let width = 10.0 + 8.0 + 6.0 + 14.0 + 6.0 + galley.size().x + 10.0;
+    let rect = Rect::from_min_size(
+        Pos2::new(right - width, bar.center().y - 12.0),
+        Vec2::new(width, 24.0),
+    );
+    // `from-indigo-500/15 via-purple-500/15 to-pink-500/15` over the translucent bar.
+    painter.rect(
+        rect,
+        Rounding::same(8.0),
+        Color32::from_rgba_unmultiplied(0xa8, 0x55, 0xf7, 38),
+        Stroke::new(
+            1.0_f32,
+            Color32::from_rgba_unmultiplied(0x63, 0x66, 0xf1, 77),
+        ),
+    );
+    let dot = Pos2::new(rect.left() + 14.0, rect.center().y);
+    // `animate-ping` leaves the outer ring at three quarter opacity around the solid dot.
+    painter.circle_filled(
+        dot,
+        7.0,
+        Color32::from_rgba_unmultiplied(0xf4, 0x72, 0xb6, 40),
+    );
+    painter.circle_filled(dot, 4.0, Color32::from_rgb(0xec, 0x48, 0x99));
+    Icon::Globe.draw(
+        painter,
+        Rect::from_center_size(
+            Pos2::new(dot.x + 4.0 + 6.0 + 7.0, rect.center().y),
+            Vec2::splat(14.0),
+        ),
+        globe_color,
+        1.6,
+    );
+    painter.galley(
+        Pos2::new(
+            dot.x + 4.0 + 6.0 + 14.0 + 6.0,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        text_color,
+    );
+    rect.left()
+}
+
+/// Paints the right cluster of the reference tray and returns its left edge.
+///
+/// Right to left that is the clock, the fullscreen toggle, the theme toggle, the sound toggle, the
+/// locale pill and the browser preview pill, each six points apart (`gap-1.5`).
+fn tray_cluster(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    bar: Rect,
+    clock_left: f32,
+    fullscreen: bool,
+) -> f32 {
+    let painter = ui.painter().clone();
+    let dark = theme.appearance.is_dark();
+    // The reference pill prints the current locale code (`currentLang`) uppercased.
+    let language = "DE";
+    let preview_label = texts.get("preview.taskbar_badge");
+    let preview_width = painter
+        .layout_no_wrap(
+            preview_label.to_owned(),
+            FontId::new(11.0, crate::theme::heavy()),
+            Color32::WHITE,
+        )
+        .size()
+        .x
+        + 10.0
+        + 8.0
+        + 6.0
+        + 14.0
+        + 6.0
+        + 10.0;
+    let locale_width = locale_pill_width(&painter, language);
+    let preview_left =
+        clock_left - 6.0 - 28.0 * 3.0 - 6.0 * 3.0 - locale_width - 6.0 - preview_width;
+    preview_pill(
+        &painter,
+        theme,
+        bar,
+        preview_left + preview_width,
+        preview_label,
+    );
+    let locale_left = language_pill(
+        &painter,
+        theme,
+        bar,
+        preview_left + preview_width + 6.0 + locale_width,
+        language,
+    );
+    let mut right = locale_left - 6.0;
+    let buttons = [
+        (
+            Icon::Speaker,
+            "socdof-taskbar-sound",
+            Color32::from_rgb(0x10, 0xb9, 0x81),
+        ),
+        (
+            if dark { Icon::Sun } else { Icon::Moon },
+            "socdof-taskbar-theme",
+            if dark {
+                Color32::from_rgb(0xfb, 0xbf, 0x24)
+            } else {
+                Color32::from_rgb(0x4f, 0x46, 0xe5)
+            },
+        ),
+        (
+            if fullscreen {
+                Icon::Minimize
+            } else {
+                Icon::Maximize
+            },
+            "socdof-taskbar-fullscreen",
+            if fullscreen {
+                Color32::from_rgb(0x10, 0xb9, 0x81)
+            } else {
+                Color32::from_rgb(0x64, 0x74, 0x8b)
+            },
+        ),
+    ];
+    for (icon, id, color) in buttons {
+        let rect = Rect::from_min_size(
+            Pos2::new(right - 28.0, bar.center().y - 14.0),
+            Vec2::splat(28.0),
+        );
+        right = rect.left() - 6.0;
+        let id = Id::new(id);
+        let response = ui.interact(rect, id, Sense::click());
+        if response.hovered() {
+            painter.rect(
+                rect,
+                Rounding::same(RADIUS_CONTROL),
+                if dark {
+                    with_alpha(Color32::WHITE, 18)
+                } else {
+                    with_alpha(Color32::BLACK, 12)
+                },
+                Stroke::NONE,
+            );
+        }
+        icon.draw(
+            &painter,
+            Rect::from_center_size(rect.center(), Vec2::splat(16.0)),
+            color,
+            1.8,
+        );
+        let clicked = response.clicked();
+        response.on_hover_text(texts.get("taskbar_status"));
+        if id == Id::new("socdof-taskbar-fullscreen") && clicked {
+            toggle_fullscreen(ui.ctx());
+        }
+    }
+    preview_left
 }
 
 /// Paints the live calendar tile of the legacy desktop (`DynamicCalendarIcon.tsx`).
@@ -3160,8 +3373,9 @@ fn desktop_impl(
                 with_alpha(theme.palette.surface, 84),
                 Stroke::new(1.0_f32, theme.palette.border),
             );
-            // The reference tray prints the 24 hour clock with seconds over the date in bold
-            // monospace (`text-[13px] font-mono font-bold` with `time_show_date`), right aligned.
+            // The reference tray prints the clock with seconds over the date in bold monospace
+            // (`text-[13px] font-mono font-bold`), right aligned, and lays the tray cluster out in
+            // front of it (`DesktopWindowWorkspace.tsx:4295-4405`).
             let clock_color = if theme.appearance.is_dark() {
                 Color32::from_rgb(0xe2, 0xe8, 0xf0)
             } else {
@@ -3174,7 +3388,7 @@ fn desktop_impl(
             };
             let clock = painter.layout_no_wrap(
                 shell.clock.taskbar_time(now),
-                FontId::new(13.0, crate::theme::mono_bold()),
+                FontId::new(12.0, crate::theme::mono_bold()),
                 clock_color,
             );
             let date = painter.layout_no_wrap(
@@ -3191,8 +3405,10 @@ fn desktop_impl(
                 date,
                 date_color,
             );
-            // The locale pill of the reference tray sits directly in front of the clock.
-            language_pill(&painter, theme, bar, clock_left - 10.0);
+            let fullscreen = ui
+                .ctx()
+                .input(|input| input.viewport().fullscreen.unwrap_or(false));
+            let tray_left = tray_cluster(ui, theme, texts, bar, clock_left, fullscreen);
 
             let start_rect = Rect::from_min_size(
                 Pos2::new(bar.left() + 12.0, bar.top() + 6.0),
@@ -3232,25 +3448,9 @@ fn desktop_impl(
                 }
                 x += 136.0;
             }
-            // The right cluster is laid out from the clock inwards, exactly like the legacy bar:
-            // the tray and task view always stay, the Studio button and the version pill only from
-            // the search breakpoint up, and the overflow button only while apps are hidden. App
-            // buttons that no longer fit are dropped instead of pushing the clock off the bar.
+            // App buttons that no longer fit are dropped instead of pushing the tray off the bar.
             let wide = bar.width() >= TASKBAR_SEARCH_MIN_WIDTH;
-            let mut reserve = crate::tokens::TASKBAR_BUTTON + 4.0; // tray
-            reserve += LANGUAGE_PILL_WIDTH + 8.0; // locale pill
-            if wide {
-                reserve += crate::tokens::TASKBAR_BUTTON + 4.0; // Studio
-            }
-            if bar.width() >= TASKBAR_STATUS_MIN_WIDTH {
-                reserve += 90.0; // version pill
-            }
-            // The legacy bar always keeps the more button below the search breakpoint, where the
-            // tray cluster collapses into the quick settings menu (`DesktopWindowWorkspace.tsx:4369`).
-            if !wide || apps.len() > TASKBAR_COMPACT_APPS {
-                reserve += 28.0 + 4.0; // overflow
-            }
-            let right_limit = clock_left - 10.0 - reserve;
+            let right_limit = tray_left - 10.0;
             let max_apps = if wide {
                 apps.len()
             } else {
@@ -3339,30 +3539,12 @@ fn desktop_impl(
                 }
             }
 
-            let mut cursor = clock_left - 10.0 - (LANGUAGE_PILL_WIDTH + 8.0);
-            let tray_rect = taskbar_slot(&mut cursor, crate::tokens::TASKBAR_BUTTON, bar);
+            let mut cursor = tray_left - 4.0;
             let overflow_rect = if !hidden.is_empty() || !wide {
                 Some(taskbar_slot(&mut cursor, 28.0, bar))
             } else {
                 None
             };
-            if wide
-                && taskbar_button(
-                    ui,
-                    theme,
-                    focus,
-                    TaskbarButton {
-                        id: Id::new("socdof-taskbar-tray"),
-                        rect: tray_rect,
-                        icon: Icon::Bell,
-                        logo: false,
-                        label: texts.get("tray_title"),
-                        active: shell.tray.is_open(),
-                    },
-                )
-            {
-                shell.toggle_tray();
-            }
 
             if let Some(overflow_rect) = overflow_rect {
                 let overflow_id = Id::new("socdof-taskbar-overflow");
@@ -3404,53 +3586,6 @@ fn desktop_impl(
                     } else {
                         shell.toggle_overflow();
                     }
-                }
-            }
-
-            if bar.width() >= TASKBAR_STATUS_MIN_WIDTH {
-                // The reference tray shows the notification bell and the brightness control in the
-                // strip where this bar used to print its version pill.
-                let slot = Rect::from_min_size(
-                    Pos2::new(right_limit + 3.0, bar.top() + 6.0),
-                    Vec2::new(84.0, crate::tokens::TASKBAR_BUTTON),
-                );
-                // The tray already carries the notification bell, so this strip only adds the
-                // brightness control the reference bar shows next to it.
-                for (index, (icon, id)) in [
-                    (Icon::Moon, "socdof-taskbar-theme"),
-                    (Icon::Maximize, "socdof-taskbar-fullscreen"),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let rect = Rect::from_min_size(
-                        Pos2::new(
-                            slot.left() + index as f32 * (slot.width() * 0.5),
-                            slot.top(),
-                        ),
-                        Vec2::new(slot.width() * 0.5, slot.height()),
-                    );
-                    let id = Id::new(id);
-                    let focused = focus.register(id);
-                    let response = ui.interact(rect, id, Sense::click());
-                    if response.hovered() || focused {
-                        painter.rect(
-                            rect.shrink(2.0),
-                            Rounding::same(RADIUS_CONTROL),
-                            theme.palette.surface_muted,
-                            Stroke::NONE,
-                        );
-                    }
-                    if focused {
-                        focus_ring(ui, theme, rect);
-                    }
-                    icon.draw(
-                        &painter,
-                        Rect::from_center_size(rect.center(), Vec2::splat(16.0)),
-                        theme.palette.text_muted,
-                        1.8,
-                    );
-                    response.on_hover_text(texts.get("taskbar_status"));
                 }
             }
 

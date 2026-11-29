@@ -406,8 +406,12 @@ Vorlage: `SOCDOF - TS/src/components/auth/AuthGate.tsx` (Setup-Wizard, `setupThe
   getönten Fläche, kein Sitzungs-Chip mehr über der Taskleiste, Uhrzeit im 12-Stunden-Format der
   Vorlage. Messung im gleichen 1792 × 1922-Bild: **4,56/255** mittlere Abweichung, **96,0 %** der
   Pixel ≤ 24/255.
-- **Offen**: „Web-Vorschau"-Pille und Lautsprecher in der Taskleiste, Reihenfolge der Status-Icons,
-  Label-Umbruch (`Taschenrechn er`) und die Schrift (Inter vs. egui-Standardschrift).
+- **Tray**: Web-Vorschau-Pille with pink dot and globe, language pill, speaker, theme and fullscreen
+  in the reference order; the bell is gone and the labels wrap in the 86 point box. Bild-Nachweis
+  steht noch aus, weil die Vorschau in die Einrichtung zurückgefallen ist; geprüft sind die Goldens.
+- **Offen**: erneute Live-Messung beider Builds (auf 896 × 961 war der Vergleich zuletzt 4,56/255 mit
+  96,0 % ≤ 24). Schrift: die Vorlage lädt Plus Jakarta Sans, nicht Inter — beide Editionen nutzen
+  dieselbe Familie.
 - Belege: `docs/artifacts/gui-parity/desktop-61-side-by-side.png`, `desktop-61-diff-x6.png`.
 
 ## Beide Editionen aus dem Repo gehostet, Einkauf auf Referenzstand (2026-11-29)
