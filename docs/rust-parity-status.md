@@ -399,6 +399,20 @@ Vorlage: `SOCDOF - TS/src/components/auth/AuthGate.tsx` (Setup-Wizard, `setupThe
   `rust-57-account-1600(-filled).png`, `rust-57-ts-apps-800.png` (Referenz-Kachelraster),
   `rust-58-{language,welcome}-800.png` (live, hell).
 
+## Desktop live vermessen, hell und dunkel (2026-11-29)
+
+| Theme | Mittel | identisch | ≤ 24/255 | Tray-Band |
+|---|---|---|---|---|
+| hell | **3,50** (vorher 4,56) | 7,3 % | **96,6 %** (vorher 96,0 %) | 16,38 (vorher 17,48) |
+| dunkel | 4,31 | 0,3 % | 96,7 % | 20,58 |
+
+- Der Messlauf ist ohne Einrichtung wiederholbar: `scripts/gui-parity/seed-desktop.js` schreibt das
+  Seed-Image in IndexedDB, `scripts/gui-parity/README.md` beschreibt die Schritte.
+- Größter Einzelposten war der Wallpaper-Wash im dunklen Theme (19 % zu stark); im Tray bleiben Pille
+  (19,3) und Uhr (23,3) die teuersten Regionen, weil Text- und Verlaufs-Rendering abweicht.
+- Belege: `desktop-62-side-by-side-{light,dark}.png`, `desktop-62-diff-{light,dark}.png`,
+  `desktop-62-tray-{light,dark}.png`.
+
 ## Desktop am Referenzbild gemessen (2026-11-29)
 
 - **Desktop**: gleiche acht Standardkacheln in gleicher Reihenfolge, gleiches Raster (104 × 116, sechs

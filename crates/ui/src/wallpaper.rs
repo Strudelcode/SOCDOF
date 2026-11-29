@@ -324,6 +324,9 @@ fn plain_image(width: usize, height: usize, accent: Color32, dark: bool) -> Colo
             accent,
         ),
     ];
+    // The reference paints the discs with a slightly different mix per appearance: the dark
+    // surface keeps a weaker wash than the light one, so the discs carry their own factor.
+    let wash = if dark { 0.81 } else { 1.05 };
     let mut rgb = Vec::with_capacity(width * height * 3);
     for y in 0..height {
         for x in 0..width {
@@ -331,7 +334,7 @@ fn plain_image(width: usize, height: usize, accent: Color32, dark: bool) -> Colo
             let mut color = two_stop(near, mid, along);
             for (cx, cy, radius, opacity, tint) in discs {
                 let distance = ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt();
-                let alpha = opacity * disc_falloff(distance, radius);
+                let alpha = opacity * wash * disc_falloff(distance, radius);
                 if alpha > 0.0 {
                     color = blend(color, tint, alpha);
                 }

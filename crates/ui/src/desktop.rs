@@ -2144,7 +2144,7 @@ fn locale_pill_width(painter: &egui::Painter, label: &str) -> f32 {
             )
             .size()
             .x
-        + 8.0
+        + 10.0
 }
 
 /// Paints the locale pill of the reference tray (`DesktopWindowWorkspace.tsx:4322`) and returns
@@ -2184,7 +2184,7 @@ fn language_pill(
         Stroke::new(1.0_f32, border),
     );
     let flag = Rect::from_min_size(
-        Pos2::new(rect.left() + 8.0, rect.center().y - 5.5),
+        Pos2::new(rect.left() + 10.0, rect.center().y - 5.5),
         Vec2::new(16.0, 11.0),
     );
     let stripe = flag.height() / 3.0;
@@ -2290,12 +2290,15 @@ fn tray_cluster(
     bar: Rect,
     clock_left: f32,
     fullscreen: bool,
+    outcome: &mut DesktopOutcome,
 ) -> f32 {
     let painter = ui.painter().clone();
     let dark = theme.appearance.is_dark();
     // The reference pill prints the current locale code (`currentLang`) uppercased.
     let language = "DE";
     let preview_label = texts.get("preview.taskbar_badge");
+    const GAP: f32 = 6.0;
+    const BUTTON: f32 = 28.0;
     let preview_width = painter
         .layout_no_wrap(
             preview_label.to_owned(),
@@ -2311,28 +2314,19 @@ fn tray_cluster(
         + 6.0
         + 10.0;
     let locale_width = locale_pill_width(&painter, language);
-    let preview_left =
-        clock_left - 6.0 - 28.0 * 3.0 - 6.0 * 3.0 - locale_width - 6.0 - preview_width;
-    preview_pill(
-        &painter,
-        theme,
-        bar,
-        preview_left + preview_width,
-        preview_label,
-    );
-    let locale_left = language_pill(
-        &painter,
-        theme,
-        bar,
-        preview_left + preview_width + 6.0 + locale_width,
-        language,
-    );
-    let mut right = locale_left - 6.0;
+    // Right to left: clock, fullscreen, theme, sound, locale pill, preview pill.
+    let buttons_right = clock_left - GAP;
+    let buttons_left = buttons_right - BUTTON * 3.0 - GAP * 2.0;
+    let locale_right = buttons_left - GAP;
+    let locale_left = locale_right - locale_width;
+    let preview_right = locale_left - GAP;
+    let preview_left = preview_right - preview_width;
+
     let buttons = [
         (
-            Icon::Speaker,
+            Icon::SpeakerOff,
             "socdof-taskbar-sound",
-            Color32::from_rgb(0x10, 0xb9, 0x81),
+            Color32::from_rgb(0x64, 0x74, 0x8b),
         ),
         (
             if dark { Icon::Sun } else { Icon::Moon },
@@ -2347,7 +2341,7 @@ fn tray_cluster(
             if fullscreen {
                 Icon::Minimize
             } else {
-                Icon::Maximize
+                Icon::Expand
             },
             "socdof-taskbar-fullscreen",
             if fullscreen {
@@ -2357,18 +2351,20 @@ fn tray_cluster(
             },
         ),
     ];
-    for (icon, id, color) in buttons {
+    for (index, (icon, id, color)) in buttons.into_iter().enumerate() {
         let rect = Rect::from_min_size(
-            Pos2::new(right - 28.0, bar.center().y - 14.0),
-            Vec2::splat(28.0),
+            Pos2::new(
+                buttons_left + index as f32 * (BUTTON + GAP),
+                bar.center().y - BUTTON * 0.5,
+            ),
+            Vec2::splat(BUTTON),
         );
-        right = rect.left() - 6.0;
         let id = Id::new(id);
         let response = ui.interact(rect, id, Sense::click());
         if response.hovered() {
             painter.rect(
                 rect,
-                Rounding::same(RADIUS_CONTROL),
+                Rounding::same(8.0),
                 if dark {
                     with_alpha(Color32::WHITE, 18)
                 } else {
@@ -2385,10 +2381,16 @@ fn tray_cluster(
         );
         let clicked = response.clicked();
         response.on_hover_text(texts.get("taskbar_status"));
-        if id == Id::new("socdof-taskbar-fullscreen") && clicked {
-            toggle_fullscreen(ui.ctx());
+        if clicked {
+            if id == Id::new("socdof-taskbar-fullscreen") {
+                toggle_fullscreen(ui.ctx());
+            } else if id == Id::new("socdof-taskbar-theme") {
+                outcome.toggle_theme = true;
+            }
         }
     }
+    language_pill(&painter, theme, bar, locale_right, language);
+    preview_pill(&painter, theme, bar, preview_right, preview_label);
     preview_left
 }
 
@@ -3396,7 +3398,7 @@ fn desktop_impl(
                 FontId::new(10.0, crate::theme::mono_bold()),
                 date_color,
             );
-            let clock_right = bar.right() - 14.0;
+            let clock_right = bar.right() - 22.0;
             let clock_left = clock_right - clock.size().x.max(date.size().x);
             let clock_height = clock.size().y;
             painter.galley(Pos2::new(clock_left, bar.top() + 8.0), clock, clock_color);
@@ -3408,7 +3410,8 @@ fn desktop_impl(
             let fullscreen = ui
                 .ctx()
                 .input(|input| input.viewport().fullscreen.unwrap_or(false));
-            let tray_left = tray_cluster(ui, theme, texts, bar, clock_left, fullscreen);
+            let tray_left =
+                tray_cluster(ui, theme, texts, bar, clock_left, fullscreen, &mut outcome);
 
             let start_rect = Rect::from_min_size(
                 Pos2::new(bar.left() + 12.0, bar.top() + 6.0),

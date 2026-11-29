@@ -135,6 +135,8 @@ pub enum Icon {
     Minimize,
     /// Square outline, window maximize.
     Maximize,
+    /// Two diagonal arrows, lucide `maximize-2`, the fullscreen toggle of the tray.
+    Expand,
     /// Two offset squares, restore a maximized window.
     Restore,
     /// Four squares, the start menu.
@@ -497,6 +499,12 @@ impl Icon {
                     egui::Rounding::same(rect.width() * 0.04),
                     stroke,
                 );
+            }
+            Icon::Expand => {
+                polyline(vec![p(0.2, 0.62), p(0.2, 0.8), p(0.38, 0.8)]);
+                polyline(vec![p(0.2, 0.8), p(0.42, 0.58)]);
+                polyline(vec![p(0.8, 0.38), p(0.8, 0.2), p(0.62, 0.2)]);
+                polyline(vec![p(0.8, 0.2), p(0.58, 0.42)]);
             }
             Icon::Restore => {
                 painter.rect_stroke(

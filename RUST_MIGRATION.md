@@ -3282,6 +3282,33 @@ reference build itself, measured through the browser DOM.
   `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png`,
   `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.
 
+## 16.42 Measured desktop, light and dark (2026-11-29)
+
+- **Reproducible run**: `scripts/gui-parity/seed-desktop.js` writes the seed image
+  (`socdof-ui-seed-sheet`) into IndexedDB before the first load, so the Rust edition opens on the
+  desktop without the setup wizard; the reference keeps its state in IndexedDB/localStorage and is
+  pinned to the same eight icons once. `scripts/gui-parity/README.md` documents both steps.
+- **Numbers**, same 896 x 961 viewport at DPR 2, same theme on both sides:
+
+  | Theme | mean | identical | <= 24/255 | tray band mean |
+  |---|---|---|---|---|
+  | light | **3.50** (was 4.56) | 7.3 % (was 7.3 %) | **96.6 %** (was 96.0 %) | 16.38 (was 17.48) |
+  | dark | 4.31 | 0.3 % | 96.7 % | 20.58 |
+
+- **What moved the number**: the wallpaper wash per appearance (the dark discs were 19 % too strong,
+  which alone accounted for the 6.98 reading of the first dark pass) and the tray geometry (clock
+  inset 14 → 22 points, locale pill `px-2` → 10 points, lucide `maximize-2`, muted speaker). The
+  first pass of this round measured light 4.95 and dark 6.98 before those fixes.
+- **Where the rest sits** (light, error per tray region): pill 19.29, locale pill 23.14, icon group
+  8.58, clock 23.30 — the pill and the clock are text rendering (gradient wash vs. CSS gradient,
+  extrabold tracking), the clock additionally sits two points higher than the reference.
+- **Artifacts**: `ts-62-desktop-{light,dark}.png`, `rust-62-desktop-{light,dark}.png`,
+  `desktop-62-side-by-side-{light,dark}.png`, `desktop-62-diff-{light,dark}.png`,
+  `desktop-62-tray-{light,dark}.png`. The 61 series stays untouched.
+- **Gates**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+  `cargo test -p socdof-ui`, `trunk build --release` — all green, desktop goldens regenerated for the
+  new tray and wallpaper wash.
+
 ## 16.41 Tray zone, label wrap and the font question (2026-11-29)
 
 - **Tray**: the bar now draws the right cluster of the reference
