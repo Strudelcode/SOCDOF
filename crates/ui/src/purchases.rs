@@ -15,16 +15,14 @@ use egui::{Align, Context, Layout, RichText, Vec2};
 use socdof_core::date;
 use socdof_core::domain::contact::{Contact, ContactKind};
 use socdof_core::domain::product::Product;
-use socdof_core::domain::purchase::{
-    summarize, PurchaseOrder, PurchaseOrderLine, PurchaseOrderStatus,
-};
+use socdof_core::domain::purchase::{PurchaseOrder, PurchaseOrderLine, PurchaseOrderStatus};
 use socdof_core::money::Money;
 use socdof_core::store::Store;
 use uuid::Uuid;
 
 use crate::components::{
-    badge, button, card, empty_state, form_columns, modal, search_field_reserved, toolbar,
-    ButtonVariant, Tone, FORM_STACK_WIDTH,
+    badge, button, card, empty_state, form_columns, kpi_cards, modal, search_field_reserved,
+    toolbar, ButtonVariant, Tone, FORM_STACK_WIDTH,
 };
 use crate::controls::{select, text_field, PopupState};
 use crate::focus::FocusState;
@@ -320,6 +318,49 @@ fn draft_totals(draft: &PurchaseDraft) -> (Money, Money, Money) {
     (net, tax, net + tax)
 }
 
+/// Headline numbers of the list view: the four cards of the reference.
+///
+/// The reference builds them from the unfiltered order list, so a search or a supplier filter never
+/// changes the cards; only the table below narrows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PurchasesKpi {
+    /// Gross value of every order that is not a draft.
+    pub volume: Money,
+    /// Orders that are ordered but not completely received.
+    pub open: usize,
+    /// Fully received orders.
+    pub received: usize,
+    /// Suppliers known to the store.
+    pub suppliers: usize,
+}
+
+impl PurchasesKpi {
+    /// Counts the cards from the full order list and the supplier count.
+    fn from_orders(orders: &[PurchaseOrder], suppliers: usize) -> Self {
+        let mut volume = Money::ZERO;
+        let mut open = 0;
+        let mut received = 0;
+        for order in orders {
+            // `po.status !== 'draft'` of the reference: cancelled orders still count towards the
+            // procurement volume, drafts never do.
+            if order.status != PurchaseOrderStatus::Draft {
+                volume = volume + order.total_gross();
+            }
+            match order.status {
+                PurchaseOrderStatus::Ordered => open += 1,
+                PurchaseOrderStatus::Received => received += 1,
+                _ => {}
+            }
+        }
+        Self {
+            volume,
+            open,
+            received,
+            suppliers,
+        }
+    }
+}
+
 /// State of the purchases screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PurchasesState {
@@ -327,6 +368,8 @@ pub struct PurchasesState {
     pub query: String,
     /// Orders matching the last loaded query and the vendor filter.
     pub orders: Vec<PurchaseOrder>,
+    /// Headline numbers of the list view.
+    pub kpi: PurchasesKpi,
     /// Suppliers selectable in the form and the filter.
     pub vendors: Vec<Contact>,
     /// Catalogue products selectable per position.
@@ -365,6 +408,7 @@ impl Default for PurchasesState {
         Self {
             query: String::new(),
             orders: Vec::new(),
+            kpi: PurchasesKpi::default(),
             vendors: Vec::new(),
             products: Vec::new(),
             vendor_filter: None,
@@ -401,13 +445,16 @@ impl PurchasesState {
             return Ok(());
         }
 
+        // The cards count the unfiltered list, the table only the matches of the search.
+        let every = store.list_purchase_orders()?;
         let all = if self.query.trim().is_empty() {
-            store.list_purchase_orders()?
+            every.clone()
         } else {
             store.search_purchase_orders(&self.query)?
         };
         self.vendors = store.list_contacts()?;
         self.products = store.list_products()?;
+        self.kpi = PurchasesKpi::from_orders(&every, self.vendors.len());
         self.orders = all
             .into_iter()
             .filter(|order| {
@@ -468,6 +515,21 @@ impl PurchasesState {
         self.line_popups = vec![PopupState::default(); self.draft.lines.len()];
         self.error = None;
         self.status = None;
+        self.view = PurchasesView::Form;
+    }
+
+    /// Opens the form with a copy of the order: same supplier, note and positions, but the next
+    /// free number and the dates of a new order.
+    ///
+    /// The reference's duplicate opens its create dialog prefilled instead of storing a copy, so
+    /// nothing is written until the form is saved.
+    pub fn duplicate(&mut self, order: &PurchaseOrder, now: i64) {
+        self.draft = PurchaseDraft::from_order(order, &self.vendors);
+        self.draft.number = suggest_number(&self.orders, now);
+        self.line_popups = vec![PopupState::default(); self.draft.lines.len()];
+        self.selected = None;
+        self.error = None;
+        self.status = Some("purchases_duplicated");
         self.view = PurchasesView::Form;
     }
 
@@ -868,53 +930,31 @@ fn list_view(
     messages(ui, theme, texts, state);
     ui.add_space(6.0);
 
-    let summary = summarize(&state.orders);
-    card(ui, theme, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new(texts.get("purchases_open_orders"))
-                        .size(FONT_SMALL)
-                        .color(theme.palette.text_muted),
-                );
-                ui.label(
-                    RichText::new(summary.open_orders.to_string())
-                        .size(FONT_TITLE)
-                        .strong(),
-                );
-            });
-            ui.add_space(24.0);
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new(texts.get("purchases_open_value"))
-                        .size(FONT_SMALL)
-                        .color(theme.palette.text_muted),
-                );
-                ui.label(
-                    RichText::new(money("€", summary.open_gross))
-                        .size(FONT_TITLE)
-                        .strong(),
-                );
-            });
-            ui.add_space(24.0);
-            badge(
-                ui,
-                theme,
-                &format!("{} {}", texts.get("purchases_status_draft"), summary.draft),
-                Tone::Neutral,
-            );
-            badge(
-                ui,
-                theme,
-                &format!(
-                    "{} {}",
-                    texts.get("purchases_status_received"),
-                    summary.received
-                ),
-                Tone::Success,
-            );
-        });
-    });
+    let kpi = state.kpi;
+    let orders_unit = texts.get("purchases_orders_unit");
+    let vendors_unit = texts.get("purchases_vendors_unit");
+    kpi_cards(
+        ui,
+        theme,
+        &[
+            (
+                texts.get("purchases_kpi_volume").to_string(),
+                money("€", kpi.volume),
+            ),
+            (
+                texts.get("purchases_kpi_ordered").to_string(),
+                format!("{} {orders_unit}", kpi.open),
+            ),
+            (
+                texts.get("purchases_kpi_received").to_string(),
+                format!("{} {orders_unit}", kpi.received),
+            ),
+            (
+                texts.get("purchases_kpi_suppliers").to_string(),
+                format!("{} {vendors_unit}", kpi.suppliers),
+            ),
+        ],
+    );
 
     ui.add_space(12.0);
     let mut create = false;
@@ -1225,6 +1265,7 @@ fn detail_view(
     let mut mark = None;
     let mut receive = false;
     let mut edit = false;
+    let mut duplicate = false;
     let mut delete = false;
     ui.horizontal_wrapped(|ui| {
         if order.status == PurchaseOrderStatus::Draft {
@@ -1293,6 +1334,17 @@ fn detail_view(
             ui,
             theme,
             focus,
+            texts.get("purchases_duplicate"),
+            ButtonVariant::Secondary,
+        )
+        .activated
+        {
+            duplicate = true;
+        }
+        if button(
+            ui,
+            theme,
+            focus,
             texts.get("purchases_delete"),
             ButtonVariant::Ghost,
         )
@@ -1323,6 +1375,9 @@ fn detail_view(
     }
     if edit {
         state.start_edit();
+    }
+    if duplicate {
+        state.duplicate(&order, SAMPLE_NOW_MS);
     }
     if delete {
         state.confirm_delete = true;
@@ -1632,6 +1687,7 @@ mod tests {
     use super::*;
     use crate::theme::Appearance;
     use socdof_core::domain::product::Product;
+    use socdof_core::domain::purchase::summarize;
     use socdof_core::domain::settings::Language;
 
     fn vendor(store: &Store, name: &str) -> Contact {
@@ -1969,5 +2025,44 @@ mod tests {
         assert_eq!(parse_percent_bp("19,00"), Some(1_900));
         assert_eq!(parse_percent_bp("19.001"), None);
         assert_eq!(parse_percent_bp("101"), None);
+    }
+
+    #[test]
+    fn duplicates_an_order_into_a_prefilled_form() {
+        let (store, mut state, _texts) = seeded();
+        let original = state.orders[0].clone();
+        state.select(original.id);
+        let before = store.list_purchase_orders().expect("list").len();
+
+        state.duplicate(&original, SAMPLE_NOW_MS);
+
+        assert_eq!(state.view, PurchasesView::Form);
+        assert_eq!(state.selected, None);
+        assert_eq!(state.status, Some("purchases_duplicated"));
+        assert_ne!(state.draft.number, original.number);
+        assert!(state.draft.number.starts_with("BE-"));
+        assert_eq!(state.draft.lines.len(), original.lines.len());
+        assert_eq!(state.draft.note, original.note.clone().unwrap_or_default());
+
+        // Saving the prefilled form writes a second order and keeps the original untouched.
+        state.save(&store, SAMPLE_NOW_MS).expect("save");
+        let after = store.list_purchase_orders().expect("list");
+        assert_eq!(after.len(), before + 1);
+        assert!(after.iter().any(|order| order.id == original.id));
+    }
+
+    #[test]
+    fn kpi_cards_count_the_unfiltered_orders() {
+        let (store, mut state, _texts) = seeded();
+        let kpi = state.kpi;
+        assert_eq!(kpi.suppliers, state.vendors.len());
+        assert_ne!(kpi.volume, Money::ZERO);
+        assert!(kpi.received > 0);
+
+        // A search that matches nothing narrows the table but leaves the cards alone.
+        state.query = "zzz-no-hit".to_string();
+        state.refresh(&store).expect("refresh");
+        assert!(state.orders.is_empty());
+        assert_eq!(state.kpi, kpi);
     }
 }

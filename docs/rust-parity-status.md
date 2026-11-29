@@ -398,6 +398,21 @@ Vorlage: `SOCDOF - TS/src/components/auth/AuthGate.tsx` (Setup-Wizard, `setupThe
   `rust-57-account-1600(-filled).png`, `rust-57-ts-apps-800.png` (Referenz-Kachelraster),
   `rust-58-{language,welcome}-800.png` (live, hell).
 
+## Beide Editionen aus dem Repo gehostet, Einkauf auf Referenzstand (2026-11-29)
+
+- **Hosting**: `npm install` im Wurzel-Workspace installiert beide Apps (Vite + React der Referenz),
+  `scripts/preview-both-editions.sh` liefert `/` (TS) und `/rust/` (Rust) auf Port 3001 mit dem
+  generierten `api/languages`. Damit sind beide Editionen wieder live vergleichbar, ohne externen
+  Build.
+- **Einkauf**: vier KPI-Karten (Beschaffungsvolumen, Bestellt, Eingegangen, Aktive Lieferanten) aus
+  der ungefilterten Liste und „Bestellung duplizieren“ (Formular vorbelegt, Nummer und Stichtage
+  neu, geschrieben wird erst beim Speichern) wie `PurchasesModule.tsx`; offen bleibt nur der
+  PDF-/E-Mail-Druck der Bestellung.
+- **Sprachkarte live gemessen** (1280×800, hell, beide Editionen im selben Browser): mittlere
+  Abweichung **9,14/255**, **64,8 %** identisch, **92,8 %** ≤ 24/255 (vorher 10,4/255, 91,8 %);
+  Belege `ts-59-language-800.png`, `rust-59-language-800.png`,
+  `language-59-side-by-side.png`, `language-59-diff-x6.png`.
+
 ## Beide Editionen parallel gehostet, Sprachkarte im Pixelraster (2026-11-28)
 
 Vorlage: `SOCDOF - TS/src/components/auth/AuthGate.tsx` (Sprachkarte) und die laufende

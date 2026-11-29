@@ -3282,6 +3282,33 @@ reference build itself, measured through the browser DOM.
   `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png`,
   `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.
 
+## 16.37 Purchases KPI cards and duplicate, both editions hosted side by side (2026-11-29)
+
+- **Reference**: `SOCDOF - TS/src/components/sales/PurchasesModule.tsx` — four KPI cards from the
+  unfiltered list (`po.status !== 'draft'` for the volume, ordered/received counts, supplier count)
+  and `handleDuplicatePO`, which opens the create dialog prefilled with the supplier, the note and
+  the positions of the order, a fresh number and today's dates instead of storing a copy.
+- **Change**: `PurchasesKpi` (volume, open, received, suppliers) is computed in
+  `PurchasesState::refresh` from `store.list_purchase_orders()` so search and supplier filters never
+  move the cards; `list_view` draws `components::kpi_cards` with the reference labels instead of the
+  old single summary strip. `PurchasesState::duplicate` fills the form through
+  `PurchaseDraft::from_order`, takes the next number from `suggest_number` and sets
+  `purchases_duplicated`; the detail view carries the "Bestellung duplizieren" button. Nothing is
+  written until the form is saved, matching the reference.
+- **i18n**: eight keys (`purchases_kpi_{volume,ordered,received,suppliers}`,
+  `purchases_duplicate`, `purchases_duplicated`, `purchases_orders_unit`,
+  `purchases_vendors_unit`) in de/en/fr/es and `i18n.rs`; catalogue regenerated with 2.807 keys.
+- **Hosting**: the TypeScript reference now runs from this repository again — `npm install` in the
+  root workspace installs both apps, and `scripts/preview-both-editions.sh` serves `/` (vite build of
+  `SOCDOF - TS`) and `/rust/` (trunk build) on one port with the generated `api/languages` shim.
+- **Verification**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets --
+  -D warnings`, `cargo test -p socdof-ui --lib purchases::` (12) and `--lib i18n::` (12) green; the
+  eight purchases goldens were regenerated with `UPDATE_SNAPSHOTS=1 cargo test -p socdof-ui --test
+  visual` and only those eight files changed.
+- **Pixel check of the language card** with both editions live at 1280×800: mean deviation 9.14/255,
+  64.8 % identical, 92.8 % of pixels ≤ 24/255 (before 10.4/255, 91.8 %); evidence
+  `ts-59-language-800.png`, `rust-59-language-800.png`, `language-59-{side-by-side,diff-x6}.png`.
+
 ## 16.36 Wizard card heights closed to reference (2026-11-29)
 
 - **Reference**: the geometry of the running TypeScript wizard (DOM read at 1280×800 and at
