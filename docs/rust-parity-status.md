@@ -392,8 +392,11 @@ Vorlage: `SOCDOF - TS/src/components/auth/AuthGate.tsx` (Setup-Wizard, `setupThe
 - **Technische Grenze**: Am 432-px-Fenster scrollt der Kontoschritt unter dem Body-Clip; die Zeilen
   unterhalb sind geclippt und unsichtbar, der Test `the_error_band_stays_clear_of_the_form_rows_on_a_phone`
   bewertet deshalb nur die sichtbaren Zeilen.
+- **Live geprüft (2026-11-29, ausgeliefertes `/rust/`, 1280×800, hell)**: Willkommen-Karte
+  227..572 im Screenshot (347–348 px gegen 348 der Vorlage), Sprachkarte unverändert 448×610.
 - **Belege**: `docs/artifacts/gui-parity/rust-57-{language,welcome,account}-800.png`,
-  `rust-57-account-1600(-filled).png`, `rust-57-ts-apps-800.png` (Referenz-Kachelraster).
+  `rust-57-account-1600(-filled).png`, `rust-57-ts-apps-800.png` (Referenz-Kachelraster),
+  `rust-58-{language,welcome}-800.png` (live, hell).
 
 ## Beide Editionen parallel gehostet, Sprachkarte im Pixelraster (2026-11-28)
 

@@ -3225,6 +3225,10 @@ reference build itself, measured through the browser DOM.
   dark mode (10 % chip, 15 % selected row) instead of a single 10 % wash in both appearances.
 - **Copy**: `setup_wizard_welcome_body` now matches the reference's `auth.wizardWelcome` in all four
   languages (the Rust text described the steps instead of welcoming the user). Catalogue 2.783 keys.
+- **Live check** (served `/rust/` build, 1280×800, light): the welcome card measures 227..572 in
+  the screenshot, i.e. 346 px of white surface plus the hairline, 347–348 px against the reference's
+  348; the language card keeps 448×610. Evidence: `docs/artifacts/gui-parity/rust-58-language-800.png`
+  and `rust-58-welcome-800.png`.
 - **Verification**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets --
   -D warnings`, `cargo test -p socdof-ui --lib` (**476** passed) and `trunk build --release` are green.
   Functional smoke test in the hosted builds: selecting Deutsch and pressing Continue reaches step 2
