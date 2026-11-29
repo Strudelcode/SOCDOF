@@ -53,6 +53,7 @@ pub mod migration;
 pub mod pos;
 pub mod products;
 pub mod projects;
+pub mod purchase_sheet;
 pub mod purchases;
 pub mod quick_billing;
 pub mod reports;

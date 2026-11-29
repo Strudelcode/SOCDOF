@@ -27,6 +27,7 @@ use crate::components::{
 use crate::controls::{select, text_field, PopupState};
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
+use crate::purchase_sheet::{self, PurchaseActions, PurchaseSheet, SheetData};
 use crate::theme::Theme;
 use crate::tokens::{FONT_SMALL, FONT_TITLE};
 
@@ -392,6 +393,8 @@ pub struct PurchasesState {
     pub vendor_filter_popup: PopupState,
     /// Whether the delete confirmation is open.
     pub confirm_delete: bool,
+    /// Sheet preview and mail draft of the detail view.
+    pub actions: PurchaseActions,
     /// Catalogue key of the validation or storage error.
     pub error: Option<&'static str>,
     /// Catalogue key of the last success message.
@@ -420,6 +423,7 @@ impl Default for PurchasesState {
             line_popups: Vec::new(),
             vendor_filter_popup: PopupState::default(),
             confirm_delete: false,
+            actions: PurchaseActions::default(),
             error: None,
             status: None,
             back: false,
@@ -902,6 +906,26 @@ pub fn purchases_window(
     if confirm && state.delete_selected(store).is_err() {
         state.error = Some("purchases_error_delete");
     }
+
+    if state.actions.action.is_some() {
+        if let Some(order) = state.current().cloned() {
+            let company = store.company_profile().unwrap_or_default();
+            let vendor = state
+                .vendors
+                .iter()
+                .find(|contact| contact.id == order.vendor_id)
+                .cloned();
+            let data = SheetData {
+                order: &order,
+                vendor: vendor.as_ref(),
+                products: &state.products,
+                company: &company,
+                texts,
+                now,
+            };
+            purchase_sheet::dialogs(ctx, theme, focus, &mut state.actions, &data, texts);
+        }
+    }
 }
 
 fn list_view(
@@ -1266,6 +1290,8 @@ fn detail_view(
     let mut receive = false;
     let mut edit = false;
     let mut duplicate = false;
+    let mut print = false;
+    let mut mail = false;
     let mut delete = false;
     ui.horizontal_wrapped(|ui| {
         if order.status == PurchaseOrderStatus::Draft {
@@ -1345,6 +1371,28 @@ fn detail_view(
             ui,
             theme,
             focus,
+            texts.get("purchases_print"),
+            ButtonVariant::Secondary,
+        )
+        .activated
+        {
+            print = true;
+        }
+        if button(
+            ui,
+            theme,
+            focus,
+            texts.get("purchases_mail"),
+            ButtonVariant::Secondary,
+        )
+        .activated
+        {
+            mail = true;
+        }
+        if button(
+            ui,
+            theme,
+            focus,
             texts.get("purchases_delete"),
             ButtonVariant::Ghost,
         )
@@ -1378,6 +1426,27 @@ fn detail_view(
     }
     if duplicate {
         state.duplicate(&order, SAMPLE_NOW_MS);
+    }
+    if print {
+        let number = order.number.clone();
+        state.actions.open_print(&number);
+    }
+    if mail {
+        let company = store.company_profile().unwrap_or_default();
+        let vendor = state
+            .vendors
+            .iter()
+            .find(|contact| contact.id == order.vendor_id)
+            .cloned();
+        let sheet = PurchaseSheet::new(&SheetData {
+            order: &order,
+            vendor: vendor.as_ref(),
+            products: &state.products,
+            company: &company,
+            texts,
+            now: SAMPLE_NOW_MS,
+        });
+        state.actions.open_email(&sheet);
     }
     if delete {
         state.confirm_delete = true;
@@ -2064,5 +2133,75 @@ mod tests {
         state.refresh(&store).expect("refresh");
         assert!(state.orders.is_empty());
         assert_eq!(state.kpi, kpi);
+    }
+
+    #[test]
+    fn prints_and_mails_the_sheet_of_the_reference() {
+        let (store, state, texts) = seeded();
+        let order = state.orders[0].clone();
+        let vendor = state
+            .vendors
+            .iter()
+            .find(|contact| contact.id == order.vendor_id)
+            .cloned();
+        let company = store.company_profile().unwrap_or_default();
+        let sheet = PurchaseSheet::new(&SheetData {
+            order: &order,
+            vendor: vendor.as_ref(),
+            products: &state.products,
+            company: &company,
+            texts: &texts,
+            now: SAMPLE_NOW_MS,
+        });
+
+        // Every field of the reference sheet is present, in catalogue text.
+        let lines = sheet.lines().join("\n");
+        for expected in [
+            order.number.clone(),
+            texts.get("purchases_document_label").to_string(),
+            texts.get("purchases_col_date").to_string(),
+            texts.get("purchases_vendor_recipient").to_string(),
+            texts.get("purchases_delivery_terms").to_string(),
+            texts.get("purchases_delivery_loc").to_string(),
+            texts.get("purchases_delivery_notes").to_string(),
+            texts.get("purchases_total_net").to_string(),
+            texts.get("purchases_total_gross").to_string(),
+            texts.get("purchases_sign_purchaser").to_string(),
+            texts.get("purchases_sign_vendor").to_string(),
+            sheet.expected.clone(),
+            sheet.gross.clone(),
+        ] {
+            assert!(lines.contains(&expected), "missing {expected} in {lines}");
+        }
+        assert_eq!(sheet.rows.len(), order.lines.len());
+        for (index, row) in sheet.rows.iter().enumerate() {
+            assert_eq!(row.position, index + 1);
+            assert_eq!(row.name, order.lines[index].description);
+            assert!(lines.contains(&row.total));
+        }
+
+        // The PDF carries the same sheet, not just an empty page.
+        let pdf = sheet.pdf(texts.get("purchases_print_title"));
+        assert!(pdf.starts_with(b"%PDF"));
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains(&order.number), "order number in PDF");
+        // The currency glyph is escaped in the PDF text stream, the amount itself is literal.
+        let gross_plain = sheet.gross.replace('€', "");
+        assert!(
+            text.contains(gross_plain.trim()),
+            "gross total in PDF: {gross_plain}"
+        );
+        assert!(text.contains(&sheet.expected), "delivery date in PDF");
+
+        // Print and mail presets of the detail view.
+        let mut actions = PurchaseActions::default();
+        actions.open_print(&order.number);
+        assert_eq!(actions.action, Some(purchase_sheet::PurchaseAction::Print));
+        assert_eq!(actions.path, format!("Bestellung-{}.pdf", order.number));
+        actions.open_email(&sheet);
+        assert_eq!(actions.action, Some(purchase_sheet::PurchaseAction::Email));
+        assert!(actions.subject.contains(&order.number));
+        assert!(actions.body.contains(&sheet.gross));
+        assert_eq!(actions.recipient, sheet.vendor_email);
     }
 }

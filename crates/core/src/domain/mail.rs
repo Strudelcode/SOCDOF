@@ -193,6 +193,51 @@ pub fn contact_eml_with(
     )
 }
 
+/// Complete RFC 822 draft from raw fields, for documents that are not invoices.
+pub fn plain_eml(
+    from_name: &str,
+    from_email: &str,
+    to_name: &str,
+    to_email: &str,
+    subject: &str,
+    body: &str,
+    now: i64,
+) -> String {
+    let sender_name = if from_name.trim().is_empty() {
+        "SOCDOF ERP"
+    } else {
+        from_name.trim()
+    };
+    let sender_email = if from_email.trim().is_empty() {
+        "buchhaltung@firma.local"
+    } else {
+        from_email.trim()
+    };
+    let recipient_name = if to_name.trim().is_empty() {
+        "Lieferant"
+    } else {
+        to_name.trim()
+    };
+    let recipient_email = if to_email.trim().is_empty() {
+        "lieferant@beispiel.local"
+    } else {
+        to_email.trim()
+    };
+    format!(
+        "From: \"{}\" <{}>\r\nTo: \"{}\" <{}>\r\nSubject: {}\r\nDate: {}\r\n\
+         MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8; format=flowed\r\n\
+         Content-Transfer-Encoding: 8bit\r\nX-Unsent: 1\r\n\
+         X-Mailer: SOCDOF ERP Offline Suite\r\n\r\n{}",
+        encode_mime_header(sender_name),
+        sender_email,
+        encode_mime_header(recipient_name),
+        recipient_email,
+        encode_mime_header(subject),
+        crate::date::rfc2822(now),
+        body
+    )
+}
+
 /// Complete RFC 822 draft with the payload defaults of the modal.
 pub fn contact_eml(contact: &Contact, company: &CompanyProfile, now: i64) -> String {
     let recipient = contact.email.clone().unwrap_or_default();

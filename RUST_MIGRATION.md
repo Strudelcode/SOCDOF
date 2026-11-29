@@ -3282,6 +3282,31 @@ reference build itself, measured through the browser DOM.
   `rust-56-{language,welcome,account,appearance,apps,post-create}-side-by-side.png`,
   `rust-56-created-signin-{light,dark}.png`, `rust-56-created-desktop.png`.
 
+## 16.38 Purchase order sheet: print PDF and mail draft (2026-11-29)
+
+- **Reference**: `PurchasesModule.tsx` (print modal from the detail toolbar) renders the sheet as DOM
+  and hands it to `window.print()`: header with company name/address/contact/tax id, the
+  "LIEFERANTENBESTELLUNG" badge, number and order date, the vendor box with the expected delivery and
+  `Hauptlager Rampe 1`, the position table (Pos., Kategorie, Menge, Einkaufspreis, Zwischensumme),
+  the notes box falling back to the standard payment terms, the totals block and two signature lines.
+- **Change**: `crates/ui/src/purchase_sheet.rs` builds that document once (`PurchaseSheet::lines`) and
+  draws the preview from it, saves the same content as DIN A4 through `socdof_core::pdf::writer`
+  (`purchases_print_save`), and prefills the mail draft (`mail::plain_eml`, `mailto_url`, EML copy) from
+  the same lines. The detail view gained "Beleg drucken" and "E-Mail" next to duplizieren.
+- **Deviations**: the browser print dialog cannot be opened from a canvas app, so the edition writes
+  the PDF and shows the path (`purchases_print_hint`); the reference has no mail action for purchase
+  orders at all, so the mail route follows the invoice mail helper and is documented as an extension.
+  Amounts are formatted with the app's locale format, the reference uses `toFixed(2)` plus currency.
+- **i18n**: 30 keys in de/en/fr/es (`purchases_print*`, `purchases_mail*`, `purchases_delivery*`,
+  `purchases_sign_*`, `purchases_print_col_*`), catalogue regenerated with 2.837 keys.
+- **Verification**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets --
+  -D warnings`, `cargo test -p socdof-ui` (478 lib plus 8 forms, 10 keyboard, 17 phone, 2 visual and
+  12 wizard tests), `trunk build --release`, both preview URLs 200; the new test
+  `prints_and_mails_the_sheet_of_the_reference` checks every field, the totals, the PDF payload and
+  the print/mail presets. The reference sheet is captured live at
+  `docs/artifacts/gui-parity/ts-60-purchase-sheet-print.png`; a Rust screenshot of the same dialog
+  could not be taken in this run (the canvas edition needs the full wizard walkthrough).
+
 ## 16.37 Purchases KPI cards and duplicate, both editions hosted side by side (2026-11-29)
 
 - **Reference**: `SOCDOF - TS/src/components/sales/PurchasesModule.tsx` — four KPI cards from the
