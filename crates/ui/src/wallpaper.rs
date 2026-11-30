@@ -259,19 +259,25 @@ pub fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
 /// third of the height at 20 % opacity. Both use a 64 point blur, so each disc keeps a large solid
 /// core and only fades along its rim, which is what makes the reference surface read as ambient
 /// light rather than as blobs.
-pub fn paint_plain(ui: &Ui, rect: Rect, accent: Color32, dark: bool) {
+pub fn paint_plain(ui: &Ui, rect: Rect, accent: Color32, accent_hover: Color32, dark: bool) {
     let ctx = ui.ctx();
     let size = [
         rect.width().round().max(1.0) as usize,
         rect.height().round().max(1.0) as usize,
     ];
-    let id = Id::new(("socdof-plain-wallpaper", size, accent.to_array(), dark));
+    let id = Id::new((
+        "socdof-plain-wallpaper",
+        size,
+        accent.to_array(),
+        accent_hover.to_array(),
+        dark,
+    ));
     let texture = if let Some(handle) = ctx.data(|data| data.get_temp::<TextureHandle>(id)) {
         handle
     } else {
         let handle = ctx.load_texture(
             "plain-wallpaper",
-            plain_image(size[0], size[1], accent, dark),
+            plain_image(size[0], size[1], accent, accent_hover, dark),
             TextureOptions::LINEAR,
         );
         ctx.data_mut(|data| data.insert_temp(id, handle.clone()));
@@ -291,7 +297,13 @@ pub fn paint_plain(ui: &Ui, rect: Rect, accent: Color32, dark: bool) {
 /// The legacy surface is the slate diagonal gradient with two accent discs blurred into it
 /// (`DesktopWindowWorkspace.tsx:2558–2578`). Compositing them into a texture keeps the rim exactly
 /// as soft as the CSS blur and avoids the seams a triangle fan shows on a surface this large.
-fn plain_image(width: usize, height: usize, accent: Color32, dark: bool) -> ColorImage {
+fn plain_image(
+    width: usize,
+    height: usize,
+    accent: Color32,
+    accent_hover: Color32,
+    dark: bool,
+) -> ColorImage {
     let (near, mid) = if dark {
         (Color32::from_rgb(2, 6, 23), Color32::from_rgb(15, 23, 42))
     } else {
@@ -306,27 +318,26 @@ fn plain_image(width: usize, height: usize, accent: Color32, dark: bool) -> Colo
     );
     // `w-[650px] h-[650px] left-1/3 top-1/4`, `w-[550px] h-[550px] right-1/4 bottom-1/3`; the blur
     // leaves the middle of each disc at its full opacity.
+    // The light surface paints `opacity-25` and `opacity-20`, the dark one `opacity-20` and
+    // `opacity-15` (`DesktopWindowWorkspace.tsx:2548-2578`), and the second glow takes
+    // `--accent-hover` rather than the base accent.
+    let (first_opacity, second_opacity) = if dark { (0.20, 0.15) } else { (0.25, 0.20) };
     let discs = [
         (
             width as f32 / 3.0 + 325.0,
             height as f32 / 4.0 + 325.0,
             325.0_f32,
-            0.25_f32,
+            first_opacity,
             accent,
         ),
-        // `bottom-1/3 right-1/4 w-[550px] h-[550px] opacity-20 accent-hover`: the second glow keeps
-        // the surface violet instead of adding a second hue.
         (
             width as f32 * 0.75 - 275.0,
             height as f32 * 2.0 / 3.0 - 275.0,
             275.0_f32,
-            0.20_f32,
-            accent,
+            second_opacity,
+            accent_hover,
         ),
     ];
-    // The reference paints the discs with a slightly different mix per appearance: the dark
-    // surface keeps a weaker wash than the light one, so the discs carry their own factor.
-    let wash = if dark { 0.74 } else { 1.05 };
     let mut rgb = Vec::with_capacity(width * height * 3);
     for y in 0..height {
         for x in 0..width {
@@ -334,7 +345,7 @@ fn plain_image(width: usize, height: usize, accent: Color32, dark: bool) -> Colo
             let mut color = two_stop(near, mid, along);
             for (cx, cy, radius, opacity, tint) in discs {
                 let distance = ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt();
-                let alpha = opacity * wash * disc_falloff(distance, radius);
+                let alpha = opacity * disc_falloff(distance, radius);
                 if alpha > 0.0 {
                     color = blend(color, tint, alpha);
                 }
@@ -345,16 +356,26 @@ fn plain_image(width: usize, height: usize, accent: Color32, dark: bool) -> Colo
     ColorImage::from_rgb([width, height], &rgb)
 }
 
-/// Coverage of a solid disc of `radius` blurred with the legacy `blur-3xl` radius.
+/// Coverage of a solid disc of `radius` after the legacy `blur-3xl` gaussian.
 ///
-/// A 64 point gaussian turns the hard edge into a smooth ramp across two blur radii on either side;
-/// a smoothstep across that band matches the curve closely at a fraction of the cost.
+/// `filter: blur(64px)` is a gaussian pass with a standard deviation of 64 points, so a disc of
+/// radius `r` keeps its full color inside and follows `½·erfc((d − r) / (σ·√2))` across the rim. The
+/// smoothstep used before bent that curve toward its band edges and left a measurable ring of a few
+/// levels in the ambient light of every capture; the exact error function removes it.
 fn disc_falloff(distance: f32, radius: f32) -> f32 {
-    const BLUR: f32 = 64.0;
-    let inner = (radius - 2.0 * BLUR).max(0.0);
-    let outer = radius + 2.0 * BLUR;
-    let t = ((distance - inner) / (outer - inner).max(1.0)).clamp(0.0, 1.0);
-    1.0 - t * t * (3.0 - 2.0 * t)
+    const SIGMA: f32 = 64.0;
+    let z = (radius - distance) / (SIGMA * std::f32::consts::SQRT_2);
+    0.5 * (1.0 + erf(z))
+}
+
+/// Error function of `x`, Abramowitz and Stegun 7.1.26 (|error| < 1.5·10⁻⁷).
+fn erf(x: f32) -> f32 {
+    let sign = if x < 0.0 { -1.0 } else { 1.0 };
+    let x = x.abs();
+    let t = 1.0 / (1.0 + 0.327_591_1 * x);
+    let poly = ((((1.061_405_4 * t - 1.453_152_1) * t) + 1.421_413_8) * t - 0.284_496_72) * t
+        + 0.254_829_6;
+    sign * (1.0 - poly * t * (-x * x).exp())
 }
 
 /// Color at `t` along `from-… to-…` with the middle stop at the halfway point (`via-…`).
@@ -399,6 +420,7 @@ pub fn paint(
     rect: Rect,
     state: &WallpaperState,
     accent: Color32,
+    accent_hover: Color32,
     dark: bool,
 ) {
     if let Some(custom) = &state.custom {
@@ -406,7 +428,7 @@ pub fn paint(
         return;
     }
     if !state.wallpaper.is_image() {
-        paint_plain(ui, rect, accent, dark);
+        paint_plain(ui, rect, accent, accent_hover, dark);
         return;
     }
     let texture = texture(ctx, state.wallpaper);

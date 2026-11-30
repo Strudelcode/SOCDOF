@@ -2848,12 +2848,17 @@ fn desktop_impl(
         .frame(egui::Frame::none().fill(theme.palette.background))
         .show(ctx, |ui| {
             ui.set_min_size(area.size());
+            // The reference wallpaper is `absolute inset-0` inside the `h-screen` desktop, so it
+            // covers the whole viewport and the taskbar sits on top of it. Painting it into the work
+            // area instead moved both ambient discs up by a quarter of the taskbar height and left
+            // the strip behind the bar on the panel background.
             paint_wallpaper(
                 ctx,
                 ui,
-                area,
+                screen,
                 &shell.wallpaper,
                 theme.accent.base,
+                theme.accent.hover,
                 theme.appearance.is_dark(),
             );
             let mut blocked =

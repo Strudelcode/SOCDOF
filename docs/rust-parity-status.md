@@ -631,3 +631,32 @@ ausgenommen.
   stimmen. Die Kachel `Lager` öffnet weiterhin das Produktjournal (`products`), der
   Taschenrechner ein eigenes Fenster ohne Screen-Kennung.
 - Belege: `docs/artifacts/gui-parity/desktop-69-*` und `docs/artifacts/gui-parity/desktop-69-metrics.md`.
+
+## Desktop: Wandbild über den ganzen Viewport, Runde 70
+
+Gemessen bei 1280×800, 1440×900 und 896×961, je hell und dunkel, gleicher Seed, DPR 2 und
+eingefrorener Uhr (`2026-11-30T02:52:33Z`). Die Referenzaufnahmen sind gegenüber Runde 69
+unverändert, neu aufgenommen wurde die Rust-Edition.
+
+| Viewport | Theme | Mittel | ≤ 24/255 | Taskbar-Band |
+| --- | --- | --- | --- | --- |
+| 1280×800 | hell | 2,23 | 98,82 % | 6,72 |
+| 1280×800 | dunkel | 2,07 | 98,88 % | 6,70 |
+| 1440×900 | hell | 1,97 | 99,06 % | 5,72 |
+| 1440×900 | dunkel | 1,84 | 99,11 % | 5,81 |
+| 896×961 | hell | 2,74 | 98,64 % | 8,19 |
+| 896×961 | dunkel | 2,38 | 98,67 % | 8,46 |
+
+- **Geschlossen**: Das Wandbild deckte nur die Arbeitsfläche statt des ganzen `h-screen`-Desktops
+  ab (Scheiben um ein Viertel bis ein Drittel der Taskbar-Höhe zu hoch, Streifen hinter der
+  Taskbar auf Panel-Farbe); der 64-Punkt-Blur lief als Smoothstep-Band statt als Gauß
+  (`½·erfc((d − r)/(σ·√2))`, σ = 64); die zweite Scheibe nahm die Basisfarbe statt
+  `--accent-hover` und einen Wash-Faktor statt der Theme-Opazitäten 25/20 (hell) und 20/15
+  (dunkel). Alle sechs Mittelwerte liegen jetzt im Ziel, vier Messungen auch in der Pixelquote.
+- **Offen**: `896×961` bleibt 0,13–0,16 Prozentpunkte unter der Pixelquote von 98,8 % (Textkanten
+  der Kachelunterschriften und der Uhr); das Taskbar-Band von `896×961` liegt mit 8,19 / 8,46 über
+  dem Ziel 7,45 / 7,52. Aus Runde 69 unverändert offen: die kürzeren Kartenüberschriften von
+  Dashboard, Handbuch, Abrechnung und Einkauf sowie die Kachel `Lager`, die das Produktjournal
+  öffnet.
+- Belege: `docs/artifacts/gui-parity/desktop-70-*` und
+  `docs/artifacts/gui-parity/desktop-70-metrics.md`.

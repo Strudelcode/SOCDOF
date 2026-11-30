@@ -3320,6 +3320,37 @@ reference build itself, measured through the browser DOM.
 - **Gates**: fmt, clippy `-D warnings`, `cargo test -p socdof-ui` (goldens regenerated for the new
   panel) and `trunk build --release`.
 
+## 16.48 Desktop wallpaper across the full viewport, gaussian rim, accent hover (2026-11-30)
+
+- **Reference**: `SOCDOF - TS/src/components/shell/DesktopWindowWorkspace.tsx:2536–2578` — the
+  desktop is `h-screen` with the wallpaper as `absolute inset-0`
+  (`bg-gradient-to-br from-slate-100 via-slate-50 to-slate-100`, dark
+  `from-slate-950 via-slate-900 to-slate-950`) and two blurred accent discs on top
+  (`w-[650px] h-[650px] left-1/3 top-1/4 blur-3xl opacity-25`, dark `opacity-20`, base accent;
+  `w-[550px] h-[550px] bottom-1/3 right-1/4 blur-3xl opacity-20`, dark `opacity-15`,
+  `--accent-hover`). The taskbar is painted on top of that surface.
+- **Area**: `crates/ui/src/desktop.rs` passed the work area (`screen` minus `TASKBAR_HEIGHT`) to
+  `paint_wallpaper`, so both discs sat a quarter to a third of the taskbar height too high and the
+  strip behind the bar kept the panel fill. It now passes `screen`.
+- **Rim**: `filter: blur(64px)` is a gaussian with a 64 point standard deviation; a disc of radius
+  `r` keeps its full colour inside and follows `½·erfc((d − r)/(σ·√2))` at the rim. The old
+  `disc_falloff` ran a smoothstep across two blur radii on either side, which bent the curve toward
+  the band edges and left a few levels of ring in the ambient light. It now evaluates the error
+  function (Abramowitz & Stegun 7.1.26, |error| < 1.5·10⁻⁷) and the `wash` factor is gone: the
+  discs carry the reference opacities per theme (25/20 light, 20/15 dark) and the second one takes
+  `theme.accent.hover` (`#4338ca`).
+- **Verification**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui -p socdof-core
+  --all-targets -- -D warnings`, `cargo test -p socdof-ui` (second run) and
+  `trunk build --release` green. Live measurement against the unchanged reference captures at
+  1280×800, 1440×900 and 896×961, light and dark, DPR 2 with the clock frozen at
+  `2026-11-30T02:52:33Z`: means 2.23 / 2.07, 1.97 / 1.84, 2.74 / 2.38 and shares 98.82 / 98.88,
+  99.06 / 99.11, 98.64 / 98.67 % of pixels within 24/255; taskbar bands 6.72 / 6.70, 5.72 / 5.81,
+  8.19 / 8.46. Before this round the same matrix read 2.38 / 2.58, 2.04 / 2.23, 2.93 / 3.03 with
+  8.21 / 8.57 in the 896 taskbar band. Evidence: `docs/artifacts/gui-parity/desktop-70-*` and
+  `desktop-70-metrics.md`.
+- **Open**: `896×961` stays 0.13–0.16 percentage points below the 98.8 % pixel share and above the
+  7.45 / 7.52 taskbar band target (text edges of the tile captions and the clock).
+
 ## 16.47 Desktop tiles from the reference template list, taskbar row and pills re-measured (2026-11-30)
 
 - **The desktop showed the wrong icon set.** The reference fills the grid from `SETUP_CORE_MODULES`

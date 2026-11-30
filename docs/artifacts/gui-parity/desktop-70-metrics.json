@@ -1,0 +1,44 @@
+[
+  {
+    "viewport": "1280x800",
+    "theme": "light",
+    "mean": 2.23,
+    "share_le_24": 98.82,
+    "taskbar_mean": 6.72
+  },
+  {
+    "viewport": "1280x800",
+    "theme": "dark",
+    "mean": 2.07,
+    "share_le_24": 98.88,
+    "taskbar_mean": 6.7
+  },
+  {
+    "viewport": "1440x900",
+    "theme": "light",
+    "mean": 1.97,
+    "share_le_24": 99.06,
+    "taskbar_mean": 5.72
+  },
+  {
+    "viewport": "1440x900",
+    "theme": "dark",
+    "mean": 1.84,
+    "share_le_24": 99.11,
+    "taskbar_mean": 5.81
+  },
+  {
+    "viewport": "896x961",
+    "theme": "light",
+    "mean": 2.74,
+    "share_le_24": 98.64,
+    "taskbar_mean": 8.19
+  },
+  {
+    "viewport": "896x961",
+    "theme": "dark",
+    "mean": 2.38,
+    "share_le_24": 98.67,
+    "taskbar_mean": 8.46
+  }
+]
