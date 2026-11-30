@@ -1007,6 +1007,19 @@ impl WebApp {
                 }
             }
         }
+        if let Some(language) = outcome.language {
+            if language != self.texts.language() {
+                if let Some(user_id) = self.auth.user.as_ref().map(|user| user.id) {
+                    if let Ok(mut preferences) = settings_service::preferences(&self.store, user_id)
+                    {
+                        preferences.language = language;
+                        let _ =
+                            settings_service::save_preferences(&self.store, user_id, &preferences);
+                    }
+                }
+                self.set_language(language);
+            }
+        }
         if let Some(app) = outcome.open_app {
             if self.open_screen(app, now).is_err() {
                 self.error = Some("auth_error_storage");
@@ -1016,7 +1029,67 @@ impl WebApp {
         // windows. Left in the manager they would linger as empty frames that only show the desktop
         // hint once the screen closes.
         self.windows = WindowManager::default();
+        self.publish_parity_state();
     }
+}
+
+impl WebApp {
+    /// Hands the visible desktop state to the parity hook.
+    ///
+    /// The regions of the frame are recorded while painting (see `socdof_ui::parity`); this adds the
+    /// pieces only the host knows: the open screen, its title, the language and the tile order the
+    /// reference draws.
+    fn publish_parity_state(&self) {
+        let tiles = self
+            .icons
+            .icons()
+            .iter()
+            .map(|icon| {
+                format!(
+                    "{{\"slug\":\"{}\",\"title\":\"{}\"}}",
+                    socdof_ui::parity::escape(icon.app().as_str()),
+                    socdof_ui::parity::escape(icon.label())
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let (screen, screen_title) = match self.open.as_ref() {
+            Some(app) => (
+                format!("\"{}\"", socdof_ui::parity::escape(app.as_str())),
+                format!(
+                    "\"{}\"",
+                    socdof_ui::parity::escape(&app_title(&self.texts, app_chrome(app.as_str())))
+                ),
+            ),
+            None => ("null".to_owned(), "null".to_owned()),
+        };
+        let state = format!(
+            "{{\"screen\":{screen},\"screenTitle\":{screen_title},\"language\":\"{}\",\
+             \"theme\":\"{}\",\"signedIn\":{},\"themeMode\":\"{}\",\"tiles\":[{tiles}]}}",
+            self.texts.language().as_str(),
+            if self.appearance.is_dark() {
+                "dark"
+            } else {
+                "light"
+            },
+            self.signed_in(),
+            match self.theme_mode {
+                ThemeMode::Light => "light",
+                ThemeMode::Dark => "dark",
+                ThemeMode::System => "system",
+            },
+        );
+        socdof_ui::parity::set_state(state);
+    }
+}
+
+/// Snapshot of what the desktop drew in the last frame, for the parity run.
+///
+/// `scripts/gui-parity/desktop-functions.mjs` reads it to compare each click target with the reference;
+/// it has no effect on the painted desktop.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn socdof_parity() -> String {
+    socdof_ui::parity::snapshot()
 }
 
 impl eframe::App for WebApp {

@@ -559,20 +559,22 @@ pub fn restaurant_window(
         .map(|profile| profile.currency)
         .unwrap_or_else(|_| "€".into());
 
+    crate::chrome::module_header(
+        ui,
+        theme,
+        texts,
+        focus,
+        crate::chrome::ModuleHeader {
+            app: crate::chrome::app_chrome("restaurant"),
+            title: texts.get("restaurant_title"),
+            subtitle: texts.get("restaurant_subtitle"),
+            status: None,
+        },
+        &mut state.back,
+    );
+    // The header stays outside the scroll area: the reference toolbar is fixed, and a
+    // header that scrolls with the content ends up under the window title bar, out of reach.
     egui::ScrollArea::vertical().show(ui, |ui| {
-        crate::chrome::module_header(
-            ui,
-            theme,
-            texts,
-            focus,
-            crate::chrome::ModuleHeader {
-                app: crate::chrome::app_chrome("restaurant"),
-                title: texts.get("restaurant_title"),
-                subtitle: texts.get("restaurant_subtitle"),
-                status: None,
-            },
-            &mut state.back,
-        );
         #[cfg(feature = "dialogs")]
         if button(
             ui,

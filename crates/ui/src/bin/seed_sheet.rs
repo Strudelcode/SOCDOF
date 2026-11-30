@@ -16,8 +16,9 @@ use socdof_core::auth_security::{self, AuthSecuritySettings};
 use socdof_core::domain::contact::{Contact, ContactKind, ContactType};
 use socdof_core::domain::product::Product;
 use socdof_core::domain::purchase::{PurchaseOrder, PurchaseOrderLine, PurchaseOrderStatus};
-use socdof_core::domain::settings::CompanyProfile;
+use socdof_core::domain::settings::{CompanyProfile, ThemeMode};
 use socdof_core::money::Money;
+use socdof_core::settings_service;
 use socdof_core::store::Store;
 use socdof_ui::auth::seed_auth_user;
 
@@ -29,16 +30,35 @@ const DELIVERY_DAY: i64 = 1_796_428_800_000;
 const NOW: i64 = 1_795_910_400_000;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let target: PathBuf = std::env::args()
-        .nth(1)
+    let mut args = std::env::args().skip(1);
+    let target: PathBuf = args
+        .next()
         .unwrap_or_else(|| "target/purchase-sheet.snapshot".to_string())
         .into();
+    // `--theme dark` pins the appearance of the seeded workspace, so a capture run never has to
+    // click the tray toggle (and both editions can be seeded into the same theme).
+    let mut theme = ThemeMode::Light;
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--theme" => {
+                theme = match args.next().as_deref() {
+                    Some("dark") => ThemeMode::Dark,
+                    Some("light") => ThemeMode::Light,
+                    other => panic!("--theme expects light or dark, got {other:?}"),
+                }
+            }
+            other => panic!("unknown argument {other}"),
+        }
+    }
     let database = target.with_extension("db");
     if database.exists() {
         std::fs::remove_file(&database)?;
     }
     let store = Store::open(&database)?;
-    seed(&store)?;
+    let user = seed(&store)?;
+    let mut preferences = settings_service::preferences(&store, user)?;
+    preferences.theme_mode = theme;
+    settings_service::save_preferences(&store, user, &preferences)?;
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -51,8 +71,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Fills the demo workspace of the sheet capture.
-fn seed(store: &Store) -> Result<(), Box<dyn std::error::Error>> {
+/// Fills the demo workspace of the sheet capture and returns the seeded administrator.
+fn seed(store: &Store) -> Result<uuid::Uuid, Box<dyn std::error::Error>> {
     let user = seed_auth_user(store, NOW)?;
     // A business workspace so the desktop pins the same twelve apps as the reference capture
     // (`AuthGate.tsx:173-183`).
@@ -124,5 +144,5 @@ fn seed(store: &Store) -> Result<(), Box<dyn std::error::Error>> {
         updated_at: NOW,
     };
     store.insert_purchase_order(&order)?;
-    Ok(())
+    Ok(user.id)
 }

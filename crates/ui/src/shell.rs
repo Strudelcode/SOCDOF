@@ -1084,6 +1084,8 @@ pub struct ShellState {
     pub folders: crate::desktop::FolderSet,
     /// Files filed on the desktop and its folders, plus the upload location.
     pub storage: crate::desktop::DesktopStorage,
+    /// Language picker of the tray chip (`LanguageSelectionModal` in the reference).
+    pub language_modal: bool,
 }
 
 impl ShellState {
@@ -1102,6 +1104,7 @@ impl ShellState {
             clock: crate::desktop::ClockSettings::default(),
             folders: crate::desktop::FolderSet::new(),
             storage: crate::desktop::DesktopStorage::new(),
+            language_modal: false,
         }
     }
 

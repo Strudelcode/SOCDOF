@@ -529,20 +529,22 @@ pub fn fleet_window(
         .cloned()
         .collect();
 
+    crate::chrome::module_header(
+        ui,
+        theme,
+        texts,
+        focus,
+        crate::chrome::ModuleHeader {
+            app: crate::chrome::app_chrome("fleet"),
+            title: texts.get("fleet_title"),
+            subtitle: texts.get("fleet_subtitle"),
+            status: None,
+        },
+        &mut state.back,
+    );
+    // The header stays outside the scroll area: the reference toolbar is fixed, and a
+    // header that scrolls with the content ends up under the window title bar, out of reach.
     egui::ScrollArea::vertical().show(ui, |ui| {
-        crate::chrome::module_header(
-            ui,
-            theme,
-            texts,
-            focus,
-            crate::chrome::ModuleHeader {
-                app: crate::chrome::app_chrome("fleet"),
-                title: texts.get("fleet_title"),
-                subtitle: texts.get("fleet_subtitle"),
-                status: None,
-            },
-            &mut state.back,
-        );
         // Shared width-aware rows: four cards on wide windows, two at 432 px, so no card is
         // squeezed into the leftover strip.
         let kpis: Vec<(String, String)> = vec![

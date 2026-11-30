@@ -323,21 +323,24 @@ pub fn documentation(
                 .inner_margin(egui::Margin::same(24.0)),
         )
         .show(ctx, |ui| {
+            // The header stays above the scroll area: the reference toolbar is fixed, and a header
+            // that scrolls with the manual ends up under the window title bar, where its back button
+            // cannot be clicked any more.
+            module_header(
+                ui,
+                theme,
+                texts,
+                focus,
+                ModuleHeader {
+                    app: app_chrome("documentation"),
+                    title: texts.get("docs_title"),
+                    subtitle: texts.get("docs_subtitle"),
+                    status: None,
+                },
+                &mut state.back,
+            );
+            ui.add_space(10.0);
             egui::ScrollArea::vertical().show(ui, |ui| {
-                module_header(
-                    ui,
-                    theme,
-                    texts,
-                    focus,
-                    ModuleHeader {
-                        app: app_chrome("documentation"),
-                        title: texts.get("docs_title"),
-                        subtitle: texts.get("docs_subtitle"),
-                        status: None,
-                    },
-                    &mut state.back,
-                );
-                ui.add_space(10.0);
                 documentation_body(ui, theme, texts, focus, state);
             });
         });

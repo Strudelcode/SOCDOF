@@ -326,7 +326,7 @@ fn plain_image(width: usize, height: usize, accent: Color32, dark: bool) -> Colo
     ];
     // The reference paints the discs with a slightly different mix per appearance: the dark
     // surface keeps a weaker wash than the light one, so the discs carry their own factor.
-    let wash = if dark { 0.81 } else { 1.05 };
+    let wash = if dark { 0.74 } else { 1.05 };
     let mut rgb = Vec::with_capacity(width * height * 3);
     for y in 0..height {
         for x in 0..width {
@@ -361,9 +361,9 @@ fn disc_falloff(distance: f32, radius: f32) -> f32 {
 fn two_stop(start: Color32, middle: Color32, t: f32) -> Color32 {
     let t = t.clamp(0.0, 1.0);
     if t < 0.5 {
-        blend(start, middle, t * 2.0)
+        crate::tokens::mix_oklab(start, middle, t * 2.0)
     } else {
-        blend(middle, start, (t - 0.5) * 2.0)
+        crate::tokens::mix_oklab(middle, start, (t - 0.5) * 2.0)
     }
 }
 

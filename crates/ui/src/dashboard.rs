@@ -457,26 +457,27 @@ pub fn dashboard_window(
     let summary = state.summary(now);
     let symbol = state.data.currency().to_string();
 
+    let subtitle = format!(
+        "{} · {}",
+        state.data.company,
+        texts.get("dashboard_subtitle")
+    );
+    crate::chrome::module_header(
+        ui,
+        theme,
+        texts,
+        focus,
+        crate::chrome::ModuleHeader {
+            app: crate::chrome::app_chrome("dashboard"),
+            title: texts.get("dashboard_title"),
+            subtitle: &subtitle,
+            status: None,
+        },
+        &mut state.back,
+    );
+    // The header stays outside the scroll area: the reference toolbar is fixed, and a
+    // header that scrolls with the content ends up under the window title bar, out of reach.
     egui::ScrollArea::vertical().show(ui, |ui| {
-        let subtitle = format!(
-            "{} · {}",
-            state.data.company,
-            texts.get("dashboard_subtitle")
-        );
-        crate::chrome::module_header(
-            ui,
-            theme,
-            texts,
-            focus,
-            crate::chrome::ModuleHeader {
-                app: crate::chrome::app_chrome("dashboard"),
-                title: texts.get("dashboard_title"),
-                subtitle: &subtitle,
-                status: None,
-            },
-            &mut state.back,
-        );
-
         ui.add_space(12.0);
         let labels: [&str; 4] =
             std::array::from_fn(|index| texts.get(Period::ALL[index].label_key()));

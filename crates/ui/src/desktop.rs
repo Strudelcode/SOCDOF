@@ -1850,6 +1850,10 @@ pub struct DesktopOutcome {
     pub window_layout_changed: bool,
     /// Whether the virtual desktops, their order or a window's desktop changed.
     pub task_view_changed: bool,
+    /// Language picked in the tray language picker; the host applies and stores it.
+    pub language: Option<socdof_core::domain::settings::Language>,
+    /// Whether the tray language chip asked for the picker.
+    pub open_language_modal: bool,
 }
 
 /// Desktop rectangle without the taskbar.
@@ -1968,11 +1972,10 @@ fn desktop_controls(
                 } else {
                     theme.palette.text_muted
                 };
-                icon.draw(
+                icon.draw_lucide(
                     &painter,
                     Rect::from_center_size(button.center(), Vec2::splat(14.0)),
                     color,
-                    1.4,
                 );
                 if focused {
                     focus_ring(ui, theme, button.shrink(2.0));
@@ -2087,9 +2090,14 @@ impl ClockSettings {
         clock_label(millis + offset, self.taskbar_seconds())
     }
 
-    /// Taskbar date in the configured format and zone.
+    /// Taskbar date in the configured format, printed in the runtime zone.
+    ///
+    /// The reference tray prints both lines with the runtime locale clock and passes no `timeZone`
+    /// (unlike the calendar flyout, which uses `company.timezone`), so the date has to follow the
+    /// time: a frozen 2026-11-30T02:52:33Z reads `29.11.2026` west of UTC in both editions.
     pub fn taskbar_date(&self, millis: i64) -> String {
-        socdof_core::date::format_date_style(millis, &self.date_format, &self.timezone)
+        let offset = socdof_core::date::runtime_offset_seconds(millis) * 1_000;
+        socdof_core::date::format_date_style(millis + offset, &self.date_format, "UTC")
     }
 }
 
@@ -2365,14 +2373,13 @@ fn preview_pill(painter: &egui::Painter, theme: &Theme, bar: Rect, right: f32, l
     // `animate-ping` leaves the outer ring at three quarter opacity around the solid dot.
     painter.circle_filled(dot, 7.0, blend_over((0xf4, 0x72, 0xb6), base, 0.25));
     painter.circle_filled(dot, 4.0, Color32::from_rgb(0xec, 0x48, 0x99));
-    Icon::Globe.draw(
+    Icon::Globe.draw_lucide(
         painter,
         Rect::from_center_size(
             Pos2::new(dot.x + 4.0 + 6.0 + 7.0, rect.center().y),
             Vec2::splat(14.0),
         ),
         globe_color,
-        1.6,
     );
     painter.galley(
         Pos2::new(
@@ -2482,11 +2489,10 @@ fn tray_cluster(
                 Stroke::NONE,
             );
         }
-        icon.draw(
+        icon.draw_lucide(
             &painter,
             Rect::from_center_size(rect.center(), Vec2::splat(16.0)),
             color,
-            1.35,
         );
         let clicked = response.clicked();
         response.on_hover_text(texts.get("taskbar_status"));
@@ -2498,9 +2504,78 @@ fn tray_cluster(
             }
         }
     }
+    let locale_rect = Rect::from_min_size(
+        Pos2::new(locale_right - locale_width, bar.center().y - 12.0),
+        Vec2::new(locale_width, 24.0),
+    );
+    // The reference chip is a button that opens `LanguageSelectionModal`
+    // (`DesktopWindowWorkspace.tsx:4327`), so the tray mirrors the click instead of drawing a
+    // decorative pill.
+    crate::parity::record("locale", &language, locale_rect);
+    let locale_id = Id::new("socdof-taskbar-locale");
+    let locale_response = ui.interact(locale_rect, locale_id, Sense::click());
+    locale_response
+        .widget_info(|| WidgetInfo::labeled(WidgetType::Button, texts.get("language_label")));
+    if locale_response.clicked() {
+        outcome.open_language_modal = true;
+    }
     language_pill(&painter, theme, bar, locale_right, &language);
     preview_pill(&painter, theme, bar, preview_right, preview_label);
     preview_left
+}
+
+/// Language picker of the tray chip.
+///
+/// The reference chip opens `LanguageSelectionModal` (`DesktopWindowWorkspace.tsx:4720`): a card with
+/// one row per bundled language that switches the interface immediately and stores the choice in the
+/// user preferences. The desktop reproduces that behaviour with the shared modal card.
+fn draw_language_modal(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    shell: &mut crate::shell::ShellState,
+    outcome: &mut DesktopOutcome,
+) {
+    if !shell.language_modal {
+        return;
+    }
+    let title = texts.get("language_label").to_owned();
+    let current = texts.language();
+    let mut open = true;
+    let mut chosen = None;
+    crate::components::modal(ctx, theme, &mut open, &title, |ui| {
+        ui.vertical(|ui| {
+            ui.set_min_width(232.0);
+            for language in socdof_core::i18n::EMBEDDED_LANGUAGES {
+                let label = crate::auth::language_label(language);
+                let selected = language == current;
+                let row = ui.add(
+                    egui::Button::new(
+                        egui::RichText::new(label)
+                            .size(13.0)
+                            .family(crate::theme::semibold()),
+                    )
+                    .min_size(Vec2::new(232.0, 34.0))
+                    .fill(if selected {
+                        theme.accent.light
+                    } else {
+                        theme.palette.surface
+                    }),
+                );
+                crate::parity::record("language_row", language.as_str(), row.rect);
+                if row.clicked() {
+                    chosen = Some(language);
+                }
+            }
+        });
+        chosen.is_some()
+    });
+    if let Some(language) = chosen {
+        outcome.language = Some(language);
+        shell.language_modal = false;
+    } else {
+        shell.language_modal = open;
+    }
 }
 
 /// Paints the live calendar tile of the legacy desktop (`DynamicCalendarIcon.tsx`).
@@ -2508,6 +2583,9 @@ fn tray_cluster(
 /// The tile is a white card with a blue weekday band, the day number in a heavy face and a small
 /// accent dot at the bottom; the taskbar uses it at 24 points, the desktop at 48.
 fn calendar_tile(painter: &egui::Painter, rect: Rect, theme: &Theme, millis: i64, compact: bool) {
+    // `DynamicCalendarIcon` renders `new Date()` in the runtime zone, so the tile follows the same
+    // offset as the tray clock instead of UTC.
+    let millis = millis + socdof_core::date::runtime_offset_seconds(millis) * 1_000;
     // `sm` is `rounded-lg` (8 points), `lg` is `rounded-2xl` (16 points).
     let rounding = if compact { 8.0 } else { 16.0 };
     let card = if theme.appearance.is_dark() {
@@ -2733,6 +2811,7 @@ fn desktop_impl(
         store,
         current_user,
     } = frame;
+    crate::parity::begin_frame();
     let screen = ctx.screen_rect();
     let area = work_area(screen);
     windows.clamp_to_work_area(area);
@@ -2892,6 +2971,7 @@ fn desktop_impl(
                     None => IconGrid::cell_rect(area, icon.cell()),
                 };
                 let id = Id::new(("socdof-desktop-icon", icon.app().as_str()));
+                crate::parity::record("tile", icon.app().as_str(), rect);
                 let focused = focus.register(id);
                 let response = ui.interact(rect, id, Sense::click_and_drag());
                 if !blocked && response.clicked() {
@@ -3391,6 +3471,8 @@ fn desktop_impl(
                 }
             });
 
+        draw_language_modal(ctx, theme, texts, shell, &mut outcome);
+
         if app_back {
             windows.close(app, now);
             outcome.window_layout_changed = true;
@@ -3421,6 +3503,7 @@ fn desktop_impl(
     if shell.onboarding.is_open() {
         onboarding(ctx, theme, texts, focus, &mut shell.onboarding);
     } else if shell.palette.is_open() {
+        crate::parity::record("palette", shell.palette.query(), screen);
         if let Some(action) =
             command_palette(ctx, theme, texts, focus, &mut shell.palette, icons, store)
         {
@@ -3538,13 +3621,16 @@ fn desktop_impl(
             } else {
                 Color32::from_rgb(0x64, 0x74, 0x8b)
             };
+            // The bundled mono face advances ~0.5 % wider than the browser's `font-mono`; the
+            // reference string is 79 points at 12 points, so the tracking is pulled in to keep every
+            // digit on the reference column instead of drifting 2.5 points over eleven characters.
             let clock = letter_spaced(
                 &painter,
                 &shell.clock.taskbar_time(now),
                 12.0,
                 crate::theme::mono_bold(),
                 clock_color,
-                0.0,
+                -0.04,
             );
             let date = letter_spaced(
                 &painter,
@@ -3569,7 +3655,7 @@ fn desktop_impl(
                 clock_color,
             );
             painter.galley(
-                Pos2::new(clock_right - date.size().x, bar.top() + 8.5 + clock_height),
+                Pos2::new(clock_right - date.size().x, bar.top() + 10.0 + clock_height),
                 date,
                 date_color,
             );
@@ -3585,6 +3671,10 @@ fn desktop_impl(
                 fullscreen,
                 &mut outcome,
             );
+            if outcome.open_language_modal {
+                outcome.open_language_modal = false;
+                shell.language_modal = true;
+            }
 
             let start_rect = Rect::from_min_size(
                 Pos2::new(bar.left() + 12.0, bar.top() + 6.0),
@@ -3615,6 +3705,7 @@ fn desktop_impl(
                     Pos2::new(x, bar.top() + 6.0),
                     Vec2::new(106.0, crate::tokens::TASKBAR_BUTTON),
                 );
+                crate::parity::record("search", "palette", search_rect);
                 if search_pill(ui, theme, focus, search_rect, texts.get("taskbar_search")) {
                     shell.open_palette();
                 }
@@ -3651,6 +3742,7 @@ fn desktop_impl(
                 );
                 x += width + 4.0;
                 let id = Id::new(("socdof-taskbar-app", app.as_str()));
+                crate::parity::record("pin", app.as_str(), rect);
                 let focused = focus.register(id);
                 let response = ui.interact(rect, id, Sense::click());
                 if response.clicked() {
@@ -3684,10 +3776,10 @@ fn desktop_impl(
                         true,
                     );
                 } else {
-                    icon.draw(
+                    icon.draw_lucide(
                         &painter,
                         Rect::from_center_size(
-                            Pos2::new(rect.center().x, rect.center().y + 1.0),
+                            Pos2::new(rect.center().x, rect.center().y + 0.5),
                             Vec2::splat(16.0),
                         ),
                         if active {
@@ -3695,7 +3787,6 @@ fn desktop_impl(
                         } else {
                             theme.palette.text_muted
                         },
-                        1.8,
                     );
                 }
                 if open {
@@ -5184,14 +5275,13 @@ fn search_pill(
         },
         Stroke::new(1.0_f32, border),
     );
-    Icon::Search.draw(
+    Icon::Search.draw_lucide(
         &painter,
         Rect::from_center_size(
             Pos2::new(rect.left() + 21.0, rect.center().y),
             Vec2::splat(14.0),
         ),
         theme.accent_text(),
-        1.5,
     );
     // `text-slate-600 dark:text-slate-300 text-xs font-medium`.
     let text_color = if dark {
@@ -5270,9 +5360,14 @@ fn taskbar_button(
         Stroke::NONE,
     );
     if logo {
+        // The reference start mark sits half a point below the button centre
+        // (`DesktopWindowWorkspace.tsx:4240`, 28 point mark in a 36 point button).
         crate::icons::draw_logo(
             ui.painter(),
-            Rect::from_center_size(rect.center(), Vec2::splat(28.0)),
+            Rect::from_center_size(
+                Pos2::new(rect.center().x, rect.center().y + 0.5),
+                Vec2::splat(28.0),
+            ),
         );
     } else {
         icon.draw(

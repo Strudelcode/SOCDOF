@@ -590,3 +590,44 @@ Referenz-Anwendung selbst (Geometrie über das DOM ausgelesen, nicht geschätzt)
 - Belege Wizard-Schritte: `docs/artifacts/gui-parity/rust-55-{language,welcome,account,appearance,apps,finish}-{light,dark}.png`
   (1280×1600, ungedeckelt), `rust-55-{appearance,apps}-1280x800.png` (Deckel bei 752),
   `rust-55-created-desktop.png` sowie die Referenzbilder `ts-55-*`.
+
+## Desktop über drei Viewports, Runde 69
+
+Gemessen bei 1280×800, 1440×900 und 896×961, je hell und dunkel, gleicher Seed, DPR 2 und
+eingefrorener Uhr (`2026-11-30T02:52:33Z`). Die Uhr ist in beiden Frames enthalten, nicht
+ausgenommen.
+
+| Viewport | Theme | Mittel | ≤ 24/255 | Taskbar-Band |
+| --- | --- | --- | --- | --- |
+| 1280×800 | hell | 2,38 | 98,82 % | 7,45 |
+| 1280×800 | dunkel | 2,58 | 98,88 % | 7,52 |
+| 1440×900 | hell | 2,04 | 99,06 % | 5,83 |
+| 1440×900 | dunkel | 2,23 | 99,11 % | 5,98 |
+| 896×961 | hell | 2,93 | 98,64 % | 8,21 |
+| 896×961 | dunkel | 3,03 | 98,67 % | 8,57 |
+
+- **Geschlossen**: Uhr-Datumszeile (+1,5 Punkt), Uhr-Laufweite (−0,04 Tracking gegen den
+  breiteren Mono-Schnitt), Start-Logo und Taskbar-Glyphen (je 0,5 Punkt), Wandbild-Interpolation
+  in OKLab mit Wash 1,05 / 0,74, Kachelgradienten in OKLab. Damit liegt das Taskbar-Band bei
+  7,45–8,57 (Runde 68: 8,45–11,57) und das dunkle Mittel überall unter dem Ziel 3,54.
+- **Funktionale Prüfung** (`scripts/gui-parity/desktop-functions.mjs`, Rust-Hook
+  `window.wasmBindings.socdof_parity()`): zwölf Kacheln und sechs Pins werden geklickt, der
+  geöffnete Screen samt gemalter Kartenüberschrift gelesen und über den Zurück-Knopf der Karte
+  geschlossen; Suchpille öffnet die Befehlspalette und Escape schließt sie; die Sprachkarte
+  öffnet den neuen Sprachenwähler und schaltet auf Englisch und zurück; die Referenzkacheln
+  (12) und Tray-Pins (6) werden aus dem Referenz-DOM gelesen und in Reihenfolge und Text
+  verglichen.
+- **Dabei repariert**: Kopfkarten lagen in sieben Modulen (Dashboard, App Store, Handbuch,
+  Einstellungen, Rechnungen, Projekte, Fleet, Quick Billing, Restaurant) **innerhalb** des
+  Scrollbereichs und schoben sich unter die Titelleiste, wo der Zurück-Knopf nicht mehr
+  erreichbar war; die Kopfkarte steht jetzt über dem Scrollbereich. Die Sprachpille der Taskbar
+  war bis hierher nur gemalt und öffnet jetzt den Sprachenwähler (`LanguageSelectionModal` der
+  Vorlage) mit sofortigem Sprachwechsel und gespeicherter Präferenz.
+- **Offen**: `896×961` hell liegt 0,03 über dem Mittelziel und beide 896er Messungen 0,13–0,16
+  Prozentpunkte unter der Pixelquote (Textkanten der Kachelunterschriften und der Uhr, deren
+  Schrift rund 1,5 % breiter läuft als die Referenzschrift). Die Kartenüberschriften von
+  Dashboard (`Übersicht`), Handbuch (`SOCDOF-Handbuch`), Abrechnung (`Buchhaltung`) und Einkauf
+  (`Bestellungen`) sind kürzer als die langen Referenztitel; Kachelname, Ziel und Rücksprung
+  stimmen. Die Kachel `Lager` öffnet weiterhin das Produktjournal (`products`), der
+  Taschenrechner ein eigenes Fenster ohne Screen-Kennung.
+- Belege: `docs/artifacts/gui-parity/desktop-69-*` und `docs/artifacts/gui-parity/desktop-69-metrics.md`.

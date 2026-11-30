@@ -940,25 +940,27 @@ pub fn quick_billing_window(
         state.error = Some("quick_billing_error_load");
     }
 
+    let subtitle = format!(
+        "{} · {}",
+        state.settings.store_name,
+        texts.get("quick_billing_subtitle")
+    );
+    crate::chrome::module_header(
+        ui,
+        theme,
+        texts,
+        focus,
+        crate::chrome::ModuleHeader {
+            app: crate::chrome::app_chrome("ios_billing"),
+            title: texts.get("quick_billing_title"),
+            subtitle: &subtitle,
+            status: None,
+        },
+        &mut state.back,
+    );
+    // The header stays outside the scroll area: the reference toolbar is fixed, and a
+    // header that scrolls with the content ends up under the window title bar, out of reach.
     egui::ScrollArea::vertical().show(ui, |ui| {
-        let subtitle = format!(
-            "{} · {}",
-            state.settings.store_name,
-            texts.get("quick_billing_subtitle")
-        );
-        crate::chrome::module_header(
-            ui,
-            theme,
-            texts,
-            focus,
-            crate::chrome::ModuleHeader {
-                app: crate::chrome::app_chrome("ios_billing"),
-                title: texts.get("quick_billing_title"),
-                subtitle: &subtitle,
-                status: None,
-            },
-            &mut state.back,
-        );
         ui.add_space(8.0);
         messages(ui, theme, texts, state);
         ui.add_space(6.0);

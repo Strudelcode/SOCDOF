@@ -453,6 +453,14 @@ fn arc_points(
 }
 
 impl Icon {
+    /// Draws the glyph at the weight the reference uses for every shell icon: `stroke-width: 2`
+    /// on lucide's 24 unit grid, which scales to `side / 12` for the drawn box
+    /// (`<Icon className="w-4 h-4" />` renders 2 * 16 / 24 = 1.33 point).
+    pub fn draw_lucide(self, painter: &Painter, rect: Rect, color: Color32) {
+        let side = rect.width().min(rect.height());
+        self.draw(painter, rect, color, side / 12.0);
+    }
+
     /// Paints the glyph into `rect` in `color`.
     ///
     /// The rect must be square for undistorted glyphs; `width` is the stroke width in points.

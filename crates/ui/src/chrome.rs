@@ -461,6 +461,13 @@ pub fn module_header(
         status,
     } = header;
     let mut clicked_back = false;
+    // The parity run reads the open screen from this rectangle: `slug|title` is exactly the target
+    // the reference shows in its own header after the same click.
+    crate::parity::record(
+        "header",
+        &format!("{}|{}", app.slug, title),
+        ui.available_rect_before_wrap(),
+    );
     card(ui, theme, |ui| {
         let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
         if narrow {
@@ -506,15 +513,15 @@ pub fn module_header(
                     );
                 });
             });
-            if button(
+            let activated = button(
                 ui,
                 theme,
                 focus,
                 texts.get("module_back"),
                 ButtonVariant::Secondary,
-            )
-            .activated
-            {
+            );
+            crate::parity::record("back", app.slug, activated.response.rect);
+            if activated.activated {
                 clicked_back = true;
             }
         } else {
@@ -571,15 +578,15 @@ pub fn module_header(
                     },
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if button(
+                    let activated = button(
                         ui,
                         theme,
                         focus,
                         texts.get("module_back"),
                         ButtonVariant::Secondary,
-                    )
-                    .activated
-                    {
+                    );
+                    crate::parity::record("back", app.slug, activated.response.rect);
+                    if activated.activated {
                         clicked_back = true;
                     }
                 });

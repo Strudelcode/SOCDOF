@@ -602,20 +602,22 @@ pub fn projects_window(
         .cloned()
         .collect();
 
+    crate::chrome::module_header(
+        ui,
+        theme,
+        texts,
+        focus,
+        crate::chrome::ModuleHeader {
+            app: crate::chrome::app_chrome("projects"),
+            title: texts.get("projects_title"),
+            subtitle: texts.get("projects_subtitle"),
+            status: None,
+        },
+        &mut state.back,
+    );
+    // The header stays outside the scroll area: the reference toolbar is fixed, and a
+    // header that scrolls with the content ends up under the window title bar, out of reach.
     egui::ScrollArea::vertical().show(ui, |ui| {
-        crate::chrome::module_header(
-            ui,
-            theme,
-            texts,
-            focus,
-            crate::chrome::ModuleHeader {
-                app: crate::chrome::app_chrome("projects"),
-                title: texts.get("projects_title"),
-                subtitle: texts.get("projects_subtitle"),
-                status: None,
-            },
-            &mut state.back,
-        );
         ui.add_space(10.0);
 
         // Shared width-aware rows: separate cards at 432 px instead of one squeezed strip.

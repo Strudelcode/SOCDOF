@@ -51,6 +51,7 @@ pub mod invoice_templates;
 mod invoice_tokens;
 pub mod invoices;
 pub mod migration;
+pub mod parity;
 pub mod pos;
 pub mod products;
 pub mod projects;
