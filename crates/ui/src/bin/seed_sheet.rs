@@ -53,7 +53,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 /// Fills the demo workspace of the sheet capture.
 fn seed(store: &Store) -> Result<(), Box<dyn std::error::Error>> {
-    seed_auth_user(store, NOW)?;
+    let user = seed_auth_user(store, NOW)?;
+    // A business workspace so the desktop pins the same twelve apps as the reference capture
+    // (`AuthGate.tsx:173-183`).
+    store.put_setting(
+        &format!("account_type:{}", user.id),
+        &serde_json::Value::String("business".to_string()),
+    )?;
     auth_security::save(
         store,
         &AuthSecuritySettings {

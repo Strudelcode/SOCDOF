@@ -3320,6 +3320,55 @@ reference build itself, measured through the browser DOM.
 - **Gates**: fmt, clippy `-D warnings`, `cargo test -p socdof-ui` (goldens regenerated for the new
   panel) and `trunk build --release`.
 
+## 16.47 Desktop tiles from the reference template list, taskbar row and pills re-measured (2026-11-30)
+
+- **The desktop showed the wrong icon set.** The reference fills the grid from `SETUP_CORE_MODULES`
+  plus the chosen template (`AuthGate.tsx:173-183`) and lays it out column-major, six rows per
+  column (`resolveAllDesktopPositions`); the edition pinned a fixed eight-icon list. `gallery.rs` now
+  builds the list with `pinned_desktop(account)` — business accounts get dashboard, appstore, docs,
+  settings, invoices, accounting, contacts, products, stock, purchases, calendar, calculator, personal
+  accounts the reference's eleven — and the grid places them in the same order and columns. Tile 1
+  sits in the identical 96 x 82 box at the identical position in both captures.
+- **`stock` ("Lager") had no desktop app.** It opens the product journal that already exists
+  (`AppModule::Products` + `ProductsView::Journal`) instead of a new module; the label comes from the
+  existing `setup_module_stock` key and the tile uses a new `Icon::Layers` drawn from the lucide path.
+- **The account type was never read back.** `account_type` was written to the store but the auto-login
+  and both login arms started as `personal`, so a business database always showed the personal grid.
+  `auth::stored_account_type()` (via `SetupAccountType::from_storage`) now loads it.
+- **Taskbar**: six pins as in the reference (dashboard, invoices, accounting, contacts, calendar,
+  settings), 38 point app buttons with the 44 point calendar, the search pill restyled from the CSS
+  (`bg-slate-200/70`, `border-slate-300/60`, 12 px `#475569` text at +38, 14 px icon at +21) and the
+  language pill labelled from the active locale instead of a hard `DE`.
+- **Translucent paints were off in both directions.** The preview pill stacked translucent rects, so
+  its feathered edges doubled the 15 % wash into vertical bands and the sRGB result drifted (washed
+  out on the white bar, about three times too strong on the dark one). The pills now blend against
+  the bar themselves and paint opaque (`blend_over`), the gradient is a single mesh with shared
+  edges, and the bar border is pre-blended per theme. Sampled against the reference: light pill
+  `(232,232,253)` vs `(234,229,255)`, dark `(26,33,72)` vs `(30,33,74)` — the stripes are gone.
+- **The taskbar glyph row sat 3.5 points high**: every app glyph was centred 2 points above the
+  button centre. Glyphs are centred now (+1 point), so the contacts ink spans 1862-1887 in both
+  captures and the calendar band is one device pixel off.
+- **Two glyph/wrap fixes**: `Icon::Receipt` was a document with lines, the reference draws the lucide
+  receipt (zigzag edges and a dollar sign); the desktop caption wrap width is the reference's 90
+  point ceiling region (88 points here) so "Taschenrechner" breaks after "Taschenrechn".
+- **Measured**, both editions seeded, 896 x 961 at DPR 2, pointer parked on the desktop. The live
+  clock box (x 1560-1790, y 1830-1922) is excluded because the two captures are not in the same
+  second this round; with it included the frames measure 3.05 / 3.81.
+
+  | Theme | mean | identical | <= 24/255 | taskbar band (y >= 1826) |
+  |---|---|---|---|---|
+  | light | **2.90** (was 3.34) | 7.8 % | **98.8 %** (was 96.8 %) | **8.25** (was 11.93) |
+  | dark | **3.54** (was 4.15) | 0.4 % | **98.8 %** (was 96.9 %) | **8.64** (was 16.00) |
+
+  Regions in the same image (light / dark): icon grid x < 480 - **4.06 / 4.79**, wallpaper
+  2.21 / 2.83, tray buttons **5.40 / 5.67**, locale pill 14.30 / 12.05, preview pill 22.54 / 23.85,
+  clock 17.33 / 15.80 (different seconds).
+- **Left over**: glyph stroke weight (the hand-drawn trays sit at 1.8 where the reference's lucide
+  `stroke-width=2` at 20 px works out to 1.67), the calendar card is half a point narrower here, and
+  the start-menu download card and chip row noted in section 16.45 are still open.
+- **Artifacts**: `desktop-68-{side-by-side,diff,tray,region-icons}-{light,dark}.png` plus the raw
+  `{ts,rust}-68-desktop-{light,dark}.png`; the 61-67 series stay untouched.
+
 ## 16.46 Tray anchored to the reference clock box, seconds-free clock capture (2026-11-29)
 
 - **The last offset had a layout cause, not a glyph cause.** The reference clock button is `px-2.5`

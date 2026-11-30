@@ -93,6 +93,8 @@ pub enum Icon {
     Calculator,
     /// Widget tiles.
     Widgets,
+    /// Stacked layers, the stock journal tile.
+    Layers,
     /// Cross.
     Close,
     /// Downward chevron.
@@ -776,6 +778,12 @@ impl Icon {
                     stroke,
                 );
             }
+            Icon::Layers => {
+                // `lucide/layers`: one closed rhombus over two chevrons.
+                polygon(vec![p(0.5, 0.12), p(0.86, 0.3), p(0.5, 0.48), p(0.14, 0.3)]);
+                polyline(vec![p(0.14, 0.5), p(0.5, 0.68), p(0.86, 0.5)]);
+                polyline(vec![p(0.14, 0.7), p(0.5, 0.88), p(0.86, 0.7)]);
+            }
             Icon::Grid => {
                 for (x, y) in [(0.16, 0.16), (0.56, 0.16), (0.16, 0.56), (0.56, 0.56)] {
                     painter.rect_stroke(
@@ -799,14 +807,31 @@ impl Icon {
                 );
             }
             Icon::Receipt => {
-                painter.rect_stroke(
-                    Rect::from_min_max(p(0.2, 0.12), p(0.8, 0.88)),
-                    egui::Rounding::same(rect.width() * 0.06),
-                    stroke,
-                );
-                polyline(vec![p(0.34, 0.36), p(0.66, 0.36)]);
-                polyline(vec![p(0.34, 0.54), p(0.66, 0.54)]);
-                polyline(vec![p(0.34, 0.72), p(0.54, 0.72)]);
+                // `lucide/receipt`: a strip whose top and bottom edges zigzag, with a dollar sign.
+                let mut outline = vec![p(0.1667, 0.9167)];
+                for step in 0..8 {
+                    let x = (4.0 + 2.0 * (step as f32 + 1.0)) / 24.0;
+                    let y = if step % 2 == 0 { 0.875 } else { 0.9167 };
+                    outline.push(p(x, y));
+                }
+                outline.push(p(0.8333, 0.0833));
+                for step in 0..8 {
+                    let x = (20.0 - 2.0 * (step as f32 + 1.0)) / 24.0;
+                    let y = if step % 2 == 0 { 0.125 } else { 0.0833 };
+                    outline.push(p(x, y));
+                }
+                polygon(outline);
+                polyline(vec![p(0.5, 0.27), p(0.5, 0.73)]);
+                polyline(vec![
+                    p(0.667, 0.333),
+                    p(0.417, 0.333),
+                    p(0.333, 0.417),
+                    p(0.417, 0.5),
+                    p(0.583, 0.5),
+                    p(0.667, 0.583),
+                    p(0.583, 0.667),
+                    p(0.333, 0.667),
+                ]);
             }
             Icon::Cart => {
                 polyline(vec![

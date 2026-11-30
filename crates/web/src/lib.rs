@@ -32,7 +32,7 @@ use socdof_ui::app_store::{app_store, AppStoreState};
 use socdof_ui::appointments::{
     appointments, AppointmentsDetail, AppointmentsState, AppointmentsView,
 };
-use socdof_ui::auth::{auth, AuthState, AuthView, SetupTemplate};
+use socdof_ui::auth::{auth, AuthState, AuthView, SetupAccountType, SetupTemplate};
 use socdof_ui::auth_screens::{module_visible_for, template_apps_for};
 use socdof_ui::calculator::{calculator_window, CalculatorWindow};
 use socdof_ui::chrome::{app_chrome, app_title, app_window};
@@ -50,7 +50,7 @@ use socdof_ui::focus::FocusState;
 use socdof_ui::i18n::{load_texts, UiTexts};
 use socdof_ui::invoices::{invoices, InvoicesState};
 use socdof_ui::pos::{pos, PosState};
-use socdof_ui::products::{products, ProductsState};
+use socdof_ui::products::{products, ProductsState, ProductsView};
 use socdof_ui::projects::{projects, ProjectsState};
 use socdof_ui::purchases::{purchases, PurchasesState};
 use socdof_ui::reports::{reports, ReportsState};
@@ -176,7 +176,7 @@ impl WebApp {
         // The onboarding wizard is replayable from the component gallery; the browser host starts on
         // the desktop so the first screen is the same as in the desktop build.
         shell.onboarding = Onboarding::restore(true);
-        let icons = desktop_icons(&texts, &active);
+        let icons = desktop_icons(&texts, &active, auth.account_type);
         let system_dark = prefers_dark();
         Self {
             store,
@@ -295,7 +295,7 @@ impl WebApp {
                     .unwrap_or(false)
             });
         }
-        self.icons = desktop_icons(&self.texts, &active);
+        self.icons = desktop_icons(&self.texts, &active, self.auth.account_type);
     }
 
     /// Loads or saves per-user preferences, wallpaper and desktop layout after authentication.
@@ -414,6 +414,10 @@ impl WebApp {
             }
             "contacts" => self.contacts.refresh(&self.store)?,
             "products" => self.products.refresh(&self.store)?,
+            "stock" => {
+                self.products.refresh(&self.store)?;
+                self.products.view = ProductsView::Journal;
+            }
             "invoices" => self.invoices.refresh(&self.store)?,
             "accounting" => self.accounting.refresh(&self.store, now)?,
             "purchases" => self.purchases.refresh(&self.store)?,
@@ -558,25 +562,19 @@ impl WebApp {
                     self.leave_screen(now);
                 }
             }
-            "products" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("products"),
-                    |focus| {
-                        products(
-                            ctx,
-                            theme,
-                            texts,
-                            focus,
-                            &mut self.products,
-                            &self.store,
-                            now,
-                        )
-                    },
-                );
+            "products" | "stock" => {
+                let chrome = app_chrome(app.as_str());
+                let action = app_window(ctx, theme, texts, &mut self.focus, chrome, |focus| {
+                    products(
+                        ctx,
+                        theme,
+                        texts,
+                        focus,
+                        &mut self.products,
+                        &self.store,
+                        now,
+                    )
+                });
                 let back = std::mem::take(&mut self.products.back);
                 if action.close || action.minimize || back {
                     self.leave_screen(now);
@@ -1206,22 +1204,19 @@ fn startup_app_id(slug: &str) -> Option<AppId> {
 }
 
 /// Desktop and start-menu icons of the modules that are currently enabled.
-fn desktop_icons(texts: &UiTexts, active: &[AppModule]) -> IconGrid {
-    // The reference desktop pins a curated set by default (dashboard, app store, manual, settings,
-    // contacts, calendar, calculator, widgets); every other module lives in the start menu and the
-    // app store. Keeping that order is what makes the grid land in the same two columns.
+fn desktop_icons(texts: &UiTexts, active: &[AppModule], account: SetupAccountType) -> IconGrid {
+    // The reference desktop pins `SETUP_CORE_MODULES` followed by the modules of the chosen
+    // template (`AuthGate.tsx:173-183`) and draws that list in two columns of six
+    // (`DesktopWindowWorkspace.tsx:323-340`). Every other module lives in the start menu and the
+    // app store.
     let mut icons = Vec::new();
-    for (slug, module) in [
-        ("dashboard", Some(AppModule::Dashboard)),
-        ("app-store", None),
-        ("documentation", Some(AppModule::Documentation)),
-        ("settings", Some(AppModule::Settings)),
-        ("contacts", Some(AppModule::Contacts)),
-        ("calendar", Some(AppModule::Calendar)),
-        ("calculator", None),
-        ("widgets", None),
-    ] {
-        if let Some(module) = module {
+    for slug in socdof_ui::gallery::pinned_desktop(account) {
+        // The stock tile opens the products module's journal, so it follows that permission.
+        let required = match slug {
+            "stock" => Some(AppModule::Products),
+            other => AppModule::from_storage(other),
+        };
+        if let Some(module) = required {
             if !active.contains(&module) {
                 continue;
             }

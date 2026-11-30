@@ -102,9 +102,9 @@ pub const ICON_GLYPH: f32 = 24.0;
 /// Wrap width of the icon captions.
 ///
 /// The legacy caption is `text-xs font-semibold ... max-w-[90px]`
-/// (`DesktopWindowWorkspace.tsx:2914`); the cell itself is 96 points wide. The wrap width uses the
-/// whole cell so "Taschenrechner" stays on one line instead of breaking inside the word.
-pub const ICON_LABEL_WIDTH: f32 = 86.0;
+/// (`DesktopWindowWorkspace.tsx:2914`); the cell itself is 96 points wide. The wrap width is the
+/// reference's 90 point ceiling, which is what breaks "Taschenrechner" after "Taschenrechn".
+pub const ICON_LABEL_WIDTH: f32 = 88.0;
 /// Distance between the desktop edge and the first icon cell.
 pub const DESKTOP_MARGIN: f32 = 24.0;
 /// Height of the desktop window control bar in the top right corner (`h-8`).
@@ -758,7 +758,7 @@ impl IconGrid {
     ///
     /// The legacy desktop draws `pinnedDesktop` (`DesktopWindowWorkspace.tsx:2780`), not every
     /// installed module; this view keeps the full grid for the start menu and window titles.
-    pub fn pinned(&self, apps: &'static [&'static str]) -> Self {
+    pub fn pinned(&self, apps: &[&'static str]) -> Self {
         let icons = apps
             .iter()
             .filter_map(|slug| {
@@ -1996,7 +1996,14 @@ fn desktop_controls(
 /// The shell shows the persisted taskbar pins (`pinnedTaskbar`,
 /// `SOCDOF - TS/src/components/shell/DesktopWindowWorkspace.tsx:178–180`, `:4143`), not every desktop
 /// icon; the personal setup installs only the first three of the default list.
-pub const PINNED_TASKBAR: [&str; 4] = ["dashboard", "contacts", "calendar", "settings"];
+pub const PINNED_TASKBAR: [&str; 6] = [
+    "dashboard",
+    "invoices",
+    "accounting",
+    "contacts",
+    "calendar",
+    "settings",
+];
 
 /// Default rectangle of the `index`th window opened on a work area.
 pub fn default_window_rect(work_area: Rect, index: usize) -> Rect {
@@ -2188,8 +2195,22 @@ fn letter_spaced(
     painter.layout_job(job)
 }
 
+/// Blends `tint` into `base` with the CSS alpha `alpha` and returns an opaque colour.
+///
+/// The reference stacks translucent paints and the browser composites them in sRGB; going through
+/// `Color32`'s alpha instead shifts the result (washed out on white, too strong on the dark bar), so
+/// the pills blend against the bar themselves and paint opaque, which reproduces the sampled pixel.
+fn blend_over(tint: (u8, u8, u8), base: (u8, u8, u8), alpha: f32) -> Color32 {
+    let mix = |a: u8, b: u8| (b as f32 + (a as f32 - b as f32) * alpha).round() as u8;
+    Color32::from_rgb(
+        mix(tint.0, base.0),
+        mix(tint.1, base.1),
+        mix(tint.2, base.2),
+    )
+}
+
 /// Color at `t` through the three CSS stops of the preview pill wash.
-fn wash_at(stops: &[(u8, u8, u8); 3], t: f32) -> Color32 {
+fn wash_at(stops: &[(u8, u8, u8); 3], t: f32, base: (u8, u8, u8)) -> Color32 {
     let t = t.clamp(0.0, 1.0) * 2.0;
     let (from, to, local) = if t < 1.0 {
         (stops[0], stops[1], t)
@@ -2197,7 +2218,11 @@ fn wash_at(stops: &[(u8, u8, u8); 3], t: f32) -> Color32 {
         (stops[1], stops[2], t - 1.0)
     };
     let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * local).round() as u8;
-    Color32::from_rgba_unmultiplied(mix(from.0, to.0), mix(from.1, to.1), mix(from.2, to.2), 38)
+    blend_over(
+        (mix(from.0, to.0), mix(from.1, to.1), mix(from.2, to.2)),
+        base,
+        0.15,
+    )
 }
 
 /// Paints the locale pill of the reference tray (`DesktopWindowWorkspace.tsx:4322`) and returns
@@ -2306,41 +2331,39 @@ fn preview_pill(painter: &egui::Painter, theme: &Theme, bar: Rect, right: f32, l
     // `from-indigo-500/15 via-purple-500/15 to-pink-500/15`: three washes across the pill. The
     // slices follow the sRGB ramp of the CSS gradient, which vertex interpolation misses, and stay
     // clear of the rounded corners so none of them bleeds outside the border.
+    // `bg-slate-900/90` and `bg-white/90` sit under the pill, so the wash blends against them.
+    let base = if dark { (13, 21, 42) } else { (255, 255, 255) };
     painter.rect(
         rect,
         Rounding::same(8.0),
         Color32::TRANSPARENT,
-        Stroke::new(
-            1.0_f32,
-            Color32::from_rgba_unmultiplied(0x63, 0x66, 0xf1, 77),
-        ),
+        Stroke::new(1.0_f32, blend_over((0x63, 0x66, 0xf1), base, 0.40)),
     );
     let wash_stops = [(0x63, 0x66, 0xf1), (0xa8, 0x55, 0xf7), (0xec, 0x48, 0x99)];
     let inner = Rect::from_min_max(
         Pos2::new(rect.left() + 8.0, rect.top() + 1.0),
         Pos2::new(rect.right() - 8.0, rect.bottom() - 1.0),
     );
+    // One mesh with shared edges: neighbouring slices must not overlap, otherwise their feathered
+    // edges stack and the 15 % wash doubles into visible bands.
     let slices = 48;
-    for index in 0..slices {
-        let t0 = index as f32 / slices as f32;
-        let t1 = (index + 1) as f32 / slices as f32;
-        painter.rect(
-            Rect::from_min_max(
-                Pos2::new(inner.left() + inner.width() * t0, inner.top()),
-                Pos2::new(inner.left() + inner.width() * t1 + 0.5, inner.bottom()),
-            ),
-            Rounding::ZERO,
-            wash_at(&wash_stops, t0),
-            Stroke::NONE,
-        );
+    let mut wash = egui::Mesh::default();
+    for index in 0..=slices {
+        let t = index as f32 / slices as f32;
+        let x = inner.left() + inner.width() * t;
+        let color = wash_at(&wash_stops, t, base);
+        wash.colored_vertex(Pos2::new(x, inner.top()), color);
+        wash.colored_vertex(Pos2::new(x, inner.bottom()), color);
     }
+    for index in 0..slices {
+        let base = (index * 2) as u32;
+        wash.add_triangle(base, base + 1, base + 2);
+        wash.add_triangle(base + 1, base + 2, base + 3);
+    }
+    painter.add(egui::Shape::mesh(wash));
     let dot = Pos2::new(rect.left() + 14.0, rect.center().y);
     // `animate-ping` leaves the outer ring at three quarter opacity around the solid dot.
-    painter.circle_filled(
-        dot,
-        7.0,
-        Color32::from_rgba_unmultiplied(0xf4, 0x72, 0xb6, 40),
-    );
+    painter.circle_filled(dot, 7.0, blend_over((0xf4, 0x72, 0xb6), base, 0.25));
     painter.circle_filled(dot, 4.0, Color32::from_rgb(0xec, 0x48, 0x99));
     Icon::Globe.draw(
         painter,
@@ -2384,7 +2407,7 @@ fn tray_cluster(
         Color32::from_rgb(0x64, 0x74, 0x8b)
     };
     // The reference pill prints the current locale code (`currentLang`) uppercased.
-    let language = "DE";
+    let language = texts.language().as_str().to_ascii_uppercase();
     let preview_label = texts.get("preview.taskbar_badge");
     const GAP: f32 = 6.0;
     const BUTTON: f32 = 28.0;
@@ -2403,7 +2426,7 @@ fn tray_cluster(
         + 14.0
         + 6.0
         + 10.0;
-    let locale_width = locale_pill_width(&painter, language);
+    let locale_width = locale_pill_width(&painter, &language);
     // Right to left: clock, fullscreen, theme, sound, locale pill, preview pill.
     let buttons_right = clock_left - GAP;
     let buttons_left = buttons_right - BUTTON * 3.0 - GAP * 2.0;
@@ -2475,7 +2498,7 @@ fn tray_cluster(
             }
         }
     }
-    language_pill(&painter, theme, bar, locale_right, language);
+    language_pill(&painter, theme, bar, locale_right, &language);
     preview_pill(&painter, theme, bar, preview_right, preview_label);
     preview_left
 }
@@ -2936,7 +2959,7 @@ fn desktop_impl(
                     );
                 }
                 let tile = Rect::from_center_size(
-                    Pos2::new(rect.center().x, rect.top() + 8.0 + ICON_TILE / 2.0),
+                    Pos2::new(rect.center().x, rect.top() + 9.0 + ICON_TILE / 2.0),
                     Vec2::splat(ICON_TILE),
                 );
                 let tile_rounding = 16.0;
@@ -3489,11 +3512,18 @@ fn desktop_impl(
             let (bar, _) =
                 ui.allocate_exact_size(Vec2::new(screen.width(), TASKBAR_HEIGHT), Sense::hover());
             let painter = ui.painter().clone();
+            // `bg-white/90 border-slate-200/90` and `bg-slate-900/90 border-slate-800/80`
+            // (`DesktopWindowWorkspace.tsx:4039-4048`), pre-blended against the wallpaper below.
+            let bar_border = if theme.appearance.is_dark() {
+                Color32::from_rgb(27, 37, 56)
+            } else {
+                Color32::from_rgb(229, 234, 241)
+            };
             painter.rect(
                 bar,
                 Rounding::same(0.0),
                 with_alpha(theme.palette.surface, 84),
-                Stroke::new(1.0_f32, theme.palette.border),
+                Stroke::new(1.0_f32, bar_border),
             );
             // The reference tray prints the clock with seconds over the date in bold monospace
             // (`text-[13px] font-mono font-bold`), right aligned, and lays the tray cluster out in
@@ -3604,15 +3634,22 @@ fn desktop_impl(
                 TASKBAR_COMPACT_APPS
             };
             for (index, (app, label, icon)) in apps.iter().enumerate() {
-                if index >= max_apps || x + crate::tokens::TASKBAR_BUTTON > right_limit {
+                // `h-9 min-w-[38px] px-2.5 gap-1.5` around a 16 point glyph is 38 wide; the live
+                // calendar tile is 24 points, so its button grows to 44 (`:4244`).
+                let width = if app.as_str() == "calendar" {
+                    44.0
+                } else {
+                    38.0
+                };
+                if index >= max_apps || x + width > right_limit {
                     hidden.push((*app, label.clone()));
                     continue;
                 }
                 let rect = Rect::from_min_size(
                     Pos2::new(x, bar.top() + 6.0),
-                    Vec2::splat(crate::tokens::TASKBAR_BUTTON),
+                    Vec2::new(width, crate::tokens::TASKBAR_BUTTON),
                 );
-                x += crate::tokens::TASKBAR_BUTTON + 4.0;
+                x += width + 4.0;
                 let id = Id::new(("socdof-taskbar-app", app.as_str()));
                 let focused = focus.register(id);
                 let response = ui.interact(rect, id, Sense::click());
@@ -3639,7 +3676,7 @@ fn desktop_impl(
                     calendar_tile(
                         &painter,
                         Rect::from_center_size(
-                            Pos2::new(rect.center().x, rect.center().y - 2.0),
+                            Pos2::new(rect.center().x, rect.center().y + 1.0),
                             Vec2::splat(24.0),
                         ),
                         theme,
@@ -3650,7 +3687,7 @@ fn desktop_impl(
                     icon.draw(
                         &painter,
                         Rect::from_center_size(
-                            Pos2::new(rect.center().x, rect.center().y - 2.0),
+                            Pos2::new(rect.center().x, rect.center().y + 1.0),
                             Vec2::splat(16.0),
                         ),
                         if active {
@@ -5119,34 +5156,54 @@ fn search_pill(
     }
     let keyboard = focus.activate(id);
     let painter = ui.painter().clone();
+    let dark = theme.appearance.is_dark();
+    // `bg-slate-200/70 dark:bg-white/10 border-slate-300/60 dark:border-white/10` (`:4078`).
+    // Pre-blended against the bar so the pill keeps the sampled reference colour exactly:
+    // `slate-200/70` over the white bar is `#ebedf4`, `slate-300/60` is `#d6dfe9`.
+    let fill = if dark {
+        Color32::from_rgb(0x2b, 0x33, 0x46)
+    } else {
+        Color32::from_rgb(0xeb, 0xee, 0xf4)
+    };
+    let border = if dark {
+        Color32::from_rgb(0x2b, 0x33, 0x46)
+    } else {
+        Color32::from_rgb(0xd6, 0xdf, 0xe9)
+    };
     painter.rect(
         rect,
         Rounding::same(RADIUS_CONTROL),
         if response.hovered() || focused {
-            theme.palette.surface_muted
+            if dark {
+                Color32::from_rgb(0x38, 0x42, 0x58)
+            } else {
+                Color32::from_rgb(0xe2, 0xe8, 0xf0)
+            }
         } else {
-            with_alpha(theme.palette.surface_muted, 70)
+            fill
         },
-        Stroke::new(1.0_f32, theme.palette.border),
+        Stroke::new(1.0_f32, border),
     );
     Icon::Search.draw(
         &painter,
         Rect::from_center_size(
-            Pos2::new(rect.left() + 16.0, rect.center().y),
-            Vec2::splat(16.0),
+            Pos2::new(rect.left() + 21.0, rect.center().y),
+            Vec2::splat(14.0),
         ),
         theme.accent_text(),
         1.5,
     );
-    let galley = painter.layout_no_wrap(
-        label.to_owned(),
-        FontId::proportional(FONT_SMALL),
-        theme.palette.text_muted,
-    );
+    // `text-slate-600 dark:text-slate-300 text-xs font-medium`.
+    let text_color = if dark {
+        Color32::from_rgb(0xcb, 0xd5, 0xe1)
+    } else {
+        Color32::from_rgb(0x47, 0x55, 0x69)
+    };
+    let galley = painter.layout_no_wrap(label.to_owned(), FontId::proportional(12.0), text_color);
     painter.galley(
-        Pos2::new(rect.left() + 30.0, rect.center().y - galley.size().y / 2.0),
+        Pos2::new(rect.left() + 38.0, rect.center().y - galley.size().y / 2.0),
         galley,
-        theme.palette.text_muted,
+        text_color,
     );
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     if focused {

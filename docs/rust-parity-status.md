@@ -408,8 +408,10 @@ Taschenrechner, Widgets), Fußzeile mit Konto und den Scheiben für Vollbild, De
 (öffnet den vorhandenen Flyout mit Sperren / Abmelden / Beenden). „Alle Apps" öffnet die
 Befehlspalette.
 
-Taskbar links: Suchpille vor der Task-Ansicht, 106 Punkte breit, danach die Task-Ansicht und vier
-angeheftete Apps (Dashboard, Kontakte, Kalender, Einstellungen) - wie die Vorlage.
+Taskbar links: Suchpille vor der Task-Ansicht, 106 Punkte breit, danach die Task-Ansicht und
+angeheftete Apps. Angeheftet waren zu diesem Zeitpunkt vier (Dashboard, Kontakte, Kalender,
+Einstellungen); die Vorlage pinnt sechs (Dashboard, Rechnungen, Abrechnung, Kontakte, Kalender,
+Einstellungen) - nachgezogen am 2026-11-30, siehe Abschnitt oben.
 
 Gemessen (hell, hover-freie Referenz, Band `y = h-96 .. h-6`): Taskbar gesamt 13,29 → **12,46**,
 Suchpille + Task-Ansicht (x 110–400) 19,41 → **17,16**, angeheftete Apps (x 400–760) 16,44 →
@@ -420,6 +422,42 @@ Offen im Startmenü: die Karte „SOCDOF Desktop herunterladen" und die Chip-Rei
 DE / Handbuch / GitHub / Reports (zusammen etwa 80 Punkte Höhe) - sie brauchen eine echte
 Installer-URL und Chip-Ziele. Belege `start-menu-67-*`, `taskbar-67-before-after.png`,
 `desktop-67-*-light.png`.
+
+## Desktop-Kacheln aus der Vorlagenliste, Taskbar-Zeile und Pillen neu gemessen (2026-11-30)
+
+- **Kachelsatz**: Der Desktop füllt das Raster jetzt aus `SETUP_CORE_MODULES` plus gewählter Vorlage
+  (`AuthGate.tsx:173-183`), spaltenweise sechs Zeilen (`resolveAllDesktopPositions`) – zwölf Apps für
+  Geschäftskonten, elf für private. „Lager" ist ein eigener Desktop-Slug und öffnet das vorhandene
+  Produkt-Journal (`ProductsView::Journal`), kein eigenes Modul; neues `Icon::Layers` aus dem
+  lucide-Pfad. Der Kontotyp wird beim Auto-Login/Login wieder aus dem Store gelesen
+  (`stored_account_type`), vorher startete jeder Desktop als „personal".
+- **Taskbar**: sechs Pins wie die Vorlage (Dashboard, Rechnungen, Abrechnung, Kontakte, Kalender,
+  Einstellungen), App-Buttons 38 (Kalender 44), Suchpille exakt nach CSS (12 px `#475569` bei +38,
+  14 px Icon bei +21, Fläche `#ebedf4`, Rand `#d6dfe9`), Sprachpille aus dem aktiven Locale statt fest
+  „DE".
+- **Deckkraft**: Die Vorschau-Pille stapelte transluzente Rechtecke; egui blendet anders als der
+  Browser, dadurch war sie auf der weißen Leiste verwaschen und auf der dunklen etwa dreifach zu
+  stark, mit sichtbaren senkrechten Streifen. Beide Pillen blenden jetzt selbst gegen die Leiste und
+  zeichnen deckend, der Verlauf ist ein Mesh mit gemeinsamen Kanten. Gegenprobe: hell `(232,232,253)`
+  gegen `(234,229,255)`, dunkel `(26,33,72)` gegen `(30,33,74)`, keine Streifen mehr.
+- **Sitzhöhe**: Die Taskbar-Glyphen saßen 3,5 Punkte zu hoch (2 Punkte über der Buttonmitte); jetzt
+  deckungsgleich (Kontakte-Tinte 1862–1887 in beiden Aufnahmen, Kalenderband 1 Gerätepixel daneben).
+  `Icon::Receipt` folgt dem lucide-Beleg (Zickzack-Kanten und `$`), Label-Umbruch bei 88 Punkten wie
+  die Vorlage („Taschenrechn/er").
+
+| Theme | Mittel | identisch | ≤ 24/255 | Taskbar-Band (y ≥ 1826) |
+|---|---|---|---|---|
+| hell | **2,90** (vorher 3,34) | 7,8 % | **98,8 %** (vorher 96,8 %) | **8,25** (vorher 11,93) |
+| dunkel | **3,54** (vorher 4,15) | 0,4 % | **98,8 %** (vorher 96,9 %) | **8,64** (vorher 16,00) |
+
+Die Uhrbox (x 1560–1790, y 1830–1922) ist ausgenommen, weil die beiden Aufnahmen diesmal nicht in
+derselben Sekunde entstanden; mit ihr 3,05 / 3,81. Regionen hell/dunkel: Icon-Raster 4,06 / 4,79,
+Wallpaper 2,21 / 2,83, Tray-Buttons 5,40 / 5,67, Sprachpille 14,30 / 12,05, Vorschau-Pille
+22,54 / 23,85. Offen: Strichstärke der handgezeichneten Icons (1,8 gegen 1,67 der Vorlage), die
+Kalenderkarte ist einen halben Punkt schmaler.
+
+Belege: `desktop-68-{side-by-side,diff,tray,region-icons}-{light,dark}.png`,
+`{ts,rust}-68-desktop-{light,dark}.png`.
 
 ## Desktop live vermessen, hell und dunkel (2026-11-29)
 

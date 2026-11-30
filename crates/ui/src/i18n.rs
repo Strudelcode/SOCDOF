@@ -147,6 +147,7 @@ pub const UI_KEYS: &[&str] = &[
     "app_reports",
     "app_restaurant",
     "app_settings",
+    "app_stock",
     "app_store_activate",
     "app_store_activated",
     "app_store_back",

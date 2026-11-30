@@ -68,7 +68,7 @@ pub fn tint_stops(app: AppChrome) -> Vec<egui::Color32> {
 }
 
 /// Every application of the suite, in the order of the legacy app launcher.
-pub const APPS: [AppChrome; 23] = [
+pub const APPS: [AppChrome; 24] = [
     AppChrome {
         slug: "dashboard",
         title_key: "app_dashboard",
@@ -102,9 +102,17 @@ pub const APPS: [AppChrome; 23] = [
         tint_to: 0x2563eb,
     },
     AppChrome {
+        slug: "stock",
+        title_key: "app_stock",
+        icon: Icon::Layers,
+        tint: 0xf59e0b,
+        tint_mid: None,
+        tint_to: 0xca8a04,
+    },
+    AppChrome {
         slug: "accounting",
         title_key: "app_accounting",
-        icon: Icon::Chart,
+        icon: Icon::Calculator,
         tint: 0x10b981,
         tint_mid: None,
         tint_to: 0x0d9488,
@@ -187,7 +195,7 @@ pub const APPS: [AppChrome; 23] = [
         icon: Icon::Settings,
         tint: 0x475569,
         tint_mid: None,
-        tint_to: 0x334155,
+        tint_to: 0x1e293b,
     },
     AppChrome {
         slug: "editor",

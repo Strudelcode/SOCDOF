@@ -70,6 +70,26 @@ impl SetupAccountType {
             Self::Business => "business",
         }
     }
+
+    /// Parses the stored value; unknown values mean a personal workspace.
+    pub fn from_storage(value: &str) -> Self {
+        match value {
+            "business" => Self::Business,
+            _ => Self::Personal,
+        }
+    }
+}
+
+/// Account type the wizard stored for a user (`account_type:<user id>`).
+///
+/// The desktop pins a different app set per account type, so the choice has to survive a restart.
+pub fn stored_account_type(store: &Store, user_id: Uuid) -> SetupAccountType {
+    store
+        .get_setting(&format!("account_type:{user_id}"))
+        .ok()
+        .flatten()
+        .and_then(|value| value.as_str().map(SetupAccountType::from_storage))
+        .unwrap_or_default()
 }
 
 /// Desktop layout a first-run account can start with.
@@ -250,7 +270,9 @@ impl AuthState {
                 token,
             }) = store.auto_login_single_user(now)?
             {
+                let account_type = stored_account_type(store, user.id);
                 state.apply_sign_in(*user, session, token, now);
+                state.account_type = account_type;
             }
         }
         Ok(state)
@@ -302,7 +324,11 @@ impl AuthState {
                 user,
                 session,
                 token,
-            } => self.apply_sign_in(*user, session, token, now),
+            } => {
+                let account_type = stored_account_type(store, user.id);
+                self.apply_sign_in(*user, session, token, now);
+                self.account_type = account_type;
+            }
             LoginOutcome::Locked { until } => {
                 self.locked_until = Some(until);
                 self.error = Some("auth_error_locked");
@@ -432,7 +458,11 @@ impl AuthState {
                 user,
                 session,
                 token,
-            } => self.apply_sign_in(*user, session, token, now),
+            } => {
+                let account_type = stored_account_type(store, user.id);
+                self.apply_sign_in(*user, session, token, now);
+                self.account_type = account_type;
+            }
             LoginOutcome::Locked { until } => {
                 self.password.clear();
                 self.locked_until = Some(until);

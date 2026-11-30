@@ -119,16 +119,32 @@ fn app_label(texts: &UiTexts, app: AppId) -> String {
 /// (`SOCDOF - TS/src/components/auth/AuthGate.tsx:173–178, 973–991`), and the desktop renders
 /// exactly that list (`DesktopWindowWorkspace.tsx:323–340, 2780`) instead of every installed
 /// module.
-pub const PINNED_DESKTOP: [&str; 8] = [
-    "dashboard",
-    "app-store",
-    "documentation",
-    "settings",
-    "contacts",
-    "calendar",
-    "calculator",
-    "widgets",
-];
+/// Slugs the desktop pins for an account type, in the order the reference draws them.
+///
+/// The wizard stores `SETUP_CORE_MODULES` followed by the modules of the chosen template
+/// (`AuthGate.tsx:173-183`), and the desktop renders exactly that list in two columns of six
+/// (`DesktopWindowWorkspace.tsx:323-340, 2780`). The stock template entry maps to the products
+/// module, which owns the stock journal in the Rust edition.
+pub fn pinned_desktop(account: crate::auth::SetupAccountType) -> Vec<&'static str> {
+    let template: &[&'static str] = match account {
+        crate::auth::SetupAccountType::Personal => {
+            &["contacts", "calendar", "calculator", "widgets"]
+        }
+        crate::auth::SetupAccountType::Business => &[
+            "invoices",
+            "accounting",
+            "contacts",
+            "products",
+            "stock",
+            "purchases",
+            "calendar",
+            "calculator",
+        ],
+    };
+    let mut pinned = vec!["dashboard", "app-store", "documentation", "settings"];
+    pinned.extend_from_slice(template);
+    pinned
+}
 
 /// Desktop and start-menu icons of the modules that are currently enabled.
 ///
@@ -167,6 +183,20 @@ fn desktop_icons(texts: &UiTexts, active: &[AppModule]) -> IconGrid {
             texts.get(app.title_key),
             app.icon,
         ));
+    }
+    // `Lager` is its own app in the reference even though the Rust edition keeps the stock journal
+    // inside the products module (`stock_moves.rs`); the tile opens that journal.
+    if active.contains(&AppModule::Products) {
+        if let Some(position) = icons
+            .iter()
+            .position(|icon| icon.app().as_str() == "products")
+        {
+            let app = crate::chrome::app_chrome("stock");
+            icons.insert(
+                position + 1,
+                DesktopIcon::new(AppId::new(app.slug), texts.get(app.title_key), app.icon),
+            );
+        }
     }
     // App Store, calculator and widgets are desktop utilities rather than permission-controlled
     // business modules, so they are always available on the desktop and in the start menu.
@@ -377,9 +407,14 @@ fn apply_setup_template(state: &mut GalleryState) {
     if apps.is_empty() {
         return;
     }
-    let refs: Vec<&str> = apps.iter().map(String::as_str).collect();
+    let mut refs: Vec<&str> = apps.iter().map(String::as_str).collect();
+    if refs.contains(&"products") {
+        refs.push("stock");
+    }
     state.desktop_icons.retain_apps(&refs);
-    state.desktop_pinned = state.desktop_icons.pinned(&PINNED_DESKTOP);
+    state.desktop_pinned = state
+        .desktop_icons
+        .pinned(&pinned_desktop(state.auth.account_type));
 }
 
 /// Setting key the demo action menu stores its accepted choice under.
@@ -684,7 +719,7 @@ impl GalleryState {
             active_modules = socdof_core::domain::permission::ALL_MODULES.to_vec();
         }
         let desktop_icons = desktop_icons(&texts, &active_modules);
-        let desktop_pinned = desktop_icons.pinned(&PINNED_DESKTOP);
+        let desktop_pinned = desktop_icons.pinned(&pinned_desktop(auth_state.account_type));
         let dashboard_data = if seed_demo_data {
             DashboardData::sample(&texts)
         } else {
@@ -857,7 +892,9 @@ impl GalleryState {
     /// The desktop reports the launched app; this method reloads the module state from the store so
     /// the screen shows live rows instead of the last visit.
     fn open_desktop_app(&mut self, app: AppId, now: i64) -> CoreResult<()> {
-        let module = AppModule::from_storage(app.as_str());
+        // The stock tile is guarded by the products permission because it opens that module.
+        let module = AppModule::from_storage(app.as_str())
+            .or_else(|| (app.as_str() == "stock").then_some(AppModule::Products));
         if let Some(module) = module {
             let user = self
                 .auth
@@ -881,6 +918,11 @@ impl GalleryState {
             }
             "products" => {
                 self.products.refresh(&self.store)?;
+                self.products_open = true;
+            }
+            "stock" => {
+                self.products.refresh(&self.store)?;
+                self.products.view = crate::products::ProductsView::Journal;
                 self.products_open = true;
             }
             "projects" => {
@@ -1036,7 +1078,9 @@ impl GalleryState {
         }
         self.dashboard.set_active_modules(active.clone());
         self.desktop_icons = desktop_icons(&self.texts, &active);
-        self.desktop_pinned = self.desktop_icons.pinned(&PINNED_DESKTOP);
+        self.desktop_pinned = self
+            .desktop_icons
+            .pinned(&pinned_desktop(self.auth.account_type));
         Ok(())
     }
 }
@@ -4053,12 +4097,16 @@ mod tests {
         );
         assert_eq!(
             state.desktop_pinned.icons().len(),
-            PINNED_DESKTOP.len(),
+            pinned_desktop(state.auth.account_type).len(),
             "the desktop draws the pinned apps only"
         );
+        // `Lager` (`stock`) is an `ActiveModule` of the reference and keeps its own tile even though
+        // the journal lives inside the products module here, so it adds one entry on top of the
+        // module list plus the three utilities.
+        const STOCK_ALIAS: usize = 1;
         assert_eq!(
             state.desktop_icons.icons().len(),
-            socdof_core::domain::permission::ALL_MODULES.len() + 3
+            socdof_core::domain::permission::ALL_MODULES.len() + 3 + STOCK_ALIAS
                 - socdof_core::app_store::REFERENCE_STARTUP_DISABLED.len(),
             "the start menu lists the reference start set plus the always-available utilities"
         );
