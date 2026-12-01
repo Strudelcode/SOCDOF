@@ -559,6 +559,42 @@ impl DesktopState {
         })
     }
 
+    /// Reads the explicit per-user native startup preference (disabled by default).
+    pub fn autostart_enabled(&self) -> CoreResult<bool> {
+        let shell = self.shell()?;
+        Ok(shell
+            .store()
+            .get_setting("native_autostart_enabled_v1")?
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false))
+    }
+
+    /// Applies native sign-in registration and persists the preference only after the OS accepts it.
+    ///
+    /// If persistence fails, the previous OS registration is restored best-effort so the setting
+    /// and the user's actual startup behavior do not silently diverge.
+    pub fn set_autostart_enabled(&self, enabled: bool) -> CoreResult<bool> {
+        let shell = self.shell()?;
+        let store = shell.store();
+        let previous = store
+            .get_setting("native_autostart_enabled_v1")?
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
+        let config = crate::autostart::AutostartConfig::current("SOCDOF", Vec::new())
+            .map_err(|error| CoreError::Validation(error.to_string()))?;
+        config
+            .set_enabled(enabled)
+            .map_err(|error| CoreError::Validation(error.to_string()))?;
+        if let Err(error) = store.put_setting(
+            "native_autostart_enabled_v1",
+            &serde_json::Value::Bool(enabled),
+        ) {
+            let _ = config.set_enabled(previous);
+            return Err(error);
+        }
+        Ok(enabled)
+    }
+
     /// Current database status for the first screen.
     pub fn status(&self) -> CoreResult<ShellStatus> {
         self.shell()?.status()
