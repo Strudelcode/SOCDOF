@@ -6,6 +6,7 @@
 
 #![deny(missing_docs)]
 
+pub mod autostart;
 pub mod commands;
 pub mod demo_seed;
 pub mod desktop;
