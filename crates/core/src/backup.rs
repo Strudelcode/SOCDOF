@@ -215,18 +215,47 @@ pub fn restore_backup(archive_path: &Path, database_path: &Path) -> CoreResult<B
         std::fs::create_dir_all(parent)?;
     }
 
-    let temporary = database_path.with_extension(format!("restore-{}", Uuid::new_v4()));
+    let temporary = database_path.with_extension(format!("restore-{}.db", Uuid::new_v4()));
     std::fs::write(&temporary, &backup.payload)?;
 
-    if let Err(error) = std::fs::rename(&temporary, database_path) {
-        if database_path.exists() {
-            std::fs::remove_file(database_path)?;
-            std::fs::rename(&temporary, database_path)?;
-        } else {
+    // CRC proves transport integrity, not that the payload is a usable SQLite database. Run
+    // SQLite's integrity check against the staged file before touching the live database.
+    let validation = (|| -> CoreResult<()> {
+        let connection = rusqlite::Connection::open(&temporary)?;
+        let mut statement = connection.prepare("PRAGMA quick_check")?;
+        let result: String = statement.query_row([], |row| row.get(0))?;
+        if result != "ok" {
+            return Err(CoreError::Validation("backup_database_integrity_failed".to_string()));
+        }
+        Ok(())
+    })();
+    if let Err(error) = validation {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+
+    let previous = database_path.with_extension(format!("restore-{}.previous", Uuid::new_v4()));
+    if database_path.exists() {
+        if let Err(error) = std::fs::rename(database_path, &previous) {
+            let _ = std::fs::remove_file(&temporary);
             return Err(CoreError::Io(error));
         }
     }
 
+    if let Err(error) = std::fs::rename(&temporary, database_path) {
+        let _ = std::fs::remove_file(&temporary);
+        if previous.exists() {
+            if let Err(restore_error) = std::fs::rename(&previous, database_path) {
+                return Err(CoreError::Validation(format!(
+                    "backup_restore_failed_restore_failed: {}; {}",
+                    error, restore_error
+                )));
+            }
+        }
+        return Err(CoreError::Io(error));
+    }
+
+    let _ = std::fs::remove_file(previous);
     for suffix in ["-wal", "-shm"] {
         let sidecar = format!("{}{suffix}", database_path.display());
         let _ = std::fs::remove_file(sidecar);
@@ -678,6 +707,35 @@ mod tests {
         assert_eq!(contacts[0].company_name.as_deref(), Some("Strudelcode"));
         assert_eq!(contacts[0].city.as_deref(), Some("Bozen"));
 
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn refuses_crc_valid_non_sqlite_backup_without_destroying_live_database() {
+        let dir = temp_dir("invalid-sqlite");
+        let database = dir.join("live.db");
+        std::fs::write(&database, b"preserve existing live data").expect("live database");
+        let archive = dir.join("bad.socdofbak");
+        let metadata = BackupMetadata {
+            format_version: FORMAT_VERSION,
+            created_at: 5,
+            schema_version: 1,
+            app_version: "test".into(),
+        };
+        let meta = serde_json::to_vec(&metadata).expect("metadata");
+        let payload = b"not a sqlite database";
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(MAGIC);
+        bytes.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+        bytes.extend_from_slice(&(meta.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&meta);
+        bytes.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(&crc32(payload).to_le_bytes());
+        bytes.extend_from_slice(payload);
+        std::fs::write(&archive, bytes).expect("archive");
+        let error = restore_backup(&archive, &database).expect_err("invalid sqlite");
+        assert!(matches!(error, CoreError::Validation(code) if code == "backup_database_integrity_failed"));
+        assert_eq!(std::fs::read(&database).expect("still live"), b"preserve existing live data");
         let _ = std::fs::remove_dir_all(dir);
     }
 
