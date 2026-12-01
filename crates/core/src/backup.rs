@@ -10,6 +10,7 @@
 //! The checksum covers the database payload only, so a damaged archive is detected before anything
 //! is written over a live database.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -243,7 +244,16 @@ fn atomic_replace(destination: &Path, bytes: &[u8]) -> CoreResult<()> {
     let parent = destination.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent)?;
     let temporary = parent.join(format!(".socdof-backup-{}.tmp", Uuid::new_v4()));
-    std::fs::write(&temporary, bytes)?;
+    let write_result = (|| -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&temporary)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    if let Err(error) = write_result {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(CoreError::Io(error));
+    }
 
     if !destination.exists() {
         if let Err(error) = std::fs::rename(&temporary, destination) {
