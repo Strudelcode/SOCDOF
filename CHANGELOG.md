@@ -16,6 +16,7 @@
 
 ## Unreleased
 
+- **Rust Settings:** the General section now has a translated, immediate-save autostart preference switch (de/en/fr/es), with default-off and reload round-trip coverage; the Tauri webview still needs its visible control.
 - **Native Autostart (Windows/Linux/macOS):** ergänzt einen user-scoped Registrierungsdienst mit sicherer Argument-Quotierung, XDG-/LaunchAgent-Dateien und Windows-Run-Eintrag. Die SQLite-Präferenz ist standardmäßig aus, wird über Tauri gelesen/gesetzt und beim Start mit dem OS abgeglichen; OS-Fehler verhindern nicht den App-Start. Settings-Schalter, Installer-Integration und CI-/Plattform-Smoke sind noch offen.
 
 - **Purchases closes the last open pair: purchases 98.85/0.9174 light, purchases 98.48/0.9061 dark**,
