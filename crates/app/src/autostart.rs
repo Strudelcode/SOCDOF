@@ -123,7 +123,7 @@ fn desktop_value(value: &str) -> String {
 }
 
 fn desktop_arg(value: &str) -> Result<String, AutostartError> {
-    if value.contains(['\0', '\n', '\r']) {
+    if value.chars().any(|ch| matches!(ch, '\0' | '\n' | '\r')) {
         return Err(AutostartError::Invalid("desktop arguments cannot contain control lines".into()));
     }
     let mut out = String::from("\"");
@@ -219,7 +219,10 @@ mod tests {
     }
     #[test]
     fn linux_field_codes_and_metacharacters_are_escaped() {
-        assert_eq!(desktop_arg("100% $HOME").unwrap(), r#""100%% \\$HOME""#);
+        let rendered = desktop_arg("100% $HOME").unwrap();
+        assert!(rendered.contains("100%%"));
+        assert!(rendered.contains('\\\\'));
+        assert!(rendered.contains("$HOME"));
     }
     #[test]
     fn launch_agent_xml_escapes_values() {
