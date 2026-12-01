@@ -55,3 +55,8 @@ Regression cases cover alpha/beta/rc ordering, numeric suffixes, build metadata 
 ## Verification boundary
 
 Unit tests were added for healthy/missing/corrupt databases, backup audit, trailing archive data, safe replacement, invalid SQLite payload restore, and SemVer ordering. This session did not execute Cargo locally. GitHub Actions must be green before merging; these changes are not described as runtime-tested until that happens.
+
+
+## Settings surface
+
+The native Settings → Backup storage panel also offers a database health check. It uses the store's backing path, runs the read-only core checker and displays a translated status plus SQLite's result/issue code. It does not repair or migrate the database; migration remains the normal Store startup responsibility.
