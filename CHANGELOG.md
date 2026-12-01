@@ -16,6 +16,8 @@
 
 ## Unreleased
 
+- **Native Autostart (Windows/Linux/macOS):** ergänzt einen user-scoped Registrierungsdienst mit sicherer Argument-Quotierung, XDG-/LaunchAgent-Dateien und Windows-Run-Eintrag. Die SQLite-Präferenz ist standardmäßig aus, wird über Tauri gelesen/gesetzt und beim Start mit dem OS abgeglichen; OS-Fehler verhindern nicht den App-Start. Settings-Schalter, Installer-Integration und CI-/Plattform-Smoke sind noch offen.
+
 - **Purchases closes the last open pair: purchases 98.85/0.9174 light, purchases 98.48/0.9061 dark**,
   from 98.09/0.8549 and 97.63/0.8407. Every pair of the 22-pair set now meets both targets, so
   `docs/parity/check_consistency.py` reports no open module screen and `OPEN_BELOW_TARGET` is empty.
