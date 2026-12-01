@@ -390,4 +390,54 @@ mod tests {
         value.arguments = vec!["bad\nline".into()];
         assert!(render_entry(Platform::Linux, &value).is_err());
     }
+    #[test]
+    fn file_registration_is_atomic_repeatable_and_removable() {
+        let root = std::env::temp_dir().join(format!("socdof-autostart-test-{}", uuid::Uuid::new_v4()));
+        let target = root.join("config/autostart/socdof.desktop");
+        let first = "[Desktop Entry]\\nName=SOCDOF\\n";
+        let second = "[Desktop Entry]\\nName=SOCDOF Updated\\n";
+
+        file_entry(target.clone(), true, first).expect("create startup entry");
+        assert_eq!(fs::read_to_string(&target).expect("read entry"), first);
+        file_entry(target.clone(), true, second).expect("replace startup entry");
+        assert_eq!(fs::read_to_string(&target).expect("read replaced entry"), second);
+        file_entry(target.clone(), false, "").expect("remove startup entry");
+        file_entry(target.clone(), false, "").expect("missing entry is harmless");
+        assert!(!target.exists());
+        fs::remove_dir_all(root).expect("remove isolated test directory");
+    }
+
+    #[test]
+    fn failed_file_registration_does_not_replace_a_parent_file() {
+        let root = std::env::temp_dir().join(format!("socdof-autostart-blocker-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).expect("create isolated test directory");
+        let parent_file = root.join("not-a-directory");
+        fs::write(&parent_file, "keep").expect("create blocker");
+        let target = parent_file.join("entry.desktop");
+        assert!(file_entry(target, true, "content").is_err());
+        assert_eq!(fs::read_to_string(&parent_file).expect("read blocker"), "keep");
+        fs::remove_dir_all(root).expect("remove isolated test directory");
+    }
+
+    #[test]
+    fn windows_command_line_keeps_executable_and_each_argument_separate() {
+        let mut value = config();
+        value.arguments = vec!["--profile".into(), "Company Files".into(), "quote\\"name".into()];
+        let command = windows_command_line(&value);
+        assert!(command.starts_with('"'));
+        assert!(command.contains("\\"Company Files\\""));
+        assert!(command.contains("quote"));
+        assert!(command.contains("\\\\\"name"));
+    }
+
+    #[test]
+    fn executable_must_be_absolute_and_name_must_be_a_single_identity() {
+        let mut value = config();
+        value.executable = PathBuf::from("socdof.exe");
+        assert!(render_entry(Platform::Windows, &value).is_err());
+        value.executable = std::env::current_exe().expect("absolute executable");
+        value.name = "SOCDOF\\\\profile".into();
+        assert!(render_entry(Platform::MacOs, &value).is_err());
+    }
+
 }
