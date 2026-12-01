@@ -4116,7 +4116,7 @@ fn backup_tab(
                 .color(if report.status == socdof_core::database_health::DatabaseHealth::Healthy {
                     theme.palette.success
                 } else {
-                    theme.palette.error
+                    theme.palette.danger
                 }),
             );
         }
@@ -4349,7 +4349,7 @@ fn backup_tab(
                 ui.label(
                     RichText::new(format!("{} · {}", entry.file_name, entry.issue_code.as_deref().unwrap_or("backup_invalid")))
                         .size(FONT_SMALL)
-                        .color(theme.palette.error),
+                        .color(theme.palette.danger),
                 );
             }
         }
