@@ -3758,3 +3758,13 @@ reference build itself, measured through the browser DOM.
 - **macOS:** write a per-user LaunchAgent plist with an XML-escaped `ProgramArguments` array; it does not install a system-wide daemon or require administrator access.
 - **Safety:** validate the app identity and NUL/control-line inputs; keep the setting opt-in and separate from the registration operation. Unit coverage exercises native renderers and quoting edge cases.
 - **Verification boundary:** this tool session can inspect and commit against GitHub but cannot clone/build the repository locally. The source and documentation are committed for CI verification; do not mark the Settings feature complete until the UI toggle, runtime smoke test and platform CI are green.
+
+
+## 16.50 Autostart: Einstellung, Tauri-Bridge und Startup-Reconciliation (2026-12-01)
+
+- **State path:** `DesktopState::autostart_enabled` reads the persisted boolean `native_autostart_enabled_v1` (default `false`); `set_autostart_enabled` applies the OS registration first, persists only after success, and attempts to restore the previous OS state if SQLite fails.
+- **Bridge:** Tauri exposes `autostart_enabled` and `set_autostart_enabled`; both delegate to the shared app state and keep OS-specific code out of the webview command layer.
+- **Launch:** after opening the database, the desktop reconciles the stored opt-in with the native registration. A failed reconciliation is logged without preventing the main application from opening.
+- **Idempotency:** disabling XDG/LaunchAgent removes a missing file harmlessly; Windows Run-value removal treats `reg.exe` exit code 1 as absent rather than as a fatal failure.
+- **Scope:** this does not add a visible settings control to the active webview, change installer behavior, or claim platform parity. The UI toggle, installer policy, live OS smoke tests and CI remain open.
+- **Verification:** no local checkout/Cargo runner is available in this tool session. Code and status are committed to the working branch; do not report fmt, Clippy, tests or CI as green until the workflow proves it.
