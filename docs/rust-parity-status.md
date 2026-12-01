@@ -93,10 +93,12 @@ mit ≥98 % Pixel-Übereinstimmung und ≥0,90 SSIM vor (`docs/parity`); die üb
 
 ## 3. Was noch offen ist
 
+**Arbeitsblock 2026-12-01 — Autostart:** `crates/app/src/autostart.rs` stellt die drei nativen Registrierungswege bereit. `DesktopState` persistiert die ausdrückliche Nutzerentscheidung in SQLite (`native_autostart_enabled_v1`), Tauri stellt Abfrage/Änderung bereit und beim Start wird die OS-Registrierung abgeglichen. Der Service ist opt-in und greift nicht auf Geschäftsdaten zu. Die aktive Settings-Webview hat noch keinen sichtbaren Schalter; keine Plattform-Smoke- oder Cargo-Prüfung wurde in dieser Sitzung ausgeführt. Status deshalb funktional implementiert, aber nicht als 1:1 abgenommen.
+
 ### Shell / Desktop
 
 - [ ] Taskbar-Hintergrund-Blur (siehe Abweichungen)
-- [ ] OS-Tray-Integration und Autostart-Verknüpfung in der nativen Shell
+- [~] OS-Tray ist vorhanden; Autostart-Service, persistierte Opt-in-Einstellung, Tauri-Befehle und Startabgleich sind implementiert. Sichtbarer Settings-Schalter/Installer sowie Windows/Linux/macOS-Live-Smoke und CI-Beleg bleiben offen
 - [ ] Desktop-Widgets über die vorhandenen Platzhalter hinaus (Rechner-Widget, Widget-Einstellungen)
 - [ ] Studio-Drawer / Widgets-Modul vollständig
 
