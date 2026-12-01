@@ -204,7 +204,10 @@ pub fn create_backup(
     }
 
     let snapshot = std::env::temp_dir().join(format!("socdof-snapshot-{}.db", Uuid::new_v4()));
-    store.snapshot_to(&snapshot)?;
+    if let Err(error) = store.snapshot_to(&snapshot) {
+        let _ = std::fs::remove_file(&snapshot);
+        return Err(error);
+    }
     let payload_result = std::fs::read(&snapshot);
     let _ = std::fs::remove_file(&snapshot);
     let payload = payload_result?;
