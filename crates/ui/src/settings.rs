@@ -611,6 +611,8 @@ pub struct SettingsState {
     backups: Vec<BackupFile>,
     backup_loaded_folder: String,
     backup_last: Option<BackupInfo>,
+    /// Last non-destructive integrity audit of the selected backup directory.
+    backup_audit: Option<backup::BackupAuditReport>,
     storage_size_bytes: u64,
     storage_schema_version: i64,
     storage_counts: Vec<(&'static str, i64)>,
@@ -670,6 +672,7 @@ impl Default for SettingsState {
             backups: Vec::new(),
             backup_loaded_folder: String::new(),
             backup_last: None,
+            backup_audit: None,
             storage_size_bytes: 0,
             storage_schema_version: 0,
             storage_counts: Vec::new(),
@@ -4055,6 +4058,7 @@ fn backup_tab(
     let mut create = false;
     let mut verify = None;
     let mut refresh_storage = false;
+    let mut audit_backups = false;
     card(ui, theme, |ui| {
         ui.label(RichText::new(texts.get("settings_storage_title")).strong());
         ui.add_space(6.0);
@@ -4270,6 +4274,45 @@ fn backup_tab(
     });
 
     ui.add_space(12.0);
+    let mut audit_backups = false;
+    card(ui, theme, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(texts.get("settings_backup_audit_title")).strong());
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("settings_backup_audit_run"),
+                ButtonVariant::Secondary,
+            ).activated {
+                audit_backups = true;
+            }
+        });
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(texts.get("settings_backup_audit_hint"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+        if let Some(report) = &state.backup_audit {
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(format!("{}: {}", texts.get("settings_backup_audit_inspected"), report.inspected));
+                ui.label(format!("{}: {}", texts.get("settings_backup_audit_valid"), report.valid));
+                ui.label(format!("{}: {}", texts.get("settings_backup_audit_invalid"), report.invalid));
+                ui.label(format!("{}: {}", texts.get("settings_storage_size"), format_bytes(report.total_bytes)));
+            });
+            for entry in report.entries.iter().filter(|entry| !entry.valid) {
+                ui.label(
+                    RichText::new(format!("{} · {}", entry.file_name, entry.issue_code.as_deref().unwrap_or("backup_invalid")))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.error),
+                );
+            }
+        }
+    });
+
+    ui.add_space(12.0);
     let mut restore = false;
     card(ui, theme, |ui| {
         ui.label(RichText::new(texts.get("settings_restore_title")).strong());
@@ -4333,6 +4376,21 @@ fn backup_tab(
     }
     if let Some(path) = verify {
         state.verify_backup(&path);
+    }
+    if audit_backups {
+        let folder = state.profile.backup_folder_path.trim();
+        if folder.is_empty() {
+            state.error = Some("settings_error_backup_folder");
+        } else {
+            match backup::audit_backups(Path::new(folder)) {
+                Ok(report) => {
+                    state.backup_audit = Some(report);
+                    state.error = None;
+                    state.status = Some("settings_backup_audit_complete");
+                }
+                Err(_) => state.error = Some("settings_error_backup_audit"),
+            }
+        }
     }
     if restore {
         let archive = state.restore_archive.clone();
