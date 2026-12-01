@@ -62,6 +62,7 @@ fn validate(config: &AutostartConfig) -> Result<(), AutostartError> {
     if config.name.trim().is_empty()
         || config.name.chars().any(|c| matches!(c, '/' | '\\' | '\0'))
         || config.executable.as_os_str().is_empty()
+        || !config.executable.is_absolute()
         || config.arguments.iter().any(|arg| arg.contains('\0'))
     {
         return Err(AutostartError::Invalid("empty or unsafe name, executable or argument".into()));
@@ -129,7 +130,134 @@ fn desktop_arg(value: &str) -> Result<String, AutostartError> {
     let mut out = String::from("\"");
     for ch in value.chars() {
         match ch {
-            '\\' | '"' | '$' => { out.push('\\'); out.push(ch); }
+            '\\' | '"' | ' { out.push('\\'); out.push(ch); }
+            '%' => out.push_str("%%"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    Ok(out)
+}
+
+fn macos_entry(config: &AutostartConfig) -> Result<String, AutostartError> {
+    let label = xml_escape(&format!("com.strudelcode.{}", config.name.to_ascii_lowercase()));
+    let mut args = vec![config.executable.to_string_lossy().into_owned()];
+    args.extend(config.arguments.iter().cloned());
+    let array = args.iter().map(|arg| format!("<string>{}</string>", xml_escape(arg))).collect::<String>();
+    Ok(format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>{label}</string>\n<key>ProgramArguments</key><array>{array}</array>\n<key>RunAtLoad</key><true/>\n</dict></plist>\n"))
+}
+
+fn xml_escape(value: &str) -> String {
+    value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
+}
+
+fn safe_name(value: &str) -> String {
+    value.chars().map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch.to_ascii_lowercase() } else { '-' }).collect()
+}
+
+fn linux_path(name: &str) -> Result<PathBuf, AutostartError> {
+    let root = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .ok_or_else(|| AutostartError::Invalid("user config directory is unavailable".into()))?;
+    Ok(root.join("autostart").join(format!("{}.desktop", safe_name(name))))
+}
+
+fn macos_path(name: &str) -> Result<PathBuf, AutostartError> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)
+        .ok_or_else(|| AutostartError::Invalid("user home directory is unavailable".into()))?;
+    Ok(home.join("Library/LaunchAgents").join(format!("com.strudelcode.{}.plist", safe_name(name))))
+}
+
+fn file_entry(path: PathBuf, enabled: bool, content: &str) -> Result<(), AutostartError> {
+    if !enabled {
+        return match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(AutostartError::Io(e)),
+        };
+    }
+    let parent = path.parent().ok_or_else(|| AutostartError::Invalid("startup path has no parent".into()))?;
+    fs::create_dir_all(parent).map_err(AutostartError::Io)?;
+    let temp = path.with_extension(format!("tmp-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
+    fs::write(&temp, content).map_err(AutostartError::Io)?;
+    fs::rename(&temp, &path).map_err(|error| {
+        let _ = fs::remove_file(&temp);
+        AutostartError::Io(error)
+    })
+}
+
+fn windows_registry(config: &AutostartConfig, enabled: bool) -> Result<(), AutostartError> {
+    const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    let mut command = Command::new("reg.exe");
+    if enabled {
+        command.args(["add", KEY, "/v"]);
+        command.arg(&config.name).args(["/t", "REG_SZ", "/d"]);
+        command.arg(windows_command_line(config)).arg("/f");
+    } else {
+        command.args(["delete", KEY, "/v"]);
+        command.arg(&config.name).arg("/f");
+    }
+    let output = command.output().map_err(AutostartError::Io)?;
+    if output.status.success() { return Ok(()); }
+    Err(AutostartError::Command(String::from_utf8_lossy(&output.stderr).trim().to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config() -> AutostartConfig {
+        AutostartConfig {
+            name: "SOCDOF".into(),
+            executable: PathBuf::from(r"C:\Program Files\SOCDOF\socdof.exe"),
+            arguments: vec!["--minimized".into(), "folder with spaces".into()],
+        }
+    }
+
+    #[test]
+    fn windows_quoting_handles_spaces_quotes_and_trailing_slashes() {
+        let quoted = windows_quote("folder with spaces\\");
+        assert!(quoted.starts_with('"') && quoted.ends_with('"'));
+        assert!(quoted.contains("folder with spaces"));
+        assert_eq!(windows_quote("a\"b"), "\"a\\\"b\"");
+    }
+
+    #[test]
+    fn linux_entry_quotes_paths_and_preserves_opt_in_marker() {
+        let text = render_entry(Platform::Linux, &config()).unwrap();
+        assert!(text.contains("Exec="));
+        assert!(text.contains("X-GNOME-Autostart-enabled=true"));
+        assert!(text.contains("folder with spaces"));
+    }
+
+    #[test]
+    fn linux_field_codes_and_metacharacters_are_escaped() {
+        let rendered = desktop_arg("100% $HOME").unwrap();
+        assert!(rendered.contains("100%%"));
+        assert!(rendered.contains('\\'));
+        assert!(rendered.contains("$HOME"));
+    }
+
+    #[test]
+    fn launch_agent_xml_escapes_values() {
+        let mut value = config();
+        value.arguments = vec!["<&\"".into()];
+        let text = render_entry(Platform::MacOs, &value).unwrap();
+        assert!(text.contains("&lt;&amp;&quot;"));
+        assert!(text.contains("<key>RunAtLoad</key><true/>"));
+    }
+
+    #[test]
+    fn invalid_names_and_control_lines_are_rejected() {
+        let mut value = config();
+        value.name = "../startup".into();
+        assert!(render_entry(Platform::Linux, &value).is_err());
+        value.name = "SOCDOF".into();
+        value.arguments = vec!["bad\nline".into()];
+        assert!(render_entry(Platform::Linux, &value).is_err());
+    }
+}
+ | '`' => { out.push('\\'); out.push(ch); }
             '%' => out.push_str("%%"),
             _ => out.push(ch),
         }
