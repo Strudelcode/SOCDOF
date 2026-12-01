@@ -93,7 +93,7 @@ mit ≥98 % Pixel-Übereinstimmung und ≥0,90 SSIM vor (`docs/parity`); die üb
 
 ## 3. Was noch offen ist
 
-**Arbeitsblock 2026-12-01 — Autostart:** `crates/app/src/autostart.rs` stellt die drei nativen Registrierungswege bereit. `DesktopState` persistiert die ausdrückliche Nutzerentscheidung in SQLite (`native_autostart_enabled_v1`), Tauri stellt Abfrage/Änderung bereit und beim Start wird die OS-Registrierung abgeglichen. Der Service ist opt-in und greift nicht auf Geschäftsdaten zu. Die aktive Settings-Webview hat noch keinen sichtbaren Schalter; keine Plattform-Smoke- oder Cargo-Prüfung wurde in dieser Sitzung ausgeführt. Status deshalb funktional implementiert, aber nicht als 1:1 abgenommen.
+**Arbeitsblock 2026-12-01 — Autostart:** `crates/app/src/autostart.rs` stellt die drei nativen Registrierungswege bereit. `DesktopState` persistiert die ausdrückliche Nutzerentscheidung in SQLite (`native_autostart_enabled_v1`), Tauri stellt Abfrage/Änderung bereit und beim Start wird die OS-Registrierung abgeglichen. Der Service ist opt-in und greift nicht auf Geschäftsdaten zu. Das Rust-egui-Settings enthält jetzt einen übersetzten, sofort speichernden Schalter in General (vier Sprachen; Roundtrip-Test ergänzt). Der aktive Tauri-Webview-Settings-Screen braucht noch die sichtbare Einbindung der Bridge. Keine Plattform-Smoke- oder Cargo-Prüfung wurde in dieser Sitzung ausgeführt. Status deshalb funktional implementiert, aber nicht als 1:1 abgenommen.
 
 ### Shell / Desktop
 
