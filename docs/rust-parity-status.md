@@ -692,3 +692,37 @@ aufgenommen, weil der Referenz-Workspace neu aufgebaut wurde.
   `trunk build --release` grün; die Goldens der Desktop- und Titelszenen sind bewusst neu erzeugt.
 - Belege: `docs/artifacts/gui-parity/desktop-71-*`, `ts-71-*`, `rust-71-*` und
   `docs/artifacts/gui-parity/desktop-71-metrics.md`.
+
+## Desktop: Taskbar-Band geschlossen, Runde 72
+
+Gemessen gegen die unveränderten Referenzaufnahmen aus Runde 71, Edition neu aufgenommen (DPR 2,
+eingefrorene Uhr `2026-11-30T02:52:33Z`, Zeitzone `America/New_York`, gleicher Seed).
+
+| Viewport | Theme | Mittel | ≤ 24/255 | Taskbar-Band |
+| --- | --- | --- | --- | --- |
+| 1280×800 | hell | 1,48 | 99,17 % | 5,84 |
+| 1280×800 | dunkel | 1,50 | 99,21 % | 5,44 |
+| 1440×900 | hell | 1,25 | 99,33 % | 4,95 |
+| 1440×900 | dunkel | 1,32 | 99,37 % | 4,85 |
+| 896×961 | hell | 1,63 | 99,05 % | 6,97 |
+| 896×961 | dunkel | 1,66 | 99,07 % | 7,01 |
+
+- **Geschlossen**: Das Taskbar-Band von 896×961 hielt 7,65 / 7,62 gegen die Ziele 7,45 / 7,52 und
+  liegt jetzt bei 6,97 / 7,01. Ursache war kein Glyphenproblem, sondern Layout: der gesamte
+  Taskbar-Inhalt saß 0,5 Punkte zu hoch, die Uhrzeit 1,5 Punkte zu weit rechts, das Suchsymbol
+  1,5/1,0 Punkte daneben und der Abstand zwischen Flagge und Sprachkode 2 Punkte zu weit. Nach der
+  Korrektur zeigt die Kreuzkorrelation für jedes Element `dx = dy = 0`; alle sechs Mittelwerte und
+  alle sechs Pixelquoten sind gegenüber Runde 71 leicht besser, keine Kombination rutscht über eine
+  Schwelle. Zusätzlich behoben: der Web-Host brach in etwa jedem dritten Start mit
+  `FontFamily::Name("Semibold") is not bound` ab, weil egui neue Schriften erst im nächsten
+  `begin_pass` anwendet — die Anmeldung passiert jetzt in `WebApp::new`.
+- **Offen**: Die Kachel `Lager` (`stock`) öffnet weiterhin das Produktjournal statt
+  `StockMovesModule` (in diesem Pass bewusst unangetastet); nach dem Start vergehen rund neun
+  Sekunden, bis Wandbild und Taskbar gezeichnet sind (Aufnahme wartet auf ein stabiles Bild); der
+  Arbeitsbaum hat keinen Git-Remote, der Push bleibt beim Nutzer.
+- **Geprüft**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui -p socdof-core --all-targets
+  -- -D warnings`, `cargo test -p socdof-ui` (479 lib, Integrationstests 8/10/17/2/12) und
+  `trunk build --release` grün; Goldens nur der Desktop-Szenen neu erzeugt (24 Dateien, Diff nur die
+  0,5-Punkt-Verschiebung und die Uhrkante).
+- Belege: `docs/artifacts/gui-parity/desktop-72-*`, `rust-72-*` und
+  `docs/artifacts/gui-parity/desktop-72-metrics.md`.

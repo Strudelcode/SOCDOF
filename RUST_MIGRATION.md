@@ -3351,6 +3351,41 @@ reference build itself, measured through the browser DOM.
 - **Open**: `896×961` stays 0.13–0.16 percentage points below the 98.8 % pixel share and above the
   7.45 / 7.52 taskbar band target (text edges of the tile captions and the clock).
 
+## 16.50 Taskbar band inside the target, and the boot font family bound in time (2026-11-30)
+
+- **Reference**: `SOCDOF - TS/src/components/shell/DesktopWindowWorkspace.tsx:4039-4405` — the whole
+  bar is a flex row that centres its 36 point controls in a 48 point box, which puts their top edge
+  at `y + 6.5`, not at `y + 6.0`.
+- **Diagnosis**: instead of guessing at glyph differences, every taskbar element was cross-correlated
+  against the reference captures to find the shift `(dx, dy)` with the smallest error. The whole
+  cluster was one device pixel (0.5 points) too high; the clock time sat 1.5 points too far right
+  while its date line was aligned; the search glyph was 1.5/1.0 points off; the flag-to-code gap of
+  the locale pill was 2 points too wide.
+- **Layout**: `desktop.rs` gains `TASKBAR_CONTENT_DROP = 0.5`, added to every content edge (start
+  button, search pill, task view, pins, tray buttons, both pills, and the right cluster helper), the
+  clock galley moves back 1.5 points and down 0.5, the date down 0.5, the search glyph to `+22.5`
+  and half a point lower, the search caption to `+39.5`, and the locale pill to a flag at `+10.0`
+  with a `+4.0` gap. The same cross-correlation now reports `dx = dy = 0` for every element, so the
+  remaining error is only the SF Pro / Menlo against Plus Jakarta Sans / JetBrains Mono glyph shape.
+- **Boot crash**: about every third start aborted with `FontFamily::Name("Semibold") is not bound`,
+  because egui 0.27 applies `Context::set_fonts` at the next `begin_pass` while the style of the
+  running frame already asks for the bundled semibold family. `WebApp::new` registers the fonts
+  before the first frame, so the WebAssembly module no longer aborts.
+- **Measured** (reference captures of round 71 unchanged, edition captured fresh at DPR 2, frozen
+  clock, `America/New_York`): 1280×800 **1,48** / 99,17 % / band 5,84 light and **1,50** / 99,21 % /
+  5,44 dark; 1440×900 **1,25** / 99,33 % / 4,95 and **1,32** / 99,37 % / 4,85; 896×961 **1,63** /
+  99,05 % / **6,97** and **1,66** / 99,07 % / **7,01** (round 71: 7,65 and 7,62). All eighteen
+  thresholds hold, no combination regressed.
+- **Open**: the `stock` tile still opens the product journal instead of `StockMovesModule` (left
+  untouched here on purpose), the first paint needs about nine seconds before wallpaper and taskbar
+  appear (the capture waits for a stable frame), and the worktree has no git remote, so the push
+  stays with the user.
+- **Verification**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui -p socdof-core
+  --all-targets -- -D warnings`, `cargo test -p socdof-ui` (479 library tests plus the integration
+  suites) and `trunk build --release` green. Only the 24 golden files of the desktop scenes were
+  regenerated, and their diff is exactly the half point shift and the clock edge.
+- **Evidence**: `docs/artifacts/gui-parity/desktop-72-*`, `rust-72-*` and `desktop-72-metrics.md`.
+
 ## 16.49 Reference tile palette, tray geometry and the same desktop grid (2026-11-30)
 
 - **Reference**: `SOCDOF - TS/tailwind.config.ts` + `index.css` (Tailwind **v4** palette),

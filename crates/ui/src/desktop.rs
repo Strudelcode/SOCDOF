@@ -2175,6 +2175,13 @@ const LOCALE_PILL_WIDTH: f32 = 60.5;
 /// Height of the two taskbar pills: `py-1` around a 14.7 point line plus the hairline border.
 const PILL_HEIGHT: f32 = 24.7;
 
+/// Vertical offset of every taskbar element inside the 48 point bar.
+///
+/// The reference bar is a flex row that centres 36 point controls in a 48 point box, which places
+/// their top edge at `y + 6.5`; sampling the running reference against the edition showed the whole
+/// cluster drawn half a point too high, so the offset is part of the layout.
+const TASKBAR_CONTENT_DROP: f32 = 0.5;
+
 fn locale_pill_width(_painter: &egui::Painter, _label: &str) -> f32 {
     LOCALE_PILL_WIDTH
 }
@@ -2243,7 +2250,10 @@ fn language_pill(
     let dark = theme.appearance.is_dark();
     let width = locale_pill_width(painter, label);
     let rect = Rect::from_min_size(
-        Pos2::new(right - width, bar.center().y - PILL_HEIGHT * 0.5),
+        Pos2::new(
+            right - width,
+            bar.center().y - PILL_HEIGHT * 0.5 + TASKBAR_CONTENT_DROP,
+        ),
         Vec2::new(width, PILL_HEIGHT),
     );
     let background = if dark {
@@ -2268,7 +2278,7 @@ fn language_pill(
         Stroke::new(1.0_f32, border),
     );
     let flag = Rect::from_min_size(
-        Pos2::new(rect.left() + 9.0, rect.center().y - 7.0),
+        Pos2::new(rect.left() + 10.0, rect.center().y - 7.0),
         Vec2::new(20.0, 14.0),
     );
     let stripe = flag.height() / 3.0;
@@ -2299,7 +2309,7 @@ fn language_pill(
         0.55,
     );
     painter.galley(
-        Pos2::new(flag.right() + 6.0, rect.center().y - galley.size().y / 2.0),
+        Pos2::new(flag.right() + 4.0, rect.center().y - galley.size().y / 2.0),
         galley,
         text_color,
     );
@@ -2336,7 +2346,10 @@ fn preview_pill(painter: &egui::Painter, theme: &Theme, bar: Rect, right: f32, l
     const PREVIEW_TEXT_WIDTH: f32 = 79.9;
     let width = 11.0 + 8.0 + 6.0 + 14.0 + 6.0 + PREVIEW_TEXT_WIDTH + 11.0;
     let rect = Rect::from_min_size(
-        Pos2::new(right - width, bar.center().y - PILL_HEIGHT * 0.5),
+        Pos2::new(
+            right - width,
+            bar.center().y - PILL_HEIGHT * 0.5 + TASKBAR_CONTENT_DROP,
+        ),
         Vec2::new(width, PILL_HEIGHT),
     );
     // `from-indigo-500/15 via-purple-500/15 to-pink-500/15`: three washes across the pill. The
@@ -2459,7 +2472,7 @@ fn tray_cluster(
         let rect = Rect::from_min_size(
             Pos2::new(
                 buttons_left + index as f32 * (BUTTON + GAP),
-                bar.center().y - BUTTON * 0.5,
+                bar.center().y - BUTTON * 0.5 + TASKBAR_CONTENT_DROP,
             ),
             Vec2::splat(BUTTON),
         );
@@ -2495,7 +2508,7 @@ fn tray_cluster(
     let locale_rect = Rect::from_min_size(
         Pos2::new(
             locale_right - locale_width,
-            bar.center().y - PILL_HEIGHT * 0.5,
+            bar.center().y - PILL_HEIGHT * 0.5 + TASKBAR_CONTENT_DROP,
         ),
         Vec2::new(locale_width, PILL_HEIGHT),
     );
@@ -3647,13 +3660,15 @@ fn desktop_impl(
             const CLOCK_BUTTON_WIDTH: f32 = 89.5;
             let clock_left = clock_right - CLOCK_BUTTON_WIDTH;
             let clock_height = clock.size().y;
+            // The bundled mono cut sets the time string 1.5 points wider than `font-mono`, so the
+            // right-aligned block is pulled back to keep the digits on the reference columns.
             painter.galley(
-                Pos2::new(clock_right - clock.size().x, bar.top() + 9.8),
+                Pos2::new(clock_right - clock.size().x - 1.5, bar.top() + 10.3),
                 clock,
                 clock_color,
             );
             painter.galley(
-                Pos2::new(clock_right - date.size().x, bar.top() + 9.3 + clock_height),
+                Pos2::new(clock_right - date.size().x, bar.top() + 9.8 + clock_height),
                 date,
                 date_color,
             );
@@ -3668,7 +3683,7 @@ fn desktop_impl(
             }
 
             let start_rect = Rect::from_min_size(
-                Pos2::new(bar.left() + 12.0, bar.top() + 6.0),
+                Pos2::new(bar.left() + 12.0, bar.top() + 6.0 + TASKBAR_CONTENT_DROP),
                 Vec2::splat(crate::tokens::TASKBAR_BUTTON),
             );
             if taskbar_button(
@@ -3693,7 +3708,7 @@ fn desktop_impl(
             let mut x = start_rect.right() + 4.0;
             if bar.width() >= TASKBAR_SEARCH_MIN_WIDTH {
                 let search_rect = Rect::from_min_size(
-                    Pos2::new(x, bar.top() + 6.0),
+                    Pos2::new(x, bar.top() + 6.0 + TASKBAR_CONTENT_DROP),
                     Vec2::new(106.0, crate::tokens::TASKBAR_BUTTON),
                 );
                 crate::parity::record("search", "palette", search_rect);
@@ -3703,7 +3718,7 @@ fn desktop_impl(
                 x += 106.0 + 4.0;
             }
             let task_view_rect = Rect::from_min_size(
-                Pos2::new(x, bar.top() + 6.0),
+                Pos2::new(x, bar.top() + 6.0 + TASKBAR_CONTENT_DROP),
                 Vec2::splat(crate::tokens::TASKBAR_BUTTON),
             );
             x += crate::tokens::TASKBAR_BUTTON + 4.0;
@@ -3728,7 +3743,7 @@ fn desktop_impl(
                     continue;
                 }
                 let rect = Rect::from_min_size(
-                    Pos2::new(x, bar.top() + 6.0),
+                    Pos2::new(x, bar.top() + 6.0 + TASKBAR_CONTENT_DROP),
                     Vec2::new(width, crate::tokens::TASKBAR_BUTTON),
                 );
                 x += width + 4.0;
@@ -5269,7 +5284,7 @@ fn search_pill(
     Icon::Search.draw_lucide(
         &painter,
         Rect::from_center_size(
-            Pos2::new(rect.left() + 21.0, rect.center().y),
+            Pos2::new(rect.left() + 22.5, rect.center().y + 0.5),
             Vec2::splat(15.5),
         ),
         theme.accent_text(),
@@ -5291,7 +5306,7 @@ fn search_pill(
         -0.3,
     );
     painter.galley(
-        Pos2::new(rect.left() + 39.0, rect.center().y - galley.size().y / 2.0),
+        Pos2::new(rect.left() + 39.5, rect.center().y - galley.size().y / 2.0),
         galley,
         text_color,
     );
@@ -5319,7 +5334,7 @@ struct TaskbarButton<'a> {
 /// so the buttons are reserved from the clock inwards instead of using fixed offsets.
 fn taskbar_slot(cursor: &mut f32, width: f32, bar: Rect) -> Rect {
     let rect = Rect::from_min_size(
-        Pos2::new(*cursor - width, bar.top() + 6.0),
+        Pos2::new(*cursor - width, bar.top() + 6.0 + TASKBAR_CONTENT_DROP),
         Vec2::new(width, crate::tokens::TASKBAR_BUTTON),
     );
     *cursor = rect.left() - 4.0;

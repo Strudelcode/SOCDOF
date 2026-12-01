@@ -165,7 +165,11 @@ struct WebApp {
 
 impl WebApp {
     /// Builds the application for the given browser session.
-    fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        // egui applies new font definitions at the next `begin_pass`, so they have to be handed over
+        // before the first frame: the first frame already styles text with the `Semibold` family, and
+        // laying it out against the default definitions aborts the WebAssembly module.
+        socdof_ui::theme::install_fonts(&cc.egui_ctx);
         let language = browser_language();
         let texts = UiTexts::embedded(language).expect("embedded UI catalogue");
         let store = Store::open_in_memory().expect("in-memory SQLite store");
