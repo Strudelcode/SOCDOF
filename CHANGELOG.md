@@ -16,6 +16,9 @@
 
 ## Unreleased
 
+- **Privacy-first support diagnostics:** added a deterministic, versioned Rust JSON snapshot limited to product/build facts, with explicit exclusions for business data, logs, environment variables and absolute paths; regression tests cover its schema and privacy boundary.
+
+
 - **Rust Storage Inspector:** adds a translated, read-only SQLite health check with integrity status and path-safe diagnostics directly in Settings → Backup.
 
 - **Rust data integrity:** added read-only SQLite health reporting and backup-folder audit (including damaged archives) to Settings/Tauri; backup files are validated and flushed before atomic publication, restore checks SQLite before replacing live data, and SemVer prerelease ordering is corrected with regression tests.

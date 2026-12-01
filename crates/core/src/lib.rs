@@ -30,6 +30,7 @@ pub mod pdf;
 pub mod product_link;
 pub mod rich_html;
 pub mod security;
+pub mod support_report;
 pub mod security_questions;
 pub mod settings_service;
 pub mod spell;
