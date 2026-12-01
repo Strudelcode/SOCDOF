@@ -317,10 +317,10 @@ fn windows_registry(config: &AutostartConfig, enabled: bool) -> Result<(), Autos
     const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     let mut command = Command::new("reg.exe");
     if enabled {
-        command.args(["add", KEY, "/v", "SOCDOF", "/t", "REG_SZ", "/d"]);
+        command.args(["add", KEY, "/v"]); command.arg(&config.name).args(["/t", "REG_SZ", "/d"]);
         command.arg(windows_command_line(config)).arg("/f");
     } else {
-        command.args(["delete", KEY, "/v", "SOCDOF", "/f"]);
+        command.args(["delete", KEY, "/v"]); command.arg(&config.name).arg("/f");
     }
     let output = command.output().map_err(AutostartError::Io)?;
     if output.status.success() { return Ok(()); }
@@ -334,7 +334,7 @@ mod tests {
     fn config() -> AutostartConfig {
         AutostartConfig {
             name: "SOCDOF".into(),
-            executable: PathBuf::from(r"C:\Program Files\SOCDOF\socdof.exe"),
+            executable: std::env::current_exe().expect("test process has an absolute executable path"),
             arguments: vec!["--minimized".into(), "folder with spaces".into()],
         }
     }
