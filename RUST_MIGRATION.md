@@ -3786,3 +3786,10 @@ reference build itself, measured through the browser DOM.
 - Restore performs SQLite quick-check on a staged file before touching the live DB; previous data is preserved until replacement succeeds, and sidecars are removed only after commit.
 - Update version comparison now implements prerelease identifier ordering and ignores build metadata, with overflow-safe numeric identifiers.
 - Unit coverage added for all new failure paths. Cargo/CI remains the release gate; not run locally in this session.
+
+
+## 16.53 Storage inspector: visible database health check (2026-12-01)
+
+- The Store exposes its backing file path as an optional local diagnostic value; in-memory stores return None.
+- Rust Settings → Backup storage now has a translated Check database control, shows Healthy/Missing/Corrupt state and quick-check/issue output, and does not write or repair the database.
+- Six status/action labels are present in the de/en/fr/es catalogue; catalogue count is 2,867.
