@@ -655,6 +655,14 @@ impl Store {
         Ok(store)
     }
 
+    /// Returns the backing file path, or None for an in-memory database.
+    ///
+    /// The path is provided for local diagnostics and file operations; reports should expose only
+    /// its basename unless the user explicitly chooses to export the full path.
+    pub fn database_path(&self) -> Option<std::path::PathBuf> {
+        self.conn.path().map(std::path::PathBuf::from)
+    }
+
     /// Opens a throw-away in-memory database, used by tests and the parity playground.
     pub fn open_in_memory() -> CoreResult<Self> {
         let store = Store {
