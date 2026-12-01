@@ -616,6 +616,8 @@ pub struct SettingsState {
     storage_size_bytes: u64,
     storage_schema_version: i64,
     storage_counts: Vec<(&'static str, i64)>,
+    /// Latest read-only SQLite quick-check result.
+    database_health: Option<socdof_core::database_health::DatabaseHealthReport>,
     restore_archive: String,
     restore_target: String,
     restore_metadata: Option<BackupMetadata>,
@@ -676,6 +678,7 @@ impl Default for SettingsState {
             storage_size_bytes: 0,
             storage_schema_version: 0,
             storage_counts: Vec::new(),
+            database_health: None,
             restore_archive: String::new(),
             restore_target: String::new(),
             restore_metadata: None,
@@ -4058,6 +4061,7 @@ fn backup_tab(
     let mut create = false;
     let mut verify = None;
     let mut refresh_storage = false;
+    let mut check_database_health = false;
     let mut audit_backups = false;
     card(ui, theme, |ui| {
         ui.label(RichText::new(texts.get("settings_storage_title")).strong());
@@ -4083,6 +4087,39 @@ fn backup_tab(
             ));
         });
         ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(texts.get("settings_storage_health_title")).strong());
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("settings_storage_health_check"),
+                ButtonVariant::Secondary,
+            ).activated {
+                check_database_health = true;
+            }
+        });
+        if let Some(report) = &state.database_health {
+            let status_key = match report.status {
+                socdof_core::database_health::DatabaseHealth::Healthy => "settings_storage_health_healthy",
+                socdof_core::database_health::DatabaseHealth::Missing => "settings_storage_health_missing",
+                socdof_core::database_health::DatabaseHealth::Corrupt => "settings_storage_health_corrupt",
+            };
+            ui.label(
+                RichText::new(format!(
+                    "{} · {} · {}",
+                    texts.get(status_key),
+                    report.quick_check.join(", "),
+                    report.issue_code.as_deref().unwrap_or("-")
+                ))
+                .size(FONT_SMALL)
+                .color(if report.status == socdof_core::database_health::DatabaseHealth::Healthy {
+                    theme.palette.success
+                } else {
+                    theme.palette.error
+                }),
+            );
+        }
         egui::Grid::new("socdof-settings-storage-inspector")
             .num_columns(2)
             .spacing(Vec2::new(14.0, 5.0))
@@ -4134,6 +4171,13 @@ fn backup_tab(
     });
     if refresh_storage && state.refresh_storage_metrics(store).is_err() {
         state.error = Some("settings_error_load");
+    }
+    if check_database_health {
+        if let Some(path) = store.database_path() {
+            state.database_health = Some(socdof_core::database_health::check_database(&path, now));
+        } else {
+            state.error = Some("settings_error_database_health");
+        }
     }
 
     ui.add_space(12.0);
