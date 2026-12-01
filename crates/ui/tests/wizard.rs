@@ -27,6 +27,26 @@ fn input_frame(width: f32, height: f32) -> RawInput {
     }
 }
 
+/// The wizard sizes its card by painting the body a second time offscreen on a copy of the form.
+///
+/// The probe used to address the same egui ids as the real fields: it inherited their focus and ate
+/// every `Event::Text` into the throw-away copy, so the caret blinked in the field and no character
+/// ever appeared. The id now carries the measuring flag, and this test keeps the two families apart.
+#[test]
+fn the_measuring_pass_of_the_wizard_uses_its_own_field_ids() {
+    let real = FocusState::default();
+    let mut probe = FocusState::default();
+    probe.set_measuring(true);
+    // The account step passes the hint catalogue key as the widget label of its fields.
+    for label in ["auth_display_name_hint", "auth_username_hint"] {
+        assert_ne!(
+            socdof_ui::auth_kit::field_id(&real, label),
+            socdof_ui::auth_kit::field_id(&probe, label),
+            "the offscreen probe must not address the same egui field as the real card ({label})"
+        );
+    }
+}
+
 /// Y coordinate of the first painted `text(...)` shape that carries `needle`.
 fn text_y(lines: &[String], needle: &str) -> Option<f32> {
     let line = lines.iter().find(|line| line.contains(needle))?;

@@ -693,6 +693,22 @@ aufgenommen, weil der Referenz-Workspace neu aufgebaut wurde.
 - Belege: `docs/artifacts/gui-parity/desktop-71-*`, `ts-71-*`, `rust-71-*` und
   `docs/artifacts/gui-parity/desktop-71-metrics.md`.
 
+## Einrichtung: Felder nehmen wieder Tastatur an (Nachtrag zu Runde 72)
+
+- **Behoben**: Im Einrichtungsassistenten (Schritt 2, Administrator-Konto) blinkte der Cursor in
+  Anzeigename, Benutzername und beiden Passwortfeldern, nahm aber kein Zeichen an. Die Höhenmessung
+  des Assistenten malt den Rumpf offscreen auf eine Kopie des Formulars; die Probe-Felder hatten
+  dieselben egui-IDs wie die echten und verbrauchten jedes `Event::Text` in der Wegwerfkopie. Die
+  Feld-ID hängt jetzt am Messflag (`auth_kit::field_id`), damit nur die echten Felder Fokus halten.
+- **Geprüft**: Playwright gegen das Release-WASM bei 896×961 in hell und dunkel — eingegebenes
+  `Max Tester` steht im Feld, Fokusring und Initialen `MT` folgen, das Passwortfeld maskiert und zeigt
+  die Stärke; Test `the_measuring_pass_of_the_wizard_uses_its_own_field_ids` (der Kopflauf kann das
+  Verschlucken der Tastatur selbst nicht nachstellen, deshalb prüft er die getrennten ID-Familien);
+  `cargo fmt`,
+  `clippy` und `cargo test -p socdof-ui` grün. Belege `setup-typing-896x961-{light,dark}.png`.
+- **Offen (kosmetisch)**: bei scrollendem Assistenten schneidet die Scrollleiste die rechte Feldkante
+  an, und die Stärkezeile liegt auf der Feldkante.
+
 ## Desktop: Taskbar-Band geschlossen, Runde 72
 
 Gemessen gegen die unveränderten Referenzaufnahmen aus Runde 71, Edition neu aufgenommen (DPR 2,

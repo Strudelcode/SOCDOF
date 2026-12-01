@@ -3351,6 +3351,30 @@ reference build itself, measured through the browser DOM.
 - **Open**: `896×961` stays 0.13–0.16 percentage points below the 98.8 % pixel share and above the
   7.45 / 7.52 taskbar band target (text edges of the tile captions and the clock).
 
+## 16.51 Setup wizard fields take the keyboard again (2026-12-01)
+
+- **Reference**: `SOCDOF - TS/src/components/auth/SetupWizard.tsx` — plain controlled `<input>`s, so a
+  click focuses the field the user pointed at.
+- **Symptom**: in the browser the account step of the wizard showed the caret but swallowed every
+  character; nothing could be typed into the display name, the user name or either password field.
+- **Cause**: the wizard sizes its card by painting the whole body a second time into an offscreen
+  probe on a clone of `AuthState` (`measure_wizard_body`). The probe's `TextEdit`s carried the same
+  egui ids as the real fields, inherited egui's focus from them and consumed every `Event::Text` into
+  the throw-away copy, so the text never reached the form.
+- **Fix**: `auth_kit::field_id` builds the id from the label *and* the measuring flag, so the probe
+  paints into its own id family and cannot hold the focus. The measuring pass still measures text,
+  rows and gaps exactly, because only the widget ids differ.
+- **Verification**: the test `the_measuring_pass_of_the_wizard_uses_its_own_field_ids` in
+  `crates/ui/tests/wizard.rs` pins the two id families apart; a headless frame cannot reproduce the
+  swallowed keystrokes itself, so the guard sits on the mechanism that caused them. In the browser
+  (Playwright against the release WASM at 896×961, light and dark) the field shows `Max Tester`, the
+  accent ring, the `MT` initials and, in the password field, nine dots with
+  `Passwortstärke: Mittel`.
+- **Open**: while the wizard scrolls, the scroll rail clips the right edge of the fields and the
+  strength line sits on the field's border; both are cosmetic and left for a layout pass.
+- **Evidence**: `docs/artifacts/gui-parity/setup-typing-896x961-light.png` and
+  `setup-typing-896x961-dark.png`.
+
 ## 16.50 Taskbar band inside the target, and the boot font family bound in time (2026-11-30)
 
 - **Reference**: `SOCDOF - TS/src/components/shell/DesktopWindowWorkspace.tsx:4039-4405` — the whole

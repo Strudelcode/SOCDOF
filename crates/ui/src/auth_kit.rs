@@ -593,7 +593,7 @@ pub fn input(
                 egui::TextEdit::singleline(value)
                     // A stable id per field: auto ids can repeat inside the frames of one form, and a
                     // shared id made the focus jump between two fields while typing.
-                    .id(egui::Id::new(("socdof-field", label)))
+                    .id(field_id(focus, label))
                     .hint_text(hint_text)
                     .frame(false)
                     .desired_width(f32::INFINITY)
@@ -682,11 +682,10 @@ pub fn password_input(
                 let response = ui.add_enabled(
                     enabled,
                     egui::TextEdit::singleline(value)
-                        .id(egui::Id::new(("socdof-field", label)))
                         // A stable id per field, like `input` above: with egui's automatic id the
                         // password and the confirmation field shared one when the strength meter
                         // appeared, so the second field could not be focused or typed into.
-                        .id(egui::Id::new(("socdof-field", label)))
+                        .id(field_id(focus, label))
                         .password(masked)
                         .hint_text(hint_text)
                         .frame(false)
@@ -741,6 +740,17 @@ pub fn password_input(
         );
     }
     response
+}
+
+/// Stable egui id of a form field.
+///
+/// The wizard sizes its card by painting the whole body a second time into an offscreen probe on a
+/// clone of the form. With one shared id per label, the probe's `TextEdit` inherited egui's focus
+/// from the real field and consumed every `Event::Text` into the throw-away copy: the caret blinked
+/// in the field and no character ever appeared. The measuring pass gets its own id family, so only
+/// the real fields can take focus and read the keyboard.
+pub fn field_id(focus: &FocusState, label: &str) -> egui::Id {
+    egui::Id::new(("socdof-field", label, focus.is_measuring()))
 }
 
 /// Registers a field with the focus system and draws its ring while it is active.
