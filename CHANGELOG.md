@@ -16,6 +16,8 @@
 
 ## Unreleased
 
+- **Rust Storage Inspector:** adds a translated, read-only SQLite health check with integrity status and path-safe diagnostics directly in Settings → Backup.
+
 - **Rust data integrity:** added read-only SQLite health reporting and backup-folder audit (including damaged archives) to Settings/Tauri; backup files are validated and flushed before atomic publication, restore checks SQLite before replacing live data, and SemVer prerelease ordering is corrected with regression tests.
 
 - **Rust Settings:** the General section now has a translated, immediate-save autostart preference switch (de/en/fr/es), with default-off and reload round-trip coverage; the Tauri webview still needs its visible control.
