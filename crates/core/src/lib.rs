@@ -12,6 +12,7 @@ pub mod barcode;
 pub mod contact_import_export;
 pub mod csv;
 pub mod data_paths;
+pub mod database_health;
 pub mod date;
 pub mod document_layout;
 pub mod docx;
