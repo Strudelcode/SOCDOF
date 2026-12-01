@@ -322,6 +322,9 @@ pub fn run() {
             match open {
                 Ok(state) => {
                     app.manage(state);
+                    if let Err(error) = app.state::<DesktopState>().reconcile_autostart() {
+                        eprintln!("SOCDOF autostart reconciliation failed: {error}");
+                    }
                     let action = handshake.mark_ready();
                     apply_action(&handle, action, &handshake);
                 }
