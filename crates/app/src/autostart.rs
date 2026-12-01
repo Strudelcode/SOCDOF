@@ -198,8 +198,17 @@ fn windows_registry(config: &AutostartConfig, enabled: bool) -> Result<(), Autos
         command.arg(&config.name).arg("/f");
     }
     let output = command.output().map_err(AutostartError::Io)?;
-    if output.status.success() { return Ok(()); }
-    Err(AutostartError::Command(String::from_utf8_lossy(&output.stderr).trim().to_string()))
+    if output.status.success() {
+        return Ok(());
+    }
+    // reg.exe exits with code 1 when the value is absent. Disabling startup must be
+    // idempotent, including on a first launch with the preference switched off.
+    if !enabled && output.status.code() == Some(1) {
+        return Ok(());
+    }
+    Err(AutostartError::Command(
+        String::from_utf8_lossy(&output.stderr).trim().to_string(),
+    ))
 }
 
 #[cfg(test)]
