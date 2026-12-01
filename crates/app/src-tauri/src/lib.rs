@@ -379,6 +379,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            commands::backup_audit,
             commands::database_health,
             commands::autostart_enabled,
             commands::set_autostart_enabled,
