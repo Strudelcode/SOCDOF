@@ -559,6 +559,17 @@ impl DesktopState {
         })
     }
 
+    /// Reconciles the persisted preference with the platform registration at desktop startup.
+    pub fn reconcile_autostart(&self) -> CoreResult<bool> {
+        let enabled = self.autostart_enabled()?;
+        let config = crate::autostart::AutostartConfig::current("SOCDOF", Vec::new())
+            .map_err(|error| CoreError::Validation(error.to_string()))?;
+        config
+            .set_enabled(enabled)
+            .map_err(|error| CoreError::Validation(error.to_string()))?;
+        Ok(enabled)
+    }
+
     /// Reads the explicit per-user native startup preference (disabled by default).
     pub fn autostart_enabled(&self) -> CoreResult<bool> {
         let shell = self.shell()?;
