@@ -1,4 +1,4 @@
-# Rust-Edition: was steht, was fehlt (Stand 2026-11-27)
+# Rust-Edition: was steht, was fehlt (Stand 2026-12-01)
 
 Diese Datei ist die kurze Gesamtübersicht über die Portierung von `SOCDOF - TS/` nach `crates/`.
 Sie ergänzt die Detaildokumente:
@@ -660,3 +660,11 @@ unverändert, neu aufgenommen wurde die Rust-Edition.
   öffnet.
 - Belege: `docs/artifacts/gui-parity/desktop-70-*` und
   `docs/artifacts/gui-parity/desktop-70-metrics.md`.
+
+
+## Arbeitsblock 2026-12-01 — native Autostart
+
+- Neue plattformneutrale App-Service-Schicht: `crates/app/src/autostart.rs`.
+- Windows-Run-Key pro Benutzer, XDG-Autostart unter Linux und LaunchAgent unter macOS; Kommandozeilenargumente werden getrennt und ohne Shell verarbeitet.
+- Die Registrierung bleibt ein Opt-in-Service. Ein Settings-Schalter, der die Funktion im laufenden Produkt bedient, ist noch offen; daher kein Paritätsstatus `1:1`.
+- Tests sind im Commit vorbereitet, konnten in dieser Session mangels lokalem Repository-Checkout nicht ausgeführt werden. CI muss fmt, clippy, app tests und die drei Plattform-Smokes bestätigen.
