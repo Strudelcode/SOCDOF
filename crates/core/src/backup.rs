@@ -71,6 +71,86 @@ pub struct BackupFile {
     pub archive_bytes: u64,
 }
 
+/// One backup file found by a non-destructive audit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupAuditEntry {
+    /// File name only; no full user path is returned.
+    pub file_name: String,
+    /// File size in bytes.
+    pub bytes: u64,
+    /// Whether all native archive integrity checks passed.
+    pub valid: bool,
+    /// Metadata is present only for a valid native archive.
+    pub metadata: Option<BackupMetadata>,
+    /// Stable error code for an invalid archive.
+    pub issue_code: Option<String>,
+}
+
+/// Summary of native backup containers in a folder, including damaged files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupAuditReport {
+    /// Files inspected.
+    pub inspected: usize,
+    /// Files passing all native archive checks.
+    pub valid: usize,
+    /// Files with invalid headers, truncated data or failed checksums.
+    pub invalid: usize,
+    /// Sum of the sizes of inspected archive files.
+    pub total_bytes: u64,
+    /// Audit results, newest file name first.
+    pub entries: Vec<BackupAuditEntry>,
+}
+
+/// Audits every file with the native backup suffix. Invalid files are reported, never deleted.
+pub fn audit_backups(folder: &Path) -> CoreResult<BackupAuditReport> {
+    let mut entries = Vec::new();
+    if folder.is_dir() {
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().and_then(|value| value.to_str()) != Some("socdofbak") {
+                continue;
+            }
+            let bytes = entry.metadata().map(|metadata| metadata.len()).unwrap_or(0);
+            let name = path.file_name().and_then(|value| value.to_str()).unwrap_or("backup.socdofbak").to_string();
+            match read_backup(&path) {
+                Ok(backup) => entries.push(BackupAuditEntry {
+                    file_name: name,
+                    bytes,
+                    valid: true,
+                    metadata: Some(backup.metadata),
+                    issue_code: None,
+                }),
+                Err(error) => {
+                    let issue_code = match error {
+                        CoreError::Validation(code) => code,
+                        _ => "backup_read_failed".to_string(),
+                    };
+                    entries.push(BackupAuditEntry {
+                        file_name: name,
+                        bytes,
+                        valid: false,
+                        metadata: None,
+                        issue_code: Some(issue_code),
+                    });
+                }
+            }
+        }
+    }
+
+    entries.sort_by(|left, right| right.file_name.cmp(&left.file_name));
+    let valid = entries.iter().filter(|entry| entry.valid).count();
+    let total_bytes = entries.iter().fold(0_u64, |sum, entry| sum.saturating_add(entry.bytes));
+    let inspected = entries.len();
+    Ok(BackupAuditReport {
+        inspected,
+        valid,
+        invalid: inspected.saturating_sub(valid),
+        total_bytes,
+        entries,
+    })
+}
+
 /// Lists the valid `.socdofbak` archives in `folder`, newest first.
 ///
 /// A missing folder is an empty list, not an error: the settings screen shows the empty state
@@ -660,6 +740,24 @@ mod tests {
         let parsed = read_backup(&archive).expect("valid published file");
         assert_eq!(parsed.metadata.app_version, "1.0.1");
         assert_eq!(parsed.metadata.created_at, 11);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn backup_audit_reports_valid_and_corrupt_archives_without_deleting_them() {
+        let dir = temp_dir("audit");
+        let store = Store::open_in_memory().expect("store");
+        create_backup(&store, &dir.join("healthy.socdofbak"), "1.0.0", 10).expect("backup");
+        std::fs::write(dir.join("damaged.socdofbak"), b"broken").expect("corrupt archive");
+        std::fs::write(dir.join("not-a-backup.txt"), b"ignore").expect("unrelated file");
+
+        let report = audit_backups(&dir).expect("audit");
+        assert_eq!(report.inspected, 2);
+        assert_eq!(report.valid, 1);
+        assert_eq!(report.invalid, 1);
+        assert!(report.total_bytes > 0);
+        assert!(dir.join("damaged.socdofbak").exists());
+        assert_eq!(report.entries.iter().find(|entry| entry.file_name == "damaged.socdofbak").unwrap().issue_code.as_deref(), Some("backup_truncated"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
