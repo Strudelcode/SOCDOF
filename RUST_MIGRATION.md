@@ -3748,3 +3748,13 @@ reference build itself, measured through the browser DOM.
   filled 1128 vs 1121.
 - **Open**: appearance +16, welcome −8, account +7 uncapped; the app tiles themselves still need a
   fresh screenshot (`docs/artifacts/gui-parity/rust-57-*` covers language, welcome and account).
+
+
+## 16.49 Native user-level autostart service (2026-12-01)
+
+- **Scope:** add a platform service in `crates/app/src/autostart.rs` for an explicit startup preference, keeping OS registration outside the UI and never touching business data.
+- **Windows:** register the exact executable and arguments under the current user's `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run` key through `reg.exe` argument APIs (no shell expansion).
+- **Linux:** write an XDG desktop entry under the user's configuration directory; quote process arguments and escape desktop field codes. The file is replaced atomically and removed idempotently when disabled.
+- **macOS:** write a per-user LaunchAgent plist with an XML-escaped `ProgramArguments` array; it does not install a system-wide daemon or require administrator access.
+- **Safety:** validate the app identity and NUL/control-line inputs; keep the setting opt-in and separate from the registration operation. Unit coverage exercises native renderers and quoting edge cases.
+- **Verification boundary:** this tool session can inspect and commit against GitHub but cannot clone/build the repository locally. The source and documentation are committed for CI verification; do not mark the Settings feature complete until the UI toggle, runtime smoke test and platform CI are green.
