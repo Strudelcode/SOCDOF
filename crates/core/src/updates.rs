@@ -101,39 +101,75 @@ pub fn check(current: &str, feed_json: &str) -> CoreResult<UpdateCheck> {
 
 /// Compares two versions by their numeric parts; a release sorts above its pre-release.
 pub fn compare_versions(left: &str, right: &str) -> Ordering {
-    fn split(value: &str) -> (Vec<u64>, bool) {
-        let trimmed = value.trim().trim_start_matches(['v', 'V']);
-        let (numbers, pre_release) = match trimmed.split_once('-') {
-            Some((numbers, suffix)) => (numbers, !suffix.is_empty()),
-            None => (trimmed, false),
-        };
-        let parts = numbers
-            .split('.')
-            .map(|part| {
-                part.chars()
-                    .take_while(char::is_ascii_digit)
-                    .collect::<String>()
-                    .parse::<u64>()
-                    .unwrap_or(0)
-            })
-            .collect();
-        (parts, pre_release)
+    #[derive(Debug, PartialEq, Eq)]
+    enum Identifier<'a> {
+        Numeric(&'a str),
+        Text(&'a str),
     }
 
-    let (left_parts, left_pre) = split(left);
-    let (right_parts, right_pre) = split(right);
-    for index in 0..left_parts.len().max(right_parts.len()) {
-        let a = left_parts.get(index).copied().unwrap_or(0);
-        let b = right_parts.get(index).copied().unwrap_or(0);
-        if a != b {
-            return a.cmp(&b);
+    fn parse(value: &str) -> (Vec<u64>, Vec<Identifier<'_>>) {
+        // SemVer build metadata has no precedence. Accept a leading v/V for GitHub tags.
+        let value = value.trim().trim_start_matches(['v', 'V']);
+        let value = value.split_once('+').map_or(value, |(core, _)| core);
+        let (core, prerelease) = value.split_once('-').unwrap_or((value, ""));
+        let core = core
+            .split('.')
+            .map(|part| part.parse::<u64>().unwrap_or(0))
+            .collect::<Vec<_>>();
+        let prerelease = prerelease
+            .split('.')
+            .filter(|part| !part.is_empty())
+            .map(|part| {
+                if part.bytes().all(|byte| byte.is_ascii_digit()) {
+                    Identifier::Numeric(part)
+                } else {
+                    Identifier::Text(part)
+                }
+            })
+            .collect();
+        (core, prerelease)
+    }
+
+    fn compare_identifier(left: &Identifier<'_>, right: &Identifier<'_>) -> Ordering {
+        match (left, right) {
+            (Identifier::Numeric(a), Identifier::Numeric(b)) => {
+                // Compare arbitrary-length numeric identifiers without integer overflow.
+                a.trim_start_matches('0')
+                    .len()
+                    .cmp(&b.trim_start_matches('0').len())
+                    .then_with(|| a.trim_start_matches('0').cmp(b.trim_start_matches('0')))
+            }
+            (Identifier::Numeric(_), Identifier::Text(_)) => Ordering::Less,
+            (Identifier::Text(_), Identifier::Numeric(_)) => Ordering::Greater,
+            (Identifier::Text(a), Identifier::Text(b)) => a.cmp(b),
         }
     }
-    match (left_pre, right_pre) {
-        (false, true) => Ordering::Greater,
-        (true, false) => Ordering::Less,
-        _ => Ordering::Equal,
+
+    let (left_core, left_pre) = parse(left);
+    let (right_core, right_pre) = parse(right);
+    for index in 0..left_core.len().max(right_core.len()) {
+        let a = left_core.get(index).copied().unwrap_or(0);
+        let b = right_core.get(index).copied().unwrap_or(0);
+        match a.cmp(&b) {
+            Ordering::Equal => {}
+            other => return other,
+        }
     }
+
+    match (left_pre.is_empty(), right_pre.is_empty()) {
+        (true, false) => return Ordering::Greater, // a release outranks its prerelease
+        (false, true) => return Ordering::Less,
+        (true, true) => return Ordering::Equal,
+        (false, false) => {}
+    }
+
+    for (a, b) in left_pre.iter().zip(right_pre.iter()) {
+        match compare_identifier(a, b) {
+            Ordering::Equal => {}
+            other => return other,
+        }
+    }
+    left_pre.len().cmp(&right_pre.len())
 }
 
 /// Serialises any of the results above for the CLI.
@@ -312,6 +348,22 @@ mod tests {
             compare_versions("0.31.0", "0.31.0-beta.1"),
             Ordering::Greater
         );
+    }
+
+    #[test]
+    fn compares_semver_prerelease_identifiers_in_precedence_order() {
+        assert_eq!(compare_versions("1.0.0-alpha", "1.0.0-alpha.1"), Ordering::Less);
+        assert_eq!(compare_versions("1.0.0-alpha.1", "1.0.0-alpha.beta"), Ordering::Less);
+        assert_eq!(compare_versions("1.0.0-alpha.beta", "1.0.0-beta"), Ordering::Less);
+        assert_eq!(compare_versions("1.0.0-beta.2", "1.0.0-beta.11"), Ordering::Less);
+        assert_eq!(compare_versions("1.0.0-rc.1", "1.0.0"), Ordering::Less);
+    }
+
+    #[test]
+    fn ignores_build_metadata_and_handles_large_numeric_prerelease_parts() {
+        assert_eq!(compare_versions("1.2.3+build.9", "1.2.3+build.10"), Ordering::Equal);
+        assert_eq!(compare_versions("1.0.0-999999999999999999999", "1.0.0-1000000000000000000000"), Ordering::Less);
+        assert_eq!(compare_versions("v1.2", "1.2.0"), Ordering::Equal);
     }
 
     #[test]
