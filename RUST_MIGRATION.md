@@ -3776,3 +3776,13 @@ reference build itself, measured through the browser DOM.
 - **Persistence test:** the Settings test verifies the fresh default is disabled, toggles it on, reloads from the store, toggles off and reloads again.
 - **Localization:** four keys were added to `UI_KEYS`, the committed catalogue and each locale (`de`, `en`, `fr`, `es`); catalogue count is 2,853. Labels state that native reconciliation occurs on the next desktop launch, rather than promising instant OS mutation from the egui layer.
 - **Remaining:** the active Tauri TypeScript webview has not been changed to render this Rust-egui control or call the exposed Tauri commands. No UI screenshot or build/test run was performed in this environment.
+
+
+## 16.52 Data integrity and recovery hardening (2026-12-01)
+
+- Added core read-only SQLite health diagnostics and the Tauri command. The report includes quick-check output, schema/file size and safe issue codes without the full local path.
+- Added non-destructive backup audit and surfaced it in Settings → Backup plus the Tauri command. Corrupt archives are counted and identified by filename/code; nothing is deleted.
+- Backup creation now validates the assembled container, flushes a unique sibling temp file and publishes by rename with rollback preservation. Snapshot cleanup is guaranteed on read failure; payload length conversion is checked and trailing bytes are rejected.
+- Restore performs SQLite quick-check on a staged file before touching the live DB; previous data is preserved until replacement succeeds, and sidecars are removed only after commit.
+- Update version comparison now implements prerelease identifier ordering and ignores build metadata, with overflow-safe numeric identifiers.
+- Unit coverage added for all new failure paths. Cargo/CI remains the release gate; not run locally in this session.
