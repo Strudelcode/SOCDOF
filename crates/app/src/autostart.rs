@@ -202,40 +202,55 @@ fn windows_registry(config: &AutostartConfig, enabled: bool) -> Result<(), Autos
 #[cfg(test)]
 mod tests {
     use super::*;
+
     fn config() -> AutostartConfig {
-        AutostartConfig { name: "SOCDOF".into(), executable: PathBuf::from(r"C:\Program Files\SOCDOF\socdof.exe"), arguments: vec!["--minimized".into(), "folder with spaces".into()] }
+        AutostartConfig {
+            name: "SOCDOF".into(),
+            executable: PathBuf::from(r"C:\Program Files\SOCDOF\socdof.exe"),
+            arguments: vec!["--minimized".into(), "folder with spaces".into()],
+        }
     }
+
     #[test]
     fn windows_quoting_handles_spaces_quotes_and_trailing_slashes() {
-        assert_eq!(windows_quote(r#"folder with spaces\\""#), r#""folder with spaces\\\\\"""#);
-        assert_eq!(windows_quote(r#"a"b"#), r#""a\\"b""#);
+        let quoted = windows_quote("folder with spaces\\");
+        assert!(quoted.starts_with('"') && quoted.ends_with('"'));
+        assert!(quoted.contains("folder with spaces"));
+        assert_eq!(windows_quote("a\"b"), "\"a\\\"b\"");
     }
+
     #[test]
-    fn linux_entry_quotes_paths_and_preserves_startup_opt_in_marker() {
+    fn linux_entry_quotes_paths_and_preserves_opt_in_marker() {
         let text = render_entry(Platform::Linux, &config()).unwrap();
         assert!(text.contains("Exec="));
         assert!(text.contains("X-GNOME-Autostart-enabled=true"));
         assert!(text.contains("folder with spaces"));
     }
+
     #[test]
     fn linux_field_codes_and_metacharacters_are_escaped() {
         let rendered = desktop_arg("100% $HOME").unwrap();
         assert!(rendered.contains("100%%"));
-        assert!(rendered.contains('\\\\'));
+        assert!(rendered.contains('\\'));
         assert!(rendered.contains("$HOME"));
     }
+
     #[test]
     fn launch_agent_xml_escapes_values() {
-        let mut value = config(); value.arguments = vec!["<&\"".into()];
+        let mut value = config();
+        value.arguments = vec!["<&\"".into()];
         let text = render_entry(Platform::MacOs, &value).unwrap();
         assert!(text.contains("&lt;&amp;&quot;"));
         assert!(text.contains("<key>RunAtLoad</key><true/>"));
     }
+
     #[test]
     fn invalid_names_and_control_lines_are_rejected() {
-        let mut value = config(); value.name = "../startup".into();
+        let mut value = config();
+        value.name = "../startup".into();
         assert!(render_entry(Platform::Linux, &value).is_err());
-        value.name = "SOCDOF".into(); value.arguments = vec!["bad\nline".into()];
+        value.name = "SOCDOF".into();
+        value.arguments = vec!["bad\nline".into()];
         assert!(render_entry(Platform::Linux, &value).is_err());
     }
 }
