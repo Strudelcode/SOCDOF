@@ -693,6 +693,21 @@ aufgenommen, weil der Referenz-Workspace neu aufgebaut wurde.
 - Belege: `docs/artifacts/gui-parity/desktop-71-*`, `ts-71-*`, `rust-71-*` und
   `docs/artifacts/gui-parity/desktop-71-metrics.md`.
 
+## Nach der Nutzer-Durchsicht: Ring, Spaltenbreite, Beschriftung, Sperrbildschirm
+
+- **Behoben**: Der Fokusring der Formularfelder saß nicht um das Feld, sondern um die ganze
+  Widget-Fläche (über die Karte hinaus) — er folgt jetzt dem Rahmen des Feldes. Die Formularspalte
+  reichte unter die Scrollleiste, wodurch die rechte Feldkante abgeschnitten war (`BODY_RAIL = 12`
+  in Messung und Darstellung). Desktop-Beschriftungen brachen mitten im Wort um und schieben die
+  nächste Zeile an — jetzt eine Zeile mit Auslassungspunkten. Der Sperrbildschirm hat die
+  Fensterknöpfe des Anmeldebildschirms (minimieren, Vollbild, schließen, Sprache) plus
+  Beenden-Rückfrage; vorher konnte man aus dem gesperrten Zustand die App nicht verlassen.
+- **Geprüft**: `cargo fmt`, `clippy -p socdof-ui --all-targets -D warnings`, `cargo test -p socdof-ui
+  --test wizard` (13) und `--test visual` (Goldens unverändert) grün, `trunk build --release` grün;
+  Browseraufnahmen bei 896×961 hell und dunkel.
+- **Offen aus derselben Durchsicht**: Anmelde-Animation vor dem Desktop, Knöpfe am unteren Rand ohne
+  Wirkung, 2-Sekunden-Sperre am Desktop-X, und der App-Abgleich (zuerst Einstellungen).
+
 ## Einrichtung: Felder nehmen wieder Tastatur an (Nachtrag zu Runde 72)
 
 - **Behoben**: Im Einrichtungsassistenten (Schritt 2, Administrator-Konto) blinkte der Cursor in

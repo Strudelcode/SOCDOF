@@ -3090,11 +3090,15 @@ fn desktop_impl(
                 } else {
                     Color32::from_rgb(0x1e, 0x29, 0x3b)
                 };
-                let galley = painter.layout(
-                    icon.label().to_owned(),
-                    FontId::new(12.0, crate::theme::semibold()),
+                // One line with an ellipsis: a wrapped caption broke mid word ("Taschenrechn / er")
+                // and pushed the caption of the row below it.
+                let galley = clamped_caption(
+                    &painter,
+                    icon.label(),
+                    &FontId::new(12.0, crate::theme::semibold()),
                     caption,
                     ICON_LABEL_WIDTH,
+                    1,
                 );
                 painter.galley(
                     Pos2::new(rect.center().x - galley.size().x / 2.0, tile.bottom() + 8.0),
@@ -4351,6 +4355,36 @@ impl TaskViewColors {
 }
 
 /// Shortens a label with an ellipsis until it fits a width.
+/// Lays a caption out in at most `lines` rows and ends it with an ellipsis when it does not fit.
+///
+/// The legacy caption is a `line-clamp-2`: two rows, dots on the last one. Wrapping alone let a long
+/// app name run into a third row and overlap the row below, and clipping the galley cut the glyphs
+/// without the dots.
+fn clamped_caption(
+    painter: &egui::Painter,
+    text: &str,
+    font: &FontId,
+    color: Color32,
+    width: f32,
+    lines: usize,
+) -> std::sync::Arc<egui::Galley> {
+    let mut fitted = painter.layout(text.to_owned(), font.clone(), color, width);
+    if fitted.rows.len() <= lines {
+        return fitted;
+    }
+    let mut keep: Vec<char> = text.chars().collect();
+    while !keep.is_empty() {
+        keep.pop();
+        let mut candidate: String = keep.iter().collect();
+        candidate.push('…');
+        fitted = painter.layout(candidate, font.clone(), color, width);
+        if fitted.rows.len() <= lines {
+            return fitted;
+        }
+    }
+    fitted
+}
+
 fn taskview_fit(painter: &egui::Painter, text: &str, font: &FontId, max_width: f32) -> String {
     let measure = |candidate: &str| {
         painter

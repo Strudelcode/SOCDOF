@@ -603,7 +603,17 @@ pub fn input(
             )
         });
     let response = inner.inner;
-    register_field(ui, theme, focus, &response, label, true);
+    // The ring follows the field's border box, not the widget rect: the editor carries the whole
+    // padding, so a ring around its rect floated well outside the visible field.
+    register_field(
+        ui,
+        theme,
+        focus,
+        &response,
+        inner.response.rect,
+        label,
+        true,
+    );
     response
 }
 
@@ -730,7 +740,15 @@ pub fn password_input(
             ui.data_mut(|data| data.insert_temp(key, true));
         }
     }
-    register_field(ui, theme, focus, &response, label, !on_backdrop);
+    register_field(
+        ui,
+        theme,
+        focus,
+        &response,
+        inner.response.rect,
+        label,
+        !on_backdrop,
+    );
     if on_backdrop && focus.is_focused(response.id) {
         // Two points of white at 40 percent, no offset, so the ring hugs the 16 point border box.
         ui.painter().rect_stroke(
@@ -762,6 +780,7 @@ fn register_field(
     theme: &Theme,
     focus: &mut FocusState,
     response: &Response,
+    ring_rect: Rect,
     label: &str,
     accent_ring: bool,
 ) {
@@ -780,7 +799,9 @@ fn register_field(
         // was focused before, so the following keystrokes kept landing in the old field.
         ui.memory_mut(|memory| memory.request_focus(response.id));
         if accent_ring && focused {
-            focus_ring(ui, theme, response.rect.expand(11.0));
+            // `focus:ring-2` of the reference hugs the field's own border box with its 12 point
+            // rounding; `focus_ring` adds the two point offset and the double stroke itself.
+            focus_ring_round(ui, theme, ring_rect, 12.0);
         }
     } else {
         ui.memory_mut(|memory| memory.surrender_focus(response.id));

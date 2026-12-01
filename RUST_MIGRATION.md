@@ -3351,6 +3351,34 @@ reference build itself, measured through the browser DOM.
 - **Open**: `896×961` stays 0.13–0.16 percentage points below the 98.8 % pixel share and above the
   7.45 / 7.52 taskbar band target (text edges of the tile captions and the clock).
 
+## 16.52 Field ring, wizard width, caption ellipsis and the lock-screen controls (2026-12-01)
+
+- **Reference**: `SOCDOF - TS/src/components/auth/SetupWizard.tsx` (`focus:ring-2` on the field's
+  border box), `SOCDOF - TS/src/components/shell/DesktopWindowWorkspace.tsx:2932` (`line-clamp-2`
+  caption) and the window-control bar, which the legacy gate screens share.
+- **Field ring**: `auth_kit::register_field` drew the accent ring around the editor's response rect,
+  which carries the whole 16/13 padding and sits outside the visible field, so the ring floated above
+  the label and past the card edge. It now takes the frame rect of the field and draws the two point
+  ring on that box with the field's 12 point rounding.
+- **Wizard width**: the body was as wide as the card's inner box while the scroll rail is painted on
+  top of it, which cut the right border off every field of the account step. The body reserves
+  `BODY_RAIL = 12` points in both the measuring pass and the real one, so the card height stays right.
+- **Desktop captions**: the caption was laid out with a fixed width and wrapped mid word
+  (`Taschenrechn` / `er`), pushing the label of the row below. `clamped_caption` shortens it to one
+  line and ends it with an ellipsis (`Taschenrech…`), like the reference's clamp.
+- **Lock screen**: the locked view had no window controls at all, so a locked workstation could not
+  be minimised, put into fullscreen or quit. It now uses the same `window_controls` bar as the
+  sign-in screen (minimise, fullscreen, close, language) and the shared quit confirmation.
+- **Verification**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets --
+  -D warnings`, `cargo test -p socdof-ui --test wizard` (13), `cargo test -p socdof-ui --test visual`
+  (goldens unchanged) and `trunk build --release` green. Browser shots at 896×961 in both themes:
+  the ring hugs the field at its full width, the desktop shows `Taschenrech…`.
+- **Open from the same review**: the sign-in → desktop transition, the silent buttons along the
+  bottom edge, the two second cooldown on the desktop's own X, and the app-by-app parity work
+  (settings first).
+- **Evidence**: `docs/artifacts/gui-parity/setup-focus-ring-896x961-{light,dark}.png`,
+  `desktop-caption-896x961-{light,dark}.png`.
+
 ## 16.51 Setup wizard fields take the keyboard again (2026-12-01)
 
 - **Reference**: `SOCDOF - TS/src/components/auth/SetupWizard.tsx` — plain controlled `<input>`s, so a

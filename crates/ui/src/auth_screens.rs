@@ -697,55 +697,7 @@ pub fn login(
         }
     }
 
-    // Window controls and the language selector share the top right corner, like the legacy
-    // sign-in screen, which keeps "minimise", "fullscreen" and the language picker in one bar.
-    egui::Area::new(egui::Id::new("socdof-login-language"))
-        .fixed_pos(Pos2::new(screen.right() - 256.0, screen.top() + 16.0))
-        .order(egui::Order::Foreground)
-        .show(ui.ctx(), |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                if crate::components::icon_button(
-                    ui,
-                    theme,
-                    focus,
-                    Icon::Minimize,
-                    texts.get("desktop_minimize_app"),
-                )
-                .activated
-                {
-                    ui.ctx()
-                        .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                }
-                if crate::components::icon_button(
-                    ui,
-                    theme,
-                    focus,
-                    Icon::Maximize,
-                    texts.get("desktop_enter_fullscreen"),
-                )
-                .activated
-                {
-                    crate::desktop::toggle_fullscreen(ui.ctx());
-                }
-                // The legacy sign-in bar keeps a close button next to fullscreen and asks the host
-                // to quit instead of leaving a running session behind.
-                if crate::components::icon_button(
-                    ui,
-                    theme,
-                    focus,
-                    Icon::Close,
-                    texts.get("desktop_close_app"),
-                )
-                .activated
-                {
-                    // The legacy sign-in screen asks before it closes the application.
-                    state.quit_confirm = true;
-                }
-                language_selector(ui, theme, texts, state);
-            });
-        });
-
+    window_controls(ui, theme, texts, focus, state, screen);
     if let Some(username) = switch_to {
         state.other_user = false;
         state.begin_switch(&username);
@@ -770,8 +722,8 @@ pub fn login(
     quit_confirmation(ui, theme, texts, focus, state);
 }
 
-/// Asks before the close button of the sign-in screen ends the application.
-fn quit_confirmation(
+/// Asks before the close button of the sign-in or the lock screen ends the application.
+pub(crate) fn quit_confirmation(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &UiTexts,
@@ -824,6 +776,66 @@ fn quit_confirmation(
                     });
                 },
             );
+        });
+}
+
+/// Window controls and the language selector in the top right corner.
+///
+/// The sign-in screen and the lock screen share the bar: both are full-screen gates where the only
+/// way out is minimising, going fullscreen or closing the application. The legacy screens keep the
+/// same three buttons in the same corner, and the lock screen without them left a locked workstation
+/// that could not be quit at all.
+pub(crate) fn window_controls(
+    ui: &mut Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut AuthState,
+    screen: Rect,
+) {
+    egui::Area::new(egui::Id::new("socdof-login-language"))
+        .fixed_pos(Pos2::new(screen.right() - 256.0, screen.top() + 16.0))
+        .order(egui::Order::Foreground)
+        .show(ui.ctx(), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if crate::components::icon_button(
+                    ui,
+                    theme,
+                    focus,
+                    Icon::Minimize,
+                    texts.get("desktop_minimize_app"),
+                )
+                .activated
+                {
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                }
+                if crate::components::icon_button(
+                    ui,
+                    theme,
+                    focus,
+                    Icon::Maximize,
+                    texts.get("desktop_enter_fullscreen"),
+                )
+                .activated
+                {
+                    crate::desktop::toggle_fullscreen(ui.ctx());
+                }
+                // The close button asks before it ends the application.
+                if crate::components::icon_button(
+                    ui,
+                    theme,
+                    focus,
+                    Icon::Close,
+                    texts.get("desktop_close_app"),
+                )
+                .activated
+                {
+                    state.quit_confirm = true;
+                }
+                language_selector(ui, theme, texts, state);
+            });
         });
 }
 
@@ -923,13 +935,17 @@ pub fn setup(
     let page_width = kit::page_width(ui);
     let width = kit::WIZARD_CARD_WIDTH.min(page_width);
     let inner_width = (width - padding * 2.0).max(160.0);
+    // The scrolling body keeps the width of the rail free: the rail is painted over the body, and
+    // without the reservation it cut the right border off every field of the account step.
+    const BODY_RAIL: f32 = 12.0;
+    let body_width = (inner_width - BODY_RAIL).max(160.0);
     // `sm:max-h-[calc(100vh-3rem)]`: the reference leaves 48 px of page above and below.
     let max_height = (ui.ctx().screen_rect().height() - 48.0).max(320.0);
     // Everything around the scrolling body, measured from the reference at 1280x800: the chip row
     // with its 14 px padding and hairline (41), its 16 px margin, the 44 px shield, 12, the 32 px
     // title line, 4, the 16 px legend line, 16, the 14 px gap and the 48 px action row.
     const WIZARD_CHROME: f32 = 41.0 + 16.0 + 44.0 + 12.0 + 32.0 + 4.0 + 16.0 + 16.0 + 14.0 + 48.0;
-    let body_height = measure_wizard_body(ui, theme, texts, state, store, now, inner_width);
+    let body_height = measure_wizard_body(ui, theme, texts, state, store, now, body_width);
     let height = (padding * 2.0 + WIZARD_CHROME + body_height).min(max_height);
     let top = ((ui.available_height() - height) * 0.5).max(4.0);
     ui.add_space(top);
@@ -1058,6 +1074,7 @@ pub fn setup(
                 .max_height(body_rect.height())
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    ui.set_width(body_width);
                     wizard_body(ui, theme, texts, focus, state, store, now);
                 });
         });

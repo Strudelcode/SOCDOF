@@ -1854,6 +1854,13 @@ fn lock_screen(
             });
         });
 
+    // A locked workstation keeps the window controls of the sign-in bar, so the application can
+    // still be minimised, switched to fullscreen or quit without unlocking it first. Without the
+    // bar the lock screen was a dead end with no way out of the running app.
+    let controls_screen = ui.ctx().screen_rect();
+    crate::auth_screens::window_controls(ui, theme, texts, focus, state, controls_screen);
+    crate::auth_screens::quit_confirmation(ui, theme, texts, focus, state);
+
     if let Some(user_id) = quick_switch {
         let _ = state.quick_switch_to(store, user_id, now);
         return;
