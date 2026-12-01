@@ -55,6 +55,23 @@ use uuid::Uuid;
 
 const SMOKE_REPORT_ENV: &str = "SOCDOF_SMOKE_REPORT";
 
+/// Reads whether SOCDOF is configured to launch at the current user's sign-in.
+#[tauri::command]
+pub fn autostart_enabled(state: tauri::State<'_, DesktopState>) -> Result<bool, String> {
+    state.autostart_enabled().map_err(|error| error.to_string())
+}
+
+/// Applies the native sign-in registration and persists the preference.
+#[tauri::command]
+pub fn set_autostart_enabled(
+    state: tauri::State<'_, DesktopState>,
+    enabled: bool,
+) -> Result<bool, String> {
+    state
+        .set_autostart_enabled(enabled)
+        .map_err(|error| error.to_string())
+}
+
 /// Returns whether the runtime smoke mode is enabled.
 #[tauri::command]
 pub fn smoke_enabled() -> bool {
