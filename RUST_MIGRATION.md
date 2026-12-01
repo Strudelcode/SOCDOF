@@ -3768,3 +3768,11 @@ reference build itself, measured through the browser DOM.
 - **Idempotency:** disabling XDG/LaunchAgent removes a missing file harmlessly; Windows Run-value removal treats `reg.exe` exit code 1 as absent rather than as a fatal failure.
 - **Scope:** this does not add a visible settings control to the active webview, change installer behavior, or claim platform parity. The UI toggle, installer policy, live OS smoke tests and CI remain open.
 - **Verification:** no local checkout/Cargo runner is available in this tool session. Code and status are committed to the working branch; do not report fmt, Clippy, tests or CI as green until the workflow proves it.
+
+
+## 16.51 Rust Settings: Autostart control and catalogue parity (2026-12-01)
+
+- **UI:** the native Rust Settings screen's General section now contains a dedicated launch-at-sign-in card. It uses the shared switch control, saves immediately to the same SQLite key and reverts the draft if the write fails; no second Save click is required.
+- **Persistence test:** the Settings test verifies the fresh default is disabled, toggles it on, reloads from the store, toggles off and reloads again.
+- **Localization:** four keys were added to `UI_KEYS`, the committed catalogue and each locale (`de`, `en`, `fr`, `es`); catalogue count is 2,853. Labels state that native reconciliation occurs on the next desktop launch, rather than promising instant OS mutation from the egui layer.
+- **Remaining:** the active Tauri TypeScript webview has not been changed to render this Rust-egui control or call the exposed Tauri commands. No UI screenshot or build/test run was performed in this environment.
