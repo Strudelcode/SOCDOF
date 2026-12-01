@@ -124,9 +124,9 @@ pub fn create_backup(
 
     let snapshot = std::env::temp_dir().join(format!("socdof-snapshot-{}.db", Uuid::new_v4()));
     store.snapshot_to(&snapshot)?;
-
-    let payload = std::fs::read(&snapshot)?;
+    let payload_result = std::fs::read(&snapshot);
     let _ = std::fs::remove_file(&snapshot);
+    let payload = payload_result?;
 
     let metadata = BackupMetadata {
         format_version: FORMAT_VERSION,
@@ -135,7 +135,6 @@ pub fn create_backup(
         app_version: app_version.to_string(),
     };
     let meta_bytes = serde_json::to_vec(&metadata)?;
-
     let mut archive = Vec::with_capacity(payload.len() + meta_bytes.len() + HEADER_LEN + 12);
     archive.extend_from_slice(MAGIC);
     archive.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
@@ -145,13 +144,58 @@ pub fn create_backup(
     archive.extend_from_slice(&crc32(&payload).to_le_bytes());
     archive.extend_from_slice(&payload);
 
-    std::fs::write(archive_path, &archive)?;
+    let parsed = parse_archive(&archive)?;
+    if parsed.metadata != metadata || parsed.payload.len() as u64 != payload.len() as u64 {
+        return Err(CoreError::Validation("backup_write_verification_failed".to_string()));
+    }
+    atomic_replace(archive_path, &archive)?;
 
     Ok(BackupInfo {
         metadata,
         archive_bytes: archive.len() as u64,
         database_bytes: payload.len() as u64,
     })
+}
+
+/// Atomically publishes a complete file in the destination directory. Existing data is held
+/// under a rollback name until the new archive has been installed successfully.
+fn atomic_replace(destination: &Path, bytes: &[u8]) -> CoreResult<()> {
+    let parent = destination.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let temporary = parent.join(format!(".socdof-backup-{}.tmp", Uuid::new_v4()));
+    std::fs::write(&temporary, bytes)?;
+
+    if !destination.exists() {
+        if let Err(error) = std::fs::rename(&temporary, destination) {
+            let _ = std::fs::remove_file(&temporary);
+            return Err(CoreError::Io(error));
+        }
+        return Ok(());
+    }
+
+    let previous = parent.join(format!(".socdof-backup-{}.previous", Uuid::new_v4()));
+    if let Err(error) = std::fs::rename(destination, &previous) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(CoreError::Io(error));
+    }
+    match std::fs::rename(&temporary, destination) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(previous);
+            Ok(())
+        }
+        Err(error) => {
+            let _ = std::fs::remove_file(destination);
+            let restore = std::fs::rename(&previous, destination);
+            let _ = std::fs::remove_file(&temporary);
+            if let Err(restore_error) = restore {
+                return Err(CoreError::Validation(format!(
+                    "backup_publish_failed_restore_failed: {}; {}",
+                    error, restore_error
+                )));
+            }
+            Err(CoreError::Io(error))
+        }
+    }
 }
 
 /// Reads and validates an archive. Nothing is written.
@@ -490,9 +534,14 @@ fn parse_archive(bytes: &[u8]) -> CoreResult<Backup> {
     let metadata: BackupMetadata = serde_json::from_slice(meta_bytes)
         .map_err(|_| CoreError::Validation("backup_corrupt".to_string()))?;
 
-    let payload_len = read_u64(bytes, &mut cursor)? as usize;
+    let payload_len = usize::try_from(read_u64(bytes, &mut cursor)?)
+        .map_err(|_| CoreError::Validation("backup_truncated".to_string()))?;
     let expected_crc = read_u32(bytes, &mut cursor)?;
     let payload = read_slice(bytes, &mut cursor, payload_len)?;
+
+    if cursor != bytes.len() {
+        return Err(CoreError::Validation("backup_trailing_data".to_string()));
+    }
 
     if crc32(payload) != expected_crc || metadata.format_version != FORMAT_VERSION {
         return Err(CoreError::Validation("backup_corrupt".to_string()));
@@ -556,6 +605,33 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("socdof-backup-{tag}-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         dir
+    }
+
+    #[test]
+    fn rejects_trailing_bytes_in_a_backup_container() {
+        let dir = temp_dir("trailing");
+        let store = Store::open_in_memory().expect("store");
+        let archive = dir.join("valid.socdofbak");
+        create_backup(&store, &archive, "1.0.0", 10).expect("write valid archive");
+        let mut bytes = std::fs::read(&archive).expect("read archive");
+        bytes.extend_from_slice(b"trailing bytes");
+        std::fs::write(&archive, bytes).expect("append data");
+        let error = read_backup(&archive).expect_err("reject trailing bytes");
+        assert!(matches!(error, CoreError::Validation(code) if code == "backup_trailing_data"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn replacing_existing_backup_keeps_the_published_file_valid() {
+        let dir = temp_dir("replace");
+        let store = Store::open_in_memory().expect("store");
+        let archive = dir.join("repeat.socdofbak");
+        create_backup(&store, &archive, "1.0.0", 10).expect("first");
+        create_backup(&store, &archive, "1.0.1", 11).expect("replace");
+        let parsed = read_backup(&archive).expect("valid published file");
+        assert_eq!(parsed.metadata.app_version, "1.0.1");
+        assert_eq!(parsed.metadata.created_at, 11);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
