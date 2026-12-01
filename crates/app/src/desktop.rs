@@ -698,6 +698,15 @@ impl DesktopState {
             .ok_or_else(|| CoreError::Validation("invalid_credentials".to_string()))
     }
 
+    /// Runs a read-only SQLite integrity check for the diagnostics UI.
+    pub fn database_health(&self) -> CoreResult<socdof_core::database_health::DatabaseHealthReport> {
+        let shell = self.shell()?;
+        Ok(socdof_core::database_health::check_database(
+            &shell.paths().database,
+            now_millis(),
+        ))
+    }
+
     /// Database path, size and row counts for the storage inspector.
     pub fn storage_inspector(&self) -> CoreResult<StorageInspectorView> {
         let shell = self.shell()?;
