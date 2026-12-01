@@ -16,6 +16,8 @@
 
 ## Unreleased
 
+- **Rust data integrity:** added read-only SQLite health reporting and backup-folder audit (including damaged archives) to Settings/Tauri; backup files are validated and flushed before atomic publication, restore checks SQLite before replacing live data, and SemVer prerelease ordering is corrected with regression tests.
+
 - **Rust Settings:** the General section now has a translated, immediate-save autostart preference switch (de/en/fr/es), with default-off and reload round-trip coverage; the Tauri webview still needs its visible control.
 - **Native Autostart (Windows/Linux/macOS):** ergänzt einen user-scoped Registrierungsdienst mit sicherer Argument-Quotierung, XDG-/LaunchAgent-Dateien und Windows-Run-Eintrag. Die SQLite-Präferenz ist standardmäßig aus, wird über Tauri gelesen/gesetzt und beim Start mit dem OS abgeglichen; OS-Fehler verhindern nicht den App-Start. Settings-Schalter, Installer-Integration und CI-/Plattform-Smoke sind noch offen.
 
