@@ -5750,6 +5750,31 @@ mod tests {
     }
 
     #[test]
+    fn native_autostart_preference_round_trips_through_settings_store() {
+        let (store, mut state, _texts) = seeded();
+        assert!(!state.autostart_enabled, "fresh settings default to opt-out");
+        state.autostart_enabled = true;
+        assert!(state.save_autostart(&store));
+        assert_eq!(
+            store
+                .get_setting("native_autostart_enabled_v1")
+                .expect("read startup preference")
+                .and_then(|value| value.as_bool()),
+            Some(true)
+        );
+
+        state.loaded = false;
+        state.refresh(&store).expect("reload settings");
+        assert!(state.autostart_enabled);
+
+        state.autostart_enabled = false;
+        assert!(state.save_autostart(&store));
+        state.loaded = false;
+        state.refresh(&store).expect("reload disabled preference");
+        assert!(!state.autostart_enabled);
+    }
+
+    #[test]
     fn saves_the_profile_and_appearance_through_the_core() {
         let (store, mut state, _texts) = seeded();
         state.profile.name = "Neue Firma".to_string();
