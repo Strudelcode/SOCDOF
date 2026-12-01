@@ -602,6 +602,8 @@ pub struct SettingsState {
     auth_security: socdof_core::auth_security::AuthSecuritySettings,
     update_settings: UpdateSettings,
     portable_settings: PortableSettings,
+    /// User-level native startup preference; registration is reconciled by the desktop host.
+    autostart_enabled: bool,
     user_editor: Option<UserDraft>,
     role_editor: Option<RoleDraft>,
     delete_target: Option<DeleteTarget>,
@@ -660,6 +662,7 @@ impl Default for SettingsState {
             auth_security: socdof_core::auth_security::AuthSecuritySettings::default(),
             update_settings: UpdateSettings::default(),
             portable_settings: PortableSettings::default(),
+            autostart_enabled: false,
             user_editor: None,
             role_editor: None,
             delete_target: None,
@@ -841,6 +844,10 @@ impl SettingsState {
             .unwrap_or_default();
         self.update_settings = settings_service::update_settings(store)?;
         self.portable_settings = settings_service::portable_settings(store)?;
+        self.autostart_enabled = store
+            .get_setting("native_autostart_enabled_v1")?
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
         self.restore_target = if self.portable_settings.enabled {
             Path::new(&self.portable_settings.data_folder)
                 .join("restored-socdof.db")
@@ -1045,6 +1052,23 @@ impl SettingsState {
 
     fn reload(&mut self) {
         self.loaded = false;
+    }
+
+    fn save_autostart(&mut self, store: &Store) -> bool {
+        match store.put_setting(
+            "native_autostart_enabled_v1",
+            &serde_json::Value::Bool(self.autostart_enabled),
+        ) {
+            Ok(()) => {
+                self.error = None;
+                self.status = Some("settings_saved");
+                true
+            }
+            Err(_) => {
+                self.error = Some("settings_error_preferences");
+                false
+            }
+        }
     }
 
     fn save_profile(&mut self, store: &Store) -> bool {
@@ -2880,6 +2904,33 @@ fn general_tab(
     });
     if save {
         state.save_profile(store);
+    }
+
+    let mut autostart_changed = false;
+    card(ui, theme, |ui| {
+        ui.label(RichText::new(texts.get("settings_autostart_title")).strong());
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(texts.get("settings_autostart_hint"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+        ui.add_space(8.0);
+        let before = state.autostart_enabled;
+        switch(
+            ui,
+            theme,
+            focus,
+            &mut state.autostart_enabled,
+            texts.get("settings_autostart_enabled"),
+        );
+        autostart_changed = before != state.autostart_enabled;
+    });
+    if autostart_changed {
+        let requested = state.autostart_enabled;
+        if !state.save_autostart(store) {
+            state.autostart_enabled = !requested;
+        }
     }
 }
 
