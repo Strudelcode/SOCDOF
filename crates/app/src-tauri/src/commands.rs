@@ -351,6 +351,14 @@ pub fn create_backup(state: tauri::State<'_, DesktopState>) -> Result<BackupRepo
     Ok(report)
 }
 
+/// Audits configured backup archives, including damaged files, without changing them.
+#[tauri::command]
+pub fn backup_audit(
+    state: tauri::State<'_, DesktopState>,
+) -> Result<socdof_core::backup::BackupAuditReport, String> {
+    state.backup_audit().map_err(|error| error.to_string())
+}
+
 /// Lists the valid backup archives in the configured backup folder.
 #[tauri::command]
 pub fn backup_files(state: tauri::State<'_, DesktopState>) -> Result<Vec<BackupFileView>, String> {
