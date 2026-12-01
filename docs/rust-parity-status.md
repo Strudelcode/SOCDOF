@@ -660,3 +660,35 @@ unverändert, neu aufgenommen wurde die Rust-Edition.
   öffnet.
 - Belege: `docs/artifacts/gui-parity/desktop-70-*` und
   `docs/artifacts/gui-parity/desktop-70-metrics.md`.
+
+## Desktop: Referenzpalette, Tray-Geometrie und gleiches Kachelraster, Runde 71
+
+Gemessen bei 1280×800, 1440×900 und 896×961, je hell und dunkel, gleicher Seed, DPR 2 und
+eingefrorener Uhr (`2026-11-30T02:52:33Z`). In dieser Runde wurden **beide** Editionen neu
+aufgenommen, weil der Referenz-Workspace neu aufgebaut wurde.
+
+| Viewport | Theme | Mittel | ≤ 24/255 | Taskbar-Band |
+| --- | --- | --- | --- | --- |
+| 1280×800 | hell | 1,51 | 99,15 % | 6,31 |
+| 1280×800 | dunkel | 1,52 | 99,21 % | 5,87 |
+| 1440×900 | hell | 1,27 | 99,31 % | 5,37 |
+| 1440×900 | dunkel | 1,34 | 99,37 % | 5,24 |
+| 896×961 | hell | 1,66 | 99,02 % | 7,65 |
+| 896×961 | dunkel | 1,69 | 99,06 % | 7,62 |
+
+- **Geschlossen**: Die Kachelfarben folgten der Tailwind-v3-Palette, die Referenz läuft auf v4
+  (elf Kacheln mit anderen Hex-Werten, z. B. Lager `#fd9b00 → #d08700`); die
+  „Web-Vorschau“-Pille malte ihren Verlauf achsparallel und diagonal statt horizontal und von der
+  Rundung beschnitten (weißer Streifen links); Sprachpille und Uhr waren 10,5 Punkte zu schmal
+  angesetzt (`clock_left` war die Textbreite statt der Referenz-Buttonkante); die Fenstertitel von
+  Dashboard, Abrechnung, Handbuch und Einkauf wichen ab. Zum ersten Mal liegen **alle sechs**
+  Pixelquoten über 98,8 % und alle sechs Mittelwerte deutlich im Ziel.
+- **Offen**: Das Taskbar-Band von 896×961 liegt mit 7,65 / 7,62 über dem Ziel 7,45 / 7,52; die
+  verbliebene Differenz sitzt in den Glyphenkanten der Referenztexte und in der Karte des
+  Kalender-Pins der Taskbar. Aus Runde 70 unverändert offen: die Kachel `Lager` (`stock`) öffnet das
+  Produktjournal, die Referenz `StockMovesModule`; ein eigener Lagerbuchungs-Bildschirm fehlt.
+- **Geprüft**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui -p socdof-core --all-targets
+  -- -D warnings`, `cargo test -p socdof-ui` (479 lib, Integrationstests 8/10/17/2/12) und
+  `trunk build --release` grün; die Goldens der Desktop- und Titelszenen sind bewusst neu erzeugt.
+- Belege: `docs/artifacts/gui-parity/desktop-71-*`, `ts-71-*`, `rust-71-*` und
+  `docs/artifacts/gui-parity/desktop-71-metrics.md`.

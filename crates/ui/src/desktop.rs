@@ -2164,21 +2164,19 @@ fn day_of_month(millis: i64) -> u32 {
     (day_of_year - (153 * month_index + 2) / 5 + 1) as u32
 }
 
-/// Width of the locale pill in the taskbar tray (`px-2`, 16 point flag, 6 point gap, label).
-fn locale_pill_width(painter: &egui::Painter, label: &str) -> f32 {
-    10.0 + 18.0
-        + 6.0
-        + letter_spaced(
-            painter,
-            &label.to_uppercase(),
-            11.0,
-            crate::theme::heavy(),
-            Color32::WHITE,
-            0.55,
-        )
-        .size()
-        .x
-        + 10.0
+/// Width of the locale pill in the taskbar tray (`px-2`, 20 point flag, 6 point gap, label).
+///
+/// Reference chip: a one point border, eight points padding, the 20 point flag, a six point gap and
+/// the two letter code at eleven points `tracking-wider` (16.5 points), 60.5 points in total. The
+/// bundled face advances the code a little narrower; the box keeps the reference advance so the tray
+/// keeps its spacing and only the two glyphs differ.
+const LOCALE_PILL_WIDTH: f32 = 60.5;
+
+/// Height of the two taskbar pills: `py-1` around a 14.7 point line plus the hairline border.
+const PILL_HEIGHT: f32 = 24.7;
+
+fn locale_pill_width(_painter: &egui::Painter, _label: &str) -> f32 {
+    LOCALE_PILL_WIDTH
 }
 
 /// Lays out one line with a CSS-like letter spacing (`tracking-tight` is -0.025em, `wider` 0.05em).
@@ -2245,8 +2243,8 @@ fn language_pill(
     let dark = theme.appearance.is_dark();
     let width = locale_pill_width(painter, label);
     let rect = Rect::from_min_size(
-        Pos2::new(right - width, bar.center().y - 12.0),
-        Vec2::new(width, 24.0),
+        Pos2::new(right - width, bar.center().y - PILL_HEIGHT * 0.5),
+        Vec2::new(width, PILL_HEIGHT),
     );
     let background = if dark {
         Color32::from_rgb(0x1e, 0x29, 0x3b)
@@ -2270,8 +2268,8 @@ fn language_pill(
         Stroke::new(1.0_f32, border),
     );
     let flag = Rect::from_min_size(
-        Pos2::new(rect.left() + 10.0, rect.center().y - 6.0),
-        Vec2::new(18.0, 12.0),
+        Pos2::new(rect.left() + 9.0, rect.center().y - 7.0),
+        Vec2::new(20.0, 14.0),
     );
     let stripe = flag.height() / 3.0;
     for (index, color) in [
@@ -2296,7 +2294,7 @@ fn language_pill(
         painter,
         &label.to_uppercase(),
         11.0,
-        crate::theme::heavy(),
+        crate::theme::semibold(),
         text_color,
         0.55,
     );
@@ -2323,69 +2321,59 @@ fn preview_pill(painter: &egui::Painter, theme: &Theme, bar: Rect, right: f32, l
     } else {
         Color32::from_rgb(0x4f, 0x46, 0xe5)
     };
+    // `tracking-tight` is -0.025em at eleven points; the box keeps the reference advance below so
+    // the pill width does not depend on how the bundled face sets the string.
+    // The reference sets the caption in SF extrabold; the bundled extrabold cut lays down about a
+    // fifth more ink at eleven points, so the semibold cut is the closer weight.
     let galley = letter_spaced(
         painter,
         label,
         11.0,
-        crate::theme::heavy(),
+        crate::theme::semibold(),
         text_color,
-        -0.55,
+        -0.275,
     );
-    let width = 10.0 + 8.0 + 6.0 + 14.0 + 6.0 + galley.size().x + 10.0;
+    const PREVIEW_TEXT_WIDTH: f32 = 79.9;
+    let width = 11.0 + 8.0 + 6.0 + 14.0 + 6.0 + PREVIEW_TEXT_WIDTH + 11.0;
     let rect = Rect::from_min_size(
-        Pos2::new(right - width, bar.center().y - 12.0),
-        Vec2::new(width, 24.0),
+        Pos2::new(right - width, bar.center().y - PILL_HEIGHT * 0.5),
+        Vec2::new(width, PILL_HEIGHT),
     );
     // `from-indigo-500/15 via-purple-500/15 to-pink-500/15`: three washes across the pill. The
     // slices follow the sRGB ramp of the CSS gradient, which vertex interpolation misses, and stay
     // clear of the rounded corners so none of them bleeds outside the border.
     // `bg-slate-900/90` and `bg-white/90` sit under the pill, so the wash blends against them.
     let base = if dark { (13, 21, 42) } else { (255, 255, 255) };
+    // In the reference the gradient *is* the button background, so it fills the whole pill and is
+    // clipped by its radius. Painting it as a rounded mesh keeps the left edge tinted (an inset
+    // rectangle left it white) and the hairline border covers the mesh's unfeathered rim.
+    let wash_stops = [(0x61, 0x5f, 0xff), (0xad, 0x46, 0xff), (0xf6, 0x33, 0x9a)];
+    let wash: Vec<Color32> = (0..=16)
+        .map(|index| wash_at(&wash_stops, index as f32 / 16.0, base))
+        .collect();
+    crate::tokens::gradient_round_rect_r(painter, rect, 8.0, &wash);
     painter.rect(
         rect,
         Rounding::same(8.0),
         Color32::TRANSPARENT,
-        Stroke::new(1.0_f32, blend_over((0x63, 0x66, 0xf1), base, 0.40)),
+        Stroke::new(1.0_f32, blend_over((0x61, 0x5f, 0xff), base, 0.40)),
     );
-    let wash_stops = [(0x63, 0x66, 0xf1), (0xa8, 0x55, 0xf7), (0xec, 0x48, 0x99)];
-    let inner = Rect::from_min_max(
-        Pos2::new(rect.left() + 8.0, rect.top() + 1.0),
-        Pos2::new(rect.right() - 8.0, rect.bottom() - 1.0),
-    );
-    // One mesh with shared edges: neighbouring slices must not overlap, otherwise their feathered
-    // edges stack and the 15 % wash doubles into visible bands.
-    let slices = 48;
-    let mut wash = egui::Mesh::default();
-    for index in 0..=slices {
-        let t = index as f32 / slices as f32;
-        let x = inner.left() + inner.width() * t;
-        let color = wash_at(&wash_stops, t, base);
-        wash.colored_vertex(Pos2::new(x, inner.top()), color);
-        wash.colored_vertex(Pos2::new(x, inner.bottom()), color);
-    }
-    for index in 0..slices {
-        let base = (index * 2) as u32;
-        wash.add_triangle(base, base + 1, base + 2);
-        wash.add_triangle(base + 1, base + 2, base + 3);
-    }
-    painter.add(egui::Shape::mesh(wash));
-    let dot = Pos2::new(rect.left() + 14.0, rect.center().y);
-    // `animate-ping` leaves the outer ring at three quarter opacity around the solid dot.
-    painter.circle_filled(dot, 7.0, blend_over((0xf4, 0x72, 0xb6), base, 0.25));
-    painter.circle_filled(dot, 4.0, Color32::from_rgb(0xec, 0x48, 0x99));
+    let dot = Pos2::new(rect.left() + 15.0, rect.center().y);
+    // `animate-ping` keeps a faint ring around the solid eight point dot.
+    painter.circle_filled(dot, 5.5, blend_over((0xfb, 0x64, 0xa4), base, 0.18));
+    painter.circle_filled(dot, 4.0, Color32::from_rgb(0xf6, 0x33, 0x9a));
+    // The reference globe spans thirteen points of ink in its fourteen point box; the bundled path
+    // sits a point inside, so it is drawn one point larger to reach the same outline.
     Icon::Globe.draw_lucide(
         painter,
         Rect::from_center_size(
-            Pos2::new(dot.x + 4.0 + 6.0 + 7.0, rect.center().y),
-            Vec2::splat(14.0),
+            Pos2::new(rect.left() + 32.0, rect.center().y),
+            Vec2::splat(15.5),
         ),
         globe_color,
     );
     painter.galley(
-        Pos2::new(
-            dot.x + 4.0 + 6.0 + 14.0 + 6.0,
-            rect.center().y - galley.size().y / 2.0,
-        ),
+        Pos2::new(rect.left() + 45.0, rect.center().y - galley.size().y / 2.0),
         galley,
         text_color,
     );
@@ -2505,8 +2493,11 @@ fn tray_cluster(
         }
     }
     let locale_rect = Rect::from_min_size(
-        Pos2::new(locale_right - locale_width, bar.center().y - 12.0),
-        Vec2::new(locale_width, 24.0),
+        Pos2::new(
+            locale_right - locale_width,
+            bar.center().y - PILL_HEIGHT * 0.5,
+        ),
+        Vec2::new(locale_width, PILL_HEIGHT),
     );
     // The reference chip is a button that opens `LanguageSelectionModal`
     // (`DesktopWindowWorkspace.tsx:4327`), so the tray mirrors the click instead of drawing a
@@ -3637,45 +3628,40 @@ fn desktop_impl(
                 clock_color,
                 -0.04,
             );
+            // The reference date line is plain `font-mono` at ten points, only the time above it is
+            // bold (`DesktopWindowWorkspace.tsx:4399`), so the regular cut is the right face.
             let date = letter_spaced(
                 &painter,
                 &shell.clock.taskbar_date(now),
                 10.0,
-                crate::theme::mono_bold(),
+                egui::FontFamily::Monospace,
                 date_color,
                 -0.05,
             );
             let clock_right = bar.right() - 22.0;
-            // The reference clock button is `px-2.5` around an eleven character monospace string at
-            // 12px (0.6em advance): 79 points of text, 99 points with padding, its left edge six
-            // points in front of the tray (`gap-1.5`). The tray is anchored to that box and not to
-            // this build's own galley width, because the bundled mono face renders the string two
-            // points narrower than the browser and would drag the whole cluster to the left.
-            const CLOCK_TEXT_WIDTH: f32 = 79.0;
-            let clock_left = clock_right - CLOCK_TEXT_WIDTH;
+            // The reference clock button is `px-2.5` around a 79.5 point monospace string at 12px
+            // (0.6em advance): 99.5 points with padding, its left edge six points in front of the
+            // tray (`gap-1.5`). The tray is anchored to that box and not to this build's own galley
+            // width, because the bundled mono face renders the string narrower than the browser and
+            // would drag the whole cluster to the right.
+            const CLOCK_BUTTON_WIDTH: f32 = 89.5;
+            let clock_left = clock_right - CLOCK_BUTTON_WIDTH;
             let clock_height = clock.size().y;
             painter.galley(
-                Pos2::new(clock_right - clock.size().x, bar.top() + 10.5),
+                Pos2::new(clock_right - clock.size().x, bar.top() + 9.8),
                 clock,
                 clock_color,
             );
             painter.galley(
-                Pos2::new(clock_right - date.size().x, bar.top() + 10.0 + clock_height),
+                Pos2::new(clock_right - date.size().x, bar.top() + 9.3 + clock_height),
                 date,
                 date_color,
             );
             let fullscreen = ui
                 .ctx()
                 .input(|input| input.viewport().fullscreen.unwrap_or(false));
-            let tray_left = tray_cluster(
-                ui,
-                theme,
-                texts,
-                bar,
-                clock_left - 10.0,
-                fullscreen,
-                &mut outcome,
-            );
+            let tray_left =
+                tray_cluster(ui, theme, texts, bar, clock_left, fullscreen, &mut outcome);
             if outcome.open_language_modal {
                 outcome.open_language_modal = false;
                 shell.language_modal = true;
@@ -5284,7 +5270,7 @@ fn search_pill(
         &painter,
         Rect::from_center_size(
             Pos2::new(rect.left() + 21.0, rect.center().y),
-            Vec2::splat(14.0),
+            Vec2::splat(15.5),
         ),
         theme.accent_text(),
     );
@@ -5294,9 +5280,18 @@ fn search_pill(
     } else {
         Color32::from_rgb(0x47, 0x55, 0x69)
     };
-    let galley = painter.layout_no_wrap(label.to_owned(), FontId::proportional(12.0), text_color);
+    // `text-xs font-medium tracking-tight` (`:4099`): the caption starts at 39 points and pulls the
+    // tracking in by the same -0.025em as the reference.
+    let galley = letter_spaced(
+        &painter,
+        label,
+        12.0,
+        egui::FontFamily::Proportional,
+        text_color,
+        -0.3,
+    );
     painter.galley(
-        Pos2::new(rect.left() + 38.0, rect.center().y - galley.size().y / 2.0),
+        Pos2::new(rect.left() + 39.0, rect.center().y - galley.size().y / 2.0),
         galley,
         text_color,
     );

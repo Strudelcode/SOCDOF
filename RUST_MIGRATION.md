@@ -3351,6 +3351,47 @@ reference build itself, measured through the browser DOM.
 - **Open**: `896×961` stays 0.13–0.16 percentage points below the 98.8 % pixel share and above the
   7.45 / 7.52 taskbar band target (text edges of the tile captions and the clock).
 
+## 16.49 Reference tile palette, tray geometry and the same desktop grid (2026-11-30)
+
+- **Reference**: `SOCDOF - TS/tailwind.config.ts` + `index.css` (Tailwind **v4** palette),
+  `Desktop.tsx` for the preview and locale pills, clock button and search field, and the stored
+  `odoo_desktop_icon_positions` layout of the desktop grid.
+- **Palette**: `chrome.rs` carried the Tailwind v3 hex values; the reference runs v4, which shifted
+  eleven of the twelve tile gradients (`#a855f7 → #4f46e5` became `#ad46ff → #4f39f6`, `Lager`
+  `#fd9b00 → #d08700`, `Einstellungen` `#45556c → #1d293d`, …). The values were recovered from the
+  reference captures with two support points per tile and a linear extrapolation to `t = 0` and
+  `t = 1`; the sRGB interpolation and stop positions were already correct.
+- **Grid**: the rebuilt reference workspace had stored icon positions with a gap (rows
+  `y = 24, 140, 256, 488, 604, 720`), so one row stayed empty and every tile below it sat 116 points
+  too low. After clearing the stored positions the reference lays out `24 + 116 · row` again, which
+  is what the edition does.
+- **Tray**: `tokens.rs` gains `gradient_round_rect_r` (horizontal axis, rounded contour) and
+  `GradientAxis`, because the preview pill paints its gradient as a `bg-gradient-to-r` button
+  background clipped by the rounding — the edition painted an axis-aligned rectangle with an eight
+  point inset, which left a white strip on the left and tilted the diagonal parametrisation. The
+  pill now measures 135,9 × 24,7 points with the dot at `+15`, the globe at `+32` and the text at
+  `+45`; the locale pill is 60,5 wide with a 20 × 14 flag and semibold text; the clock uses
+  `CLOCK_BUTTON_WIDTH = 89,5` (the reference button edge, not the text width), so the tray moves
+  10,5 points right and the date renders in the regular monospace face. Search pill icon 15,5 with
+  the text at `+39` and −0,3 tracking.
+- **Titles**: `dashboard_title`, `accounting_title`, `docs_title` and `purchases_title` follow the
+  reference in all four locales (e.g. `Abrechnungen, BWA & Finanzen`, `SOCDOF Portal &
+  Dokumentation`); catalogue regenerated.
+- **Measured** (both editions captured fresh, DPR 2, frozen clock, same seed): 1280×800 light
+  **1,51** / 99,15 % / band 6,31 and dark **1,52** / 99,21 % / 5,87; 1440×900 **1,27** / 99,31 % /
+  5,37 and **1,34** / 99,37 % / 5,24; 896×961 **1,66** / 99,02 % / 7,65 and **1,69** / 99,06 % /
+  7,62 (round 70: 2,23/2,07, 1,97/1,84 and 2,74/2,38). All six means and, for the first time, all
+  six pixel shares meet the targets.
+- **Open**: the 896×961 taskbar band (7,65 / 7,62 against 7,45 / 7,52) — remaining glyph edges and
+  the calendar pin card — and the `stock` tile, which still opens the product journal instead of the
+  reference's `StockMovesModule`.
+- **Verification**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui -p socdof-core
+  --all-targets -- -D warnings`, `cargo test -p socdof-ui` (479 library tests plus the integration
+  suites 8/10/17/2/12) and `trunk build --release` green. The golden files of the desktop and title
+  scenes were regenerated on purpose: the diff is the palette and the four titles, nothing else.
+- **Evidence**: `docs/artifacts/gui-parity/desktop-71-*`, `ts-71-*`, `rust-71-*` and
+  `desktop-71-metrics.md`.
+
 ## 16.47 Desktop tiles from the reference template list, taskbar row and pills re-measured (2026-11-30)
 
 - **The desktop showed the wrong icon set.** The reference fills the grid from `SETUP_CORE_MODULES`

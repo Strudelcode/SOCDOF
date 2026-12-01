@@ -811,7 +811,7 @@ mod tests {
             painted.contains(state.data.company.as_str()),
             "company missing"
         );
-        assert!(painted.contains("Übersicht"), "title missing");
+        assert!(painted.contains("Unternehmensüberblick"), "title missing");
         assert!(
             painted.contains("Letzte Rechnungen"),
             "invoice list missing"

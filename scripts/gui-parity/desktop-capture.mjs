@@ -99,6 +99,35 @@ async function storeReferenceTheme(page, theme) {
   }, theme);
 }
 
+/**
+ * Password of the seeded reference administrator.
+ *
+ * The reference keeps no persisted session across a reload, so every capture signs in again. The
+ * workspace itself is created once through the reference's own setup wizard (German, business
+ * account, the twelve business apps, company "SOCDOF Demo GmbH", administrator `admin`); the Rust
+ * seed carries the same records.
+ */
+const REFERENCE_PASSWORD = 'Socdof!2026';
+
+/** Signs in on the reference when the lock screen is up and waits for the desktop. */
+async function unlockReference(page, wait) {
+  const locked = await page.evaluate(() => Boolean(document.querySelector('input[type=password]')));
+  if (!locked) {
+    return;
+  }
+  await page.evaluate((password) => {
+    const input = document.querySelector('input[type=password]');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, password);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }, REFERENCE_PASSWORD);
+  await page.click('button[aria-label="Anmelden"]', { force: true });
+  await page
+    .waitForFunction(() => !document.querySelector('input[type=password]'), { timeout: 20000 })
+    .catch(() => {});
+  await page.waitForTimeout(wait);
+}
+
 /** Captures the desktop of the TypeScript reference. */
 export async function captureReference(
   page,
@@ -112,6 +141,7 @@ export async function captureReference(
   await page.reload({ waitUntil: 'load' });
   await freezeClock(page);
   await page.waitForTimeout(wait);
+  await unlockReference(page, wait);
   const isDark = () =>
     page.evaluate(() => document.documentElement.classList.contains('dark'));
   // A running session can rewrite the stored profile while the page unloads, so the tray toggle

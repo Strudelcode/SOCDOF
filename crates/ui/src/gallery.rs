@@ -4127,7 +4127,10 @@ mod tests {
         };
         let output = ctx.run(input, |ctx| gallery(ctx, &mut state));
         let painted = crate::snapshot::signature(&output).join("\n");
-        assert!(painted.contains("Übersicht"), "dashboard title missing");
+        assert!(
+            painted.contains("Unternehmensüberblick"),
+            "dashboard title missing"
+        );
         assert!(
             painted.contains("Letzte Rechnungen"),
             "invoice list missing"
@@ -4270,7 +4273,10 @@ mod tests {
         };
         let output = ctx.run(input, |ctx| gallery(ctx, &mut state));
         let painted = crate::snapshot::signature(&output).join("\n");
-        assert!(painted.contains("Buchhaltung"), "accounting title missing");
+        assert!(
+            painted.contains("Abrechnungen, BWA"),
+            "accounting title missing"
+        );
         assert!(painted.contains("Neue Buchung"), "new button missing");
         assert!(state.accounting_open);
     }

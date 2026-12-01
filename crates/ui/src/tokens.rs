@@ -384,15 +384,50 @@ fn from_oklab(l: f32, a: f32, b: f32) -> Color32 {
 /// the stop colors, which keeps the corners rounded and the blend smooth without an image. Two
 /// stops blend once, three honour the middle one like the legacy `from-… via-… to-…` tiles.
 pub fn gradient_round_rect(painter: &egui::Painter, rect: Rect, rounding: f32, stops: &[Color32]) {
+    rounded_gradient(painter, rect, rounding, stops, GradientAxis::Diagonal);
+}
+
+/// Paints a rounded rectangle with the gradient running left to right (`bg-gradient-to-r`).
+///
+/// The taskbar pills wash horizontally while the icon tiles run diagonally, so the axis has to be
+/// part of the call: parameterising a horizontal gradient by the diagonal tilts it visibly on a wide
+/// pill.
+pub fn gradient_round_rect_r(
+    painter: &egui::Painter,
+    rect: Rect,
+    rounding: f32,
+    stops: &[Color32],
+) {
+    rounded_gradient(painter, rect, rounding, stops, GradientAxis::Horizontal);
+}
+
+/// Direction the stops of a rounded gradient run in.
+#[derive(Clone, Copy)]
+enum GradientAxis {
+    /// `bg-gradient-to-br`: corner to corner.
+    Diagonal,
+    /// `bg-gradient-to-r`: left edge to right edge, constant per column.
+    Horizontal,
+}
+
+/// Paints the rounded gradient mesh shared by the two axes.
+fn rounded_gradient(
+    painter: &egui::Painter,
+    rect: Rect,
+    rounding: f32,
+    stops: &[Color32],
+    axis: GradientAxis,
+) {
     /// Arc segments per corner; enough for a smooth outline at tile size.
     const ARC_STEPS: usize = 6;
     let radius = rounding.max(0.0).min(rect.width().min(rect.height()) * 0.5);
     let diagonal = (rect.width() + rect.height()).max(1.0);
     let color_at = |pos: Pos2| {
-        gradient_color(
-            stops,
-            ((pos.x - rect.min.x) + (pos.y - rect.min.y)) / diagonal,
-        )
+        let t = match axis {
+            GradientAxis::Diagonal => ((pos.x - rect.min.x) + (pos.y - rect.min.y)) / diagonal,
+            GradientAxis::Horizontal => (pos.x - rect.min.x) / rect.width().max(1.0),
+        };
+        gradient_color(stops, t)
     };
     let mut mesh = egui::Mesh::default();
     mesh.vertices.push(egui::epaint::Vertex {
