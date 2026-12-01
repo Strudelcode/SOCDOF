@@ -919,6 +919,19 @@ impl DesktopState {
         self.backup(Some(path))
     }
 
+    /// Audits the configured backup folder without deleting or modifying any archive.
+    pub fn backup_audit(&self) -> CoreResult<backup::BackupAuditReport> {
+        let shell = self.shell()?;
+        let profile = shell.store().company_profile()?;
+        let configured = profile.backup_folder_path.trim();
+        let folder = if configured.is_empty() {
+            default_backup_dir(&shell.paths().database)
+        } else {
+            PathBuf::from(configured)
+        };
+        backup::audit_backups(&folder)
+    }
+
     /// Lists valid backup archives in the configured backup folder.
     ///
     /// Without an explicit profile folder the default `backups/` directory next to the database is
