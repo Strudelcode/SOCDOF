@@ -2336,6 +2336,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
         IconGrid::new(icons)
     };
     let mut shell = ShellState::new();
+    let mut quit_gate = crate::auth::QuitGate::new();
     shell.onboarding = crate::shell::Onboarding::restore(true);
     report.case("desktop", "", |ctx| {
         let mut focus = FocusState::default();
@@ -2349,6 +2350,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
                 shell: &mut shell,
                 store,
                 current_user: None,
+                quit_gate: &mut quit_gate,
             },
             &mut focus,
             &mut icons,
@@ -2371,6 +2373,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
                 shell: &mut shell,
                 store,
                 current_user: None,
+                quit_gate: &mut quit_gate,
             },
             &mut focus,
             &mut icons,
@@ -2392,6 +2395,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
                 shell: &mut shell,
                 store,
                 current_user: None,
+                quit_gate: &mut quit_gate,
             },
             &mut focus,
             &mut icons,
@@ -2414,6 +2418,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
                 shell: &mut shell,
                 store,
                 current_user: None,
+                quit_gate: &mut quit_gate,
             },
             &mut focus,
             &mut icons,
@@ -2436,6 +2441,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
                 shell: &mut shell,
                 store,
                 current_user: None,
+                quit_gate: &mut quit_gate,
             },
             &mut focus,
             &mut icons,
@@ -2458,6 +2464,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
                 shell: &mut shell,
                 store,
                 current_user: None,
+                quit_gate: &mut quit_gate,
             },
             &mut focus,
             &mut icons,
@@ -2480,6 +2487,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
                 shell: &mut shell,
                 store,
                 current_user: None,
+                quit_gate: &mut quit_gate,
             },
             &mut focus,
             &mut icons,
@@ -2502,6 +2510,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
                 shell: &mut shell,
                 store,
                 current_user: None,
+                quit_gate: &mut quit_gate,
             },
             &mut focus,
             &mut icons,
@@ -2525,6 +2534,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
                     shell: &mut shell,
                     store,
                     current_user: None,
+                    quit_gate: &mut quit_gate,
                 },
                 &mut focus,
                 &mut icons,

@@ -126,6 +126,138 @@ pub enum AuthView {
     ChangePassword,
 }
 
+/// Length of the close-button cooldown after a window was closed.
+///
+/// The reference starts it with `startControlsCooldown` (`DesktopWindowWorkspace.tsx:1155`) and uses
+/// `window.setTimeout(..., 2000)`; the user remembered three seconds, the source says two, and the
+/// source wins.
+pub const CONTROLS_COOLDOWN_MS: i64 = 2_000;
+
+/// Guard in front of every path that ends the application.
+///
+/// Closing a window and then hitting the X of the title bar ended the whole application in the Rust
+/// edition, while the reference kept a two second cooldown and answered a click inside it with a
+/// prompt. The guard owns that window, the prompt and the quit confirmation, so the title bar, the
+/// lock screen and the sign-in bar share one behaviour.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct QuitGate {
+    cooldown_until_ms: i64,
+    last_closed_ms: i64,
+    /// The cooldown prompt is open.
+    pub prompt: bool,
+    /// The quit confirmation is open.
+    pub confirm: bool,
+}
+
+impl QuitGate {
+    /// Builds a gate that is not cooling down.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Records a closed window; repeated calls with the same timestamp do nothing.
+    pub fn window_closed(&mut self, at_ms: i64) {
+        if at_ms > self.last_closed_ms {
+            self.last_closed_ms = at_ms;
+            self.cooldown_until_ms = at_ms + CONTROLS_COOLDOWN_MS;
+        }
+    }
+
+    /// Whether the close buttons are cooling down.
+    pub fn cooling(&self, now: i64) -> bool {
+        now < self.cooldown_until_ms
+    }
+
+    /// A close button was pressed: ask, or explain the cooldown while it runs.
+    pub fn request(&mut self, now: i64) {
+        if self.cooling(now) {
+            self.prompt = true;
+        } else {
+            self.confirm = true;
+        }
+    }
+
+    /// Whether any of the guard's dialogs is open.
+    pub fn open(&self) -> bool {
+        self.prompt || self.confirm
+    }
+}
+
+/// Length of the overlay that carries a finished sign-in into the desktop.
+pub const DESKTOP_TRANSITION_MS: i64 = 900;
+
+/// Paints the "preparing the desktop" overlay of a finished sign-in.
+///
+/// The gate fades into the workspace in the reference; the overlay keeps that hand-over visible and
+/// bounded. `progress` runs from 0 to 1 over [`DESKTOP_TRANSITION_MS`], so the overlay empties itself
+/// on wall clock time and a slow or repeated sign-in can never leave it stuck.
+pub fn desktop_transition(
+    ctx: &egui::Context,
+    theme: &crate::theme::Theme,
+    texts: &crate::i18n::UiTexts,
+    progress: f32,
+) {
+    let progress = progress.clamp(0.0, 1.0);
+    let screen = ctx.screen_rect();
+    egui::Area::new(egui::Id::new("socdof-desktop-transition"))
+        .fixed_pos(screen.min)
+        .order(egui::Order::Foreground)
+        .interactable(false)
+        .show(ctx, |ui| {
+            let painter = ui.painter();
+            painter.rect_filled(screen, egui::Rounding::ZERO, theme.palette.background);
+            let card = egui::Rect::from_center_size(screen.center(), egui::Vec2::new(320.0, 168.0));
+            painter.rect(
+                card,
+                egui::Rounding::same(20.0),
+                theme.palette.surface,
+                egui::Stroke::new(1.0_f32, theme.palette.border),
+            );
+            let tile = egui::Rect::from_center_size(
+                egui::Pos2::new(card.center().x, card.top() + 46.0),
+                egui::Vec2::splat(48.0),
+            );
+            crate::tokens::gradient_round_rect(
+                painter,
+                tile,
+                16.0,
+                &[theme.accent.base, theme.accent.hover, theme.accent.base],
+            );
+            crate::icons::Icon::Shield.draw_lucide(
+                painter,
+                egui::Rect::from_center_size(tile.center(), egui::Vec2::splat(22.0)),
+                egui::Color32::WHITE,
+            );
+            painter.text(
+                egui::Pos2::new(card.center().x, card.top() + 92.0),
+                egui::Align2::CENTER_CENTER,
+                texts.get("desktop_preparing"),
+                egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                theme.palette.text_muted,
+            );
+            // Indeterminate bar: a third of the track sweeps from left to right.
+            let track = egui::Rect::from_min_size(
+                egui::Pos2::new(card.left() + 32.0, card.bottom() - 44.0),
+                egui::Vec2::new(card.width() - 64.0, 6.0),
+            );
+            painter.rect_filled(
+                track,
+                egui::Rounding::same(3.0),
+                crate::tokens::with_alpha(theme.palette.text_muted, 36),
+            );
+            let span = track.width() * 0.36;
+            let travel = (track.width() - span) * progress;
+            painter.rect_filled(
+                egui::Rect::from_min_size(
+                    egui::Pos2::new(track.left() + travel, track.top()),
+                    egui::Vec2::new(span, track.height()),
+                ),
+                egui::Rounding::same(3.0),
+                theme.accent.base,
+            );
+        });
+}
+
 /// State of the login and lock screens.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AuthState {
@@ -153,8 +285,8 @@ pub struct AuthState {
     pub locked_until: Option<i64>,
     /// End of the sign-in loading screen, zero when no sign-in is running.
     pub signing_in_until: i64,
-    /// Whether the close button of the sign-in screen asks before quitting.
-    pub quit_confirm: bool,
+    /// Cooldown and dialogs of the close buttons.
+    pub quit_gate: QuitGate,
     /// Whether the sign-in form is in the "other user" mode of the legacy screen.
     pub other_user: bool,
     /// Catalogue key of the last error.
@@ -393,7 +525,7 @@ impl AuthState {
         self.status = None;
         self.back = false;
         self.signing_in_until = 0;
-        self.quit_confirm = false;
+        self.quit_gate = QuitGate::new();
         self.other_user = false;
     }
 
@@ -419,7 +551,7 @@ impl AuthState {
         self.setup_skip_extras = false;
         self.wallpaper_picked = false;
         self.signing_in_until = 0;
-        self.quit_confirm = false;
+        self.quit_gate = QuitGate::new();
         self.other_user = false;
         self.avatar = None;
         self.setup_apps.clear();
@@ -1194,8 +1326,8 @@ pub fn auth(
         state.note_activity(now);
     }
     if ctx.input(|input| input.key_pressed(Key::Escape)) {
-        if state.quit_confirm {
-            state.quit_confirm = false;
+        if state.quit_gate.open() {
+            state.quit_gate = crate::auth::QuitGate::new();
         } else {
             match state.view {
                 AuthView::Login | AuthView::Setup if state.allow_exit => state.back = true,
@@ -1702,41 +1834,7 @@ fn lock_screen(
         });
     });
 
-    // Window controls and the language selector share the top right corner, like the legacy lock
-    // screen; it has no close button because the session stays alive.
     let screen = ui.ctx().screen_rect();
-    egui::Area::new(egui::Id::new("socdof-lock-language"))
-        .fixed_pos(Pos2::new(screen.right() - 256.0, screen.top() + 16.0))
-        .order(egui::Order::Foreground)
-        .show(ui.ctx(), |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                if crate::components::icon_button(
-                    ui,
-                    theme,
-                    focus,
-                    Icon::Minimize,
-                    texts.get("desktop_minimize_app"),
-                )
-                .activated
-                {
-                    ui.ctx()
-                        .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                }
-                if crate::components::icon_button(
-                    ui,
-                    theme,
-                    focus,
-                    Icon::Maximize,
-                    texts.get("desktop_enter_fullscreen"),
-                )
-                .activated
-                {
-                    crate::desktop::toggle_fullscreen(ui.ctx());
-                }
-                crate::auth_screens::language_selector(ui, theme, texts, state);
-            });
-        });
 
     // Bottom account strip: every active account and the "switch user" tile. Selecting another
     // account keeps the session and only changes which password the form unlocks.
@@ -1858,8 +1956,8 @@ fn lock_screen(
     // still be minimised, switched to fullscreen or quit without unlocking it first. Without the
     // bar the lock screen was a dead end with no way out of the running app.
     let controls_screen = ui.ctx().screen_rect();
-    crate::auth_screens::window_controls(ui, theme, texts, focus, state, controls_screen);
-    crate::auth_screens::quit_confirmation(ui, theme, texts, focus, state);
+    crate::auth_screens::window_controls(ui, theme, texts, focus, state, controls_screen, now);
+    crate::auth_screens::quit_gate_modal(ui.ctx(), theme, texts, focus, &mut state.quit_gate);
 
     if let Some(user_id) = quick_switch {
         let _ = state.quick_switch_to(store, user_id, now);

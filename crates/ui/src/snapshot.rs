@@ -1140,6 +1140,7 @@ fn capture_desktop(
     let mut calculator = crate::calculator::CalculatorWindow::new();
     let mut widget_layer = crate::widgets::WidgetLayer::new();
     let mut textwerk = crate::textwerk::TextwerkState::new();
+    let mut quit_gate = crate::auth::QuitGate::new();
     let mut output = None;
     for _ in 0..2 {
         let input = RawInput {
@@ -1159,6 +1160,7 @@ fn capture_desktop(
                         shell: &mut shell,
                         store: &store,
                         current_user: None,
+                        quit_gate: &mut quit_gate,
                     },
                     &mut focus,
                     &mut icons,
@@ -1208,6 +1210,7 @@ fn capture_desktop(
                         shell: &mut shell,
                         store: &store,
                         current_user: None,
+                        quit_gate: &mut quit_gate,
                     },
                     &mut focus,
                     &mut icons,

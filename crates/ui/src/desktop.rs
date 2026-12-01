@@ -339,6 +339,11 @@ impl WindowManager {
         self.pending_close.is_some() || self.pending_open.is_some()
     }
 
+    /// Timestamp of the window that was closed last, used by the close-button cooldown.
+    pub fn last_closed_at(&self) -> Option<i64> {
+        self.last_closed.map(|(_, at)| at)
+    }
+
     /// App waiting for a close confirmation.
     pub fn pending_close(&self) -> Option<AppId> {
         self.pending_close
@@ -1806,6 +1811,8 @@ pub struct DesktopFrame<'a> {
     pub store: &'a SocdofStore,
     /// Signed-in account, marked in the start menu's user switcher.
     pub current_user: Option<uuid::Uuid>,
+    /// Cooldown and dialogs shared with the sign-in and lock screen close buttons.
+    pub quit_gate: &'a mut crate::auth::QuitGate,
 }
 
 /// Where imported files should be filed.
@@ -2393,6 +2400,62 @@ fn preview_pill(painter: &egui::Painter, theme: &Theme, bar: Rect, right: f32, l
     rect.left()
 }
 
+/// What a tray button does.
+///
+/// Every painted button carries one of these, so a button can never be silent: either it has an
+/// action or it is drawn as unavailable (`SoundUnavailable`) and says so in its tooltip. A test pins
+/// the table down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrayAction {
+    /// The browser edition has no audio output, so the speaker shows the muted state only.
+    SoundUnavailable,
+    /// Switches between the light and the dark appearance.
+    ToggleTheme,
+    /// Toggles the native fullscreen mode.
+    ToggleFullscreen,
+}
+
+/// The three tray buttons of the reference, left to right.
+#[allow(clippy::type_complexity)]
+pub fn tray_buttons(
+    dark: bool,
+    fullscreen: bool,
+    muted_color: Color32,
+) -> [(Icon, &'static str, TrayAction, Color32); 3] {
+    [
+        (
+            Icon::SpeakerOff,
+            "socdof-taskbar-sound",
+            TrayAction::SoundUnavailable,
+            muted_color,
+        ),
+        (
+            if dark { Icon::Sun } else { Icon::Moon },
+            "socdof-taskbar-theme",
+            TrayAction::ToggleTheme,
+            if dark {
+                Color32::from_rgb(0xfb, 0xbf, 0x24)
+            } else {
+                Color32::from_rgb(0x4f, 0x46, 0xe5)
+            },
+        ),
+        (
+            if fullscreen {
+                Icon::Minimize
+            } else {
+                Icon::Expand
+            },
+            "socdof-taskbar-fullscreen",
+            TrayAction::ToggleFullscreen,
+            if fullscreen {
+                Color32::from_rgb(0x10, 0xb9, 0x81)
+            } else {
+                muted_color
+            },
+        ),
+    ]
+}
+
 /// Paints the right cluster of the reference tray and returns its left edge.
 ///
 /// Right to left that is the clock, the fullscreen toggle, the theme toggle, the sound toggle, the
@@ -2443,32 +2506,10 @@ fn tray_cluster(
     let preview_right = locale_left - GAP;
     let preview_left = preview_right - preview_width;
 
-    let buttons = [
-        (Icon::SpeakerOff, "socdof-taskbar-sound", muted_color),
-        (
-            if dark { Icon::Sun } else { Icon::Moon },
-            "socdof-taskbar-theme",
-            if dark {
-                Color32::from_rgb(0xfb, 0xbf, 0x24)
-            } else {
-                Color32::from_rgb(0x4f, 0x46, 0xe5)
-            },
-        ),
-        (
-            if fullscreen {
-                Icon::Minimize
-            } else {
-                Icon::Expand
-            },
-            "socdof-taskbar-fullscreen",
-            if fullscreen {
-                Color32::from_rgb(0x10, 0xb9, 0x81)
-            } else {
-                muted_color
-            },
-        ),
-    ];
-    for (index, (icon, id, color)) in buttons.into_iter().enumerate() {
+    for (index, (icon, id, action, color)) in tray_buttons(dark, fullscreen, muted_color)
+        .into_iter()
+        .enumerate()
+    {
         let rect = Rect::from_min_size(
             Pos2::new(
                 buttons_left + index as f32 * (BUTTON + GAP),
@@ -2476,9 +2517,16 @@ fn tray_cluster(
             ),
             Vec2::splat(BUTTON),
         );
+        // The browser edition has no audio, so the speaker is a status, not a button: it never
+        // reacts to hover or click and says why instead of swallowing the click.
+        let available = !matches!(action, TrayAction::SoundUnavailable);
         let id = Id::new(id);
-        let response = ui.interact(rect, id, Sense::click());
-        if response.hovered() {
+        let response = if available {
+            ui.interact(rect, id, Sense::click())
+        } else {
+            ui.interact(rect, id, Sense::hover())
+        };
+        if available && response.hovered() {
             painter.rect(
                 rect,
                 Rounding::same(8.0),
@@ -2493,15 +2541,23 @@ fn tray_cluster(
         icon.draw_lucide(
             &painter,
             Rect::from_center_size(rect.center(), Vec2::splat(16.0)),
-            color,
+            if available {
+                color
+            } else {
+                with_alpha(color, 110)
+            },
         );
-        let clicked = response.clicked();
-        response.on_hover_text(texts.get("taskbar_status"));
+        let clicked = available && response.clicked();
+        response.on_hover_text(if available {
+            texts.get("taskbar_status")
+        } else {
+            texts.get("taskbar_sound_unavailable")
+        });
         if clicked {
-            if id == Id::new("socdof-taskbar-fullscreen") {
-                toggle_fullscreen(ui.ctx());
-            } else if id == Id::new("socdof-taskbar-theme") {
-                outcome.toggle_theme = true;
+            match action {
+                TrayAction::ToggleFullscreen => toggle_fullscreen(ui.ctx()),
+                TrayAction::ToggleTheme => outcome.toggle_theme = true,
+                TrayAction::SoundUnavailable => {}
             }
         }
     }
@@ -2814,6 +2870,7 @@ fn desktop_impl(
         shell,
         store,
         current_user,
+        quit_gate,
     } = frame;
     crate::parity::begin_frame();
     let screen = ctx.screen_rect();
@@ -4044,7 +4101,9 @@ fn desktop_impl(
             }
         }
         if control.close {
-            outcome.lock = true;
+            // The reference's X does not end the app on a single click after a window was closed:
+            // it shows the cooldown prompt first (`DesktopWindowWorkspace.tsx:2491`).
+            quit_gate.request(now);
         }
     }
 
@@ -4199,9 +4258,14 @@ fn desktop_impl(
 
     // The legacy desktop has no floating back button: Escape and the start menu's "close desktop"
     // entry leave the desktop, and the top right corner belongs to the window controls.
-    if !dialog && !shell.overlay_open() && focus.escape() {
+    if !dialog && !shell.overlay_open() && focus.escape() && !quit_gate.open() {
         outcome.back = true;
     }
+    // Closing a window starts the cooldown of every close button, like the reference.
+    if let Some(at) = windows.last_closed_at() {
+        quit_gate.window_closed(at);
+    }
+    crate::auth_screens::quit_gate_modal(ctx, theme, texts, focus, quit_gate);
     outcome
 }
 
@@ -7822,6 +7886,7 @@ mod tests {
             time: Some(1.0),
             ..Default::default()
         };
+        let mut quit_gate = crate::auth::QuitGate::new();
         let mut rendered_apps = Vec::new();
         let output = ctx.run(input, |ctx| {
             focus.begin_frame(ctx);
@@ -7834,6 +7899,7 @@ mod tests {
                     shell: &mut shell,
                     store: &store,
                     current_user: None,
+                    quit_gate: &mut quit_gate,
                 },
                 &mut focus,
                 &mut icons,

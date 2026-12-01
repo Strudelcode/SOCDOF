@@ -68,6 +68,9 @@ use wasm_bindgen::JsCast;
 /// Accent of the first start; the appearance settings change it later.
 const DEFAULT_ACCENT: &str = "indigo";
 
+/// Length of the "preparing the desktop" overlay after a completed sign-in.
+const DESKTOP_TRANSITION_MS: i64 = 900;
+
 /// Whether the browser prefers a dark colour scheme (`prefers-color-scheme`).
 fn prefers_dark() -> bool {
     web_sys::window()
@@ -107,6 +110,8 @@ struct WebApp {
     windows: WindowManager,
     /// Taskbar, start menu, palette, tray and wallpapers.
     shell: ShellState,
+    /// End of the "preparing the desktop" overlay after a completed sign-in, zero when idle.
+    desktop_transition_until: i64,
     /// Module screen that is open instead of the desktop.
     open: Option<AppId>,
     /// Dashboard, loaded from the store when the screen opens.
@@ -197,6 +202,7 @@ impl WebApp {
             icons,
             windows: WindowManager::default(),
             shell,
+            desktop_transition_until: 0,
             open: None,
             dashboard: None,
             contacts: ContactsState::new(),
@@ -969,6 +975,16 @@ impl WebApp {
     }
 
     /// Draws the desktop and handles the app that was launched from it.
+    /// Draws the "preparing the desktop" overlay of a finished sign-in.
+    ///
+    /// The reference fades its gate into the workspace; the overlay keeps that hand-over visible and
+    /// carries the first slow frames of the store, so the desktop never snaps in.
+    fn render_desktop_transition(&self, ctx: &Context, theme: &Theme, texts: &UiTexts, now: i64) {
+        let elapsed = (now - (self.desktop_transition_until - DESKTOP_TRANSITION_MS)) as f32
+            / DESKTOP_TRANSITION_MS as f32;
+        socdof_ui::auth::desktop_transition(ctx, theme, texts, elapsed);
+    }
+
     fn render_desktop(&mut self, ctx: &Context, theme: &Theme, texts: &UiTexts, now: i64) {
         if let Ok(profile) = self.store.company_profile() {
             self.shell.clock = ClockSettings::from_profile(&profile);
@@ -981,6 +997,7 @@ impl WebApp {
                 shell: &mut self.shell,
                 store: &self.store,
                 current_user: self.auth.user.as_ref().map(|user| user.id),
+                quit_gate: &mut self.auth.quit_gate,
             },
             &mut self.focus,
             &mut self.icons,
@@ -1132,6 +1149,14 @@ impl eframe::App for WebApp {
         // Keep frames coming so the debounced save runs without further user input.
         ctx.request_repaint_after(std::time::Duration::from_millis(400));
 
+        // A finished sign-in opens the desktop. The overlay carries that jump: the gate does not snap
+        // into the workspace, and a slow session start (large store, cold IndexedDB) still shows the
+        // app making progress instead of a frozen form.
+        if self.signed_in() && self.desktop_transition_until == 0 {
+            self.desktop_transition_until = now + DESKTOP_TRANSITION_MS;
+            ctx.request_repaint();
+        }
+
         if self.signed_in() {
             if ctx.input(|input| !input.events.is_empty()) {
                 self.auth.note_activity(now);
@@ -1207,6 +1232,12 @@ impl eframe::App for WebApp {
             self.render_screen(ctx, &theme, &texts, now);
         } else {
             self.render_desktop(ctx, &theme, &texts, now);
+        }
+        if self.desktop_transition_until > now {
+            self.render_desktop_transition(ctx, &theme, &texts, now);
+            ctx.request_repaint();
+        } else if self.desktop_transition_until != 0 {
+            self.desktop_transition_until = 0;
         }
         self.focus.finish_frame();
         let user_acted = ctx.input(|input| {

@@ -757,3 +757,35 @@ eingefrorene Uhr `2026-11-30T02:52:33Z`, Zeitzone `America/New_York`, gleicher S
   0,5-Punkt-Verschiebung und die Uhrkante).
 - Belege: `docs/artifacts/gui-parity/desktop-72-*`, `rust-72-*` und
   `docs/artifacts/gui-parity/desktop-72-metrics.md`.
+
+## Runde 73 · Beenden-Sperre, Anmelde-Übergang, Tray, Sperrbildschirm (2026-12-01)
+
+- **Neu**: `QuitGate` (in `crates/ui/src/auth.rs`) besitzt Cooldown, Hinweis und Rückfrage; die
+  Titelleiste des Desktop, die Anmelde-Leiste und die Sperrbildschirm-Leiste teilen es über
+  `AuthState::quit_gate`. Cooldown 2 000 ms (`CONTROLS_COOLDOWN_MS`); der Nutzer sprach von drei
+  Sekunden, die Referenz (`startControlsCooldown`, `DesktopWindowWorkspace.tsx:1155`) sagt zwei — die
+  Referenz gilt. Ablauf: erster Klick öffnet die Rückfrage, ein Klick während der Sperrzeit öffnet
+  stattdessen den Hinweis, der wiederum zur Rückfrage führt; „Schliessen“ beendet die App.
+- **Behoben**: Der Sperrbildschirm hatte keine Möglichkeit, die App zu verlassen (der X fehlte),
+  zeichnete seinen Kopf aber doppelt (eigene Kopf-Leiste plus `window_controls`) und schob die
+  Sprachpille über den X-Knopf. Jetzt gibt es eine Leiste — minimieren, Vollbild, X, Sprachchip —
+  der Chip sitzt in einem eigenen 150-Punkte-Slot, damit er mit längeren Übersetzungen nicht mehr
+  unter die Knöpfe wandert.
+- **Anmelde-Übergang**: `auth::desktop_transition` zeichnet 900 ms lang Karte, Marke und
+  Fortschrittsbalken über dem Desktop; die Dauer läuft auf der Uhr, ein abgebrochener oder doppelter
+  Login kann den Übergang also nicht hängen lassen. Belegt im Browser: `chrome-transition-*`.
+- **Tray**: `tray_buttons()` liefert je Knopf eine `TrayAction`; ein Knopf ohne Wirkung kann damit
+  nicht mehr entstehen. Der Lautsprecher ist als nicht verfügbar dargestellt (gedimmt, ohne
+  Hover/Ziel, Tooltip `taskbar_sound_unavailable`), weil diese Edition keine Audio-Ausgabe hat.
+- **Abgesichert**: `crates/ui/tests/desktop_chrome.rs` — Cooldown-Fenster, Hinweis auf Anmelde- und
+  Sperrbildschirm, Tray-Tabelle und Übergang; sechs neue Goldens `tests/golden/chrome-*.txt`
+  (Löschen/Schreiben nur mit `UPDATE_CHROME_SNAPSHOTS=1`), bestehende Goldens unverändert.
+- **Geprüft**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui -p socdof-web --all-targets
+  -- -D warnings`, `cargo test -p socdof-ui --test desktop_chrome` (5), `--test wizard` (13),
+  `--test keyboard` (10), `--test forms`, `--test visual` (2, Goldens unverändert) und
+  `trunk build --release` grün.
+- **Belege**: `docs/artifacts/gui-parity/chrome-tray-{light,dark}.png`,
+  `chrome-lock-{light,dark}.png`, `chrome-lock-quit-{light,dark}.png`,
+  `chrome-transition-{light,dark}.png`.
+- **Offen**: Der Hinweis-Dialog im Browser ist nicht als Aufnahme belegt (nur als Golden und Test);
+  die Einstellungen als nächster App-Block sind unverändert.

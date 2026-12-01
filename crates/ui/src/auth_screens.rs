@@ -697,7 +697,7 @@ pub fn login(
         }
     }
 
-    window_controls(ui, theme, texts, focus, state, screen);
+    window_controls(ui, theme, texts, focus, state, screen, now);
     if let Some(username) = switch_to {
         state.other_user = false;
         state.begin_switch(&username);
@@ -719,25 +719,41 @@ pub fn login(
     if recover {
         state.begin_recovery(store);
     }
-    quit_confirmation(ui, theme, texts, focus, state);
+    quit_gate_modal(ui.ctx(), theme, texts, focus, &mut state.quit_gate);
 }
 
 /// Asks before the close button of the sign-in or the lock screen ends the application.
-pub(crate) fn quit_confirmation(
-    ui: &mut egui::Ui,
+pub(crate) fn quit_gate_modal(
+    ctx: &egui::Context,
     theme: &Theme,
     texts: &UiTexts,
     focus: &mut FocusState,
-    state: &mut AuthState,
+    gate: &mut crate::auth::QuitGate,
 ) {
-    if !state.quit_confirm {
+    if !gate.open() {
         return;
     }
-    let screen = ui.ctx().screen_rect();
-    egui::Area::new(egui::Id::new("socdof-quit-confirm"))
+    // The cooldown hint is the reference's `desktop.close_cooldown_prompt`: it explains why the X did
+    // not close anything and offers the confirmation anyway, like the legacy prompt.
+    let prompt = gate.prompt;
+    let title = if prompt {
+        texts.get("desktop_close_cooldown_prompt")
+    } else {
+        texts.get("desktop_quit_confirm_title")
+    };
+    let area_id = if prompt {
+        "socdof-cooldown-prompt"
+    } else {
+        "socdof-quit-confirm"
+    };
+    let screen = ctx.screen_rect();
+    let mut close_app = false;
+    let mut open_confirm = false;
+    let mut dismiss = false;
+    egui::Area::new(egui::Id::new(area_id))
         .fixed_pos(screen.min)
         .order(egui::Order::Foreground)
-        .show(ui.ctx(), |ui| {
+        .show(ctx, |ui| {
             ui.allocate_ui_with_layout(
                 Vec2::new(screen.width(), 0.0),
                 Layout::top_down(Align::Min),
@@ -751,7 +767,7 @@ pub(crate) fn quit_confirmation(
                         ui.add_space((screen.height() * 0.36).max(40.0));
                         kit::card(ui, theme, 340.0, 18.0, |ui| {
                             ui.label(
-                                RichText::new(texts.get("desktop_quit_confirm_title"))
+                                RichText::new(title)
                                     .size(14.0)
                                     .family(crate::theme::semibold())
                                     .color(theme.palette.text),
@@ -765,11 +781,15 @@ pub(crate) fn quit_confirmation(
                                     Icon::Close,
                                     texts.get("desktop_quit_confirm_yes"),
                                 ) {
-                                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                                    if prompt {
+                                        open_confirm = true;
+                                    } else {
+                                        close_app = true;
+                                    }
                                 }
                                 if kit::link(ui, theme, focus, texts.get("desktop_quit_confirm_no"))
                                 {
-                                    state.quit_confirm = false;
+                                    dismiss = true;
                                 }
                             });
                         });
@@ -777,6 +797,18 @@ pub(crate) fn quit_confirmation(
                 },
             );
         });
+    if dismiss {
+        gate.prompt = false;
+        gate.confirm = false;
+    }
+    if open_confirm {
+        gate.prompt = false;
+        gate.confirm = true;
+    }
+    if close_app {
+        gate.confirm = false;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
 }
 
 /// Window controls and the language selector in the top right corner.
@@ -792,13 +824,24 @@ pub(crate) fn window_controls(
     focus: &mut FocusState,
     state: &mut AuthState,
     screen: Rect,
+    now: i64,
 ) {
-    egui::Area::new(egui::Id::new("socdof-login-language"))
-        .fixed_pos(Pos2::new(screen.right() - 256.0, screen.top() + 16.0))
+    // The language chip grows with its translation and the combo box paints wider than it reserves,
+    // so it owns a fixed slot at the right edge and the controls start left of that slot. Sharing
+    // one row let the chip slide over the close button of the lock screen.
+    const CHIP_SLOT: f32 = 150.0;
+    const MARGIN: f32 = 24.0;
+    const GAP: f32 = 8.0;
+    const CONTROLS_WIDTH: f32 = 3.0 * crate::tokens::CONTROL_HEIGHT + 2.0 * GAP;
+    egui::Area::new(egui::Id::new("socdof-login-controls"))
+        .fixed_pos(Pos2::new(
+            screen.right() - MARGIN - CHIP_SLOT - GAP - CONTROLS_WIDTH,
+            screen.top() + 16.0,
+        ))
         .order(egui::Order::Foreground)
         .show(ui.ctx(), |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = GAP;
                 if crate::components::icon_button(
                     ui,
                     theme,
@@ -832,10 +875,22 @@ pub(crate) fn window_controls(
                 )
                 .activated
                 {
-                    state.quit_confirm = true;
+                    state.quit_gate.request(now);
                 }
-                language_selector(ui, theme, texts, state);
             });
+        });
+    egui::Area::new(egui::Id::new("socdof-login-language"))
+        .fixed_pos(Pos2::new(
+            screen.right() - MARGIN - CHIP_SLOT,
+            screen.top() + 16.0,
+        ))
+        .order(egui::Order::Foreground)
+        .show(ui.ctx(), |ui| {
+            ui.allocate_ui_with_layout(
+                Vec2::new(CHIP_SLOT, crate::tokens::CONTROL_HEIGHT),
+                Layout::right_to_left(Align::Center),
+                |ui| language_selector(ui, theme, texts, state),
+            );
         });
 }
 

@@ -109,6 +109,9 @@ enum Scene {
     AuthLoginLocked,
     AuthSigningIn,
     AuthQuitConfirm,
+    AuthCloseCooldown,
+    AuthLockedCooldown,
+    AuthTransition,
     AuthLocked,
     AuthLanguage,
     AuthWelcome,
@@ -209,6 +212,9 @@ impl Scene {
             Scene::AuthLoginLocked => "auth-login-locked".to_string(),
             Scene::AuthSigningIn => "auth-signing-in".to_string(),
             Scene::AuthQuitConfirm => "auth-quit-confirm".to_string(),
+            Scene::AuthCloseCooldown => "auth-close-cooldown".to_string(),
+            Scene::AuthLockedCooldown => "auth-locked-cooldown".to_string(),
+            Scene::AuthTransition => "auth-transition".to_string(),
             Scene::AuthLocked => "auth-locked".to_string(),
             Scene::AuthLanguage => "auth-language".to_string(),
             Scene::AuthWelcome => "auth-welcome".to_string(),
@@ -303,6 +309,9 @@ impl Scene {
             Scene::AuthLoginLocked => "Login · lockout countdown".to_string(),
             Scene::AuthSigningIn => "Login · signing in".to_string(),
             Scene::AuthQuitConfirm => "Login · close confirmation".to_string(),
+            Scene::AuthCloseCooldown => "Login · close cooldown hint".to_string(),
+            Scene::AuthLockedCooldown => "Lock screen · close cooldown hint".to_string(),
+            Scene::AuthTransition => "Login · preparing the desktop".to_string(),
             Scene::AuthLocked => "Lock screen".to_string(),
             Scene::AuthLanguage => "First-run language".to_string(),
             Scene::AuthWelcome => "First-run welcome".to_string(),
@@ -359,6 +368,8 @@ impl Scene {
             | Scene::AuthLoginLocked
             | Scene::AuthSigningIn
             | Scene::AuthQuitConfirm
+            | Scene::AuthCloseCooldown
+            | Scene::AuthLockedCooldown
             | Scene::AuthLocked
             | Scene::AuthUnlocked
             | Scene::AuthParityLogin
@@ -421,6 +432,7 @@ impl Scene {
         state.therapie.status = None;
         state.therapie.view = socdof_ui::therapie::TherapieView::List;
         state.auth_open = false;
+        state.transition_preview = None;
         state.auth.back = false;
         state.auth.allow_exit = false;
         state.drawer_open = false;
@@ -1046,7 +1058,29 @@ impl Scene {
             }
             Scene::AuthQuitConfirm => {
                 state.auth.show_login();
-                state.auth.quit_confirm = true;
+                state.auth.quit_gate.confirm = true;
+                state.auth_open = true;
+            }
+            Scene::AuthCloseCooldown => {
+                // A window was closed a moment ago, so the X explains the cooldown instead of
+                // quitting (`startControlsCooldown`, 2000 ms).
+                state.auth.show_login();
+                let now = socdof_core::now_millis();
+                state.auth.quit_gate.window_closed(now);
+                state.auth.quit_gate.request(now);
+                state.auth_open = true;
+            }
+            Scene::AuthLockedCooldown => {
+                let now = socdof_core::now_millis();
+                state.auth.lock(now);
+                state.auth.quit_gate.window_closed(now);
+                state.auth.quit_gate.request(now);
+                state.auth_open = true;
+            }
+            Scene::AuthTransition => {
+                state.auth.show_login();
+                state.auth.username = "admin".to_string();
+                state.transition_preview = Some(0.55);
                 state.auth_open = true;
             }
             Scene::AuthLocked => {
@@ -1351,6 +1385,9 @@ fn scenes() -> Vec<Scene> {
         Scene::AuthLoginLocked,
         Scene::AuthSigningIn,
         Scene::AuthQuitConfirm,
+        Scene::AuthCloseCooldown,
+        Scene::AuthLockedCooldown,
+        Scene::AuthTransition,
         Scene::AuthLocked,
         Scene::AuthLanguage,
         Scene::AuthWelcome,

@@ -599,6 +599,8 @@ pub struct GalleryState {
     pub auth: AuthState,
     /// Whether the authentication screen is shown instead of the gallery.
     pub auth_open: bool,
+    /// Progress of the "preparing the desktop" overlay, `None` outside of previews.
+    pub transition_preview: Option<f32>,
     /// Database backing the UI; in-memory for gallery fixtures and persistent for the desktop host.
     pub store: Store,
 }
@@ -830,6 +832,7 @@ impl GalleryState {
             therapie_open: false,
             auth: auth_state,
             auth_open: !seed_demo_data,
+            transition_preview: None,
             store,
         })
     }
@@ -1188,6 +1191,9 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             &state.store,
             now,
         );
+        if let Some(progress) = state.transition_preview {
+            crate::auth::desktop_transition(ctx, &theme, &texts, progress);
+        }
         // The wizard collects language, appearance, accent and layout; apply them immediately
         // and persist the account preferences so they survive the next application start.
         if let Some(language) = state.auth.language_choice.take() {
@@ -1388,6 +1394,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                 shell: &mut state.shell,
                 store: &state.store,
                 current_user: state.auth.user.as_ref().map(|user| user.id),
+                quit_gate: &mut state.auth.quit_gate,
             },
             &mut state.focus,
             &mut state.desktop_pinned,

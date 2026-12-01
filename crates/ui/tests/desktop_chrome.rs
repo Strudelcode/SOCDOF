@@ -1,0 +1,234 @@
+//! Close-button cooldown, lock screen bar, tray buttons and the sign-in hand-over.
+//!
+//! These four surfaces were without visual cover: the X could end the application on a single click,
+//! the lock screen had no way out, the speaker in the tray swallowed every click and the gate snapped
+//! into the workspace. The scenes below compare the settled frames against their own goldens
+//! (`tests/golden/chrome-*.txt`, created with `UPDATE_CHROME_SNAPSHOTS=1`), the logic tests pin the
+//! reference's two second cooldown and the tray action table.
+
+use std::fs;
+use std::path::PathBuf;
+
+use socdof_core::domain::settings::Language;
+use socdof_core::store::Store;
+use socdof_ui::auth::{
+    auth, desktop_transition, AuthState, QuitGate, CONTROLS_COOLDOWN_MS, DESKTOP_TRANSITION_MS,
+};
+use socdof_ui::desktop::{tray_buttons, TrayAction};
+use socdof_ui::focus::FocusState;
+use socdof_ui::i18n::UiTexts;
+use socdof_ui::snapshot::signature;
+use socdof_ui::theme::{headless_context, Appearance, Theme};
+
+const NOW: i64 = 1_000_000;
+
+fn golden_path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("golden")
+        .join(name)
+}
+
+/// Compares one settled frame against its golden, creating it only when asked to.
+///
+/// Existing goldens stay untouched unless `UPDATE_CHROME_SNAPSHOTS=1` is set, so a regression fails
+/// instead of being accepted.
+fn assert_golden(name: &str, lines: &[String]) {
+    let path = golden_path(name);
+    let current = lines.join("\n");
+    if std::env::var_os("UPDATE_CHROME_SNAPSHOTS").is_some() {
+        fs::write(&path, &current).expect("write golden");
+        return;
+    }
+    let saved = fs::read_to_string(&path)
+        .unwrap_or_else(|_| panic!("missing golden {name}; run UPDATE_CHROME_SNAPSHOTS=1"));
+    assert_eq!(saved, current, "the frame of {name} changed");
+}
+
+/// The login screen with a freshly opened account, painted twice so the layout has settled.
+fn auth_frame(
+    store: &Store,
+    appearance: Appearance,
+    state: &mut AuthState,
+    transition: Option<f32>,
+) -> Vec<String> {
+    let ctx = headless_context();
+    let theme = Theme::new(appearance, "indigo");
+    let texts = UiTexts::embedded(Language::De).expect("embedded catalogue");
+    let mut focus = FocusState::default();
+    let mut output = None;
+    for _ in 0..2 {
+        output = Some(ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(900.0, 820.0),
+                )),
+                time: Some(1.0),
+                ..Default::default()
+            },
+            |ctx| {
+                theme.apply(ctx);
+                focus.begin_frame(ctx);
+                auth(ctx, &theme, &texts, &mut focus, state, store, NOW);
+                if let Some(progress) = transition {
+                    desktop_transition(ctx, &theme, &texts, progress);
+                }
+                focus.finish_frame();
+            },
+        ));
+    }
+    signature(&output.expect("frame"))
+}
+
+fn signed_in_state(store: &Store) -> AuthState {
+    socdof_ui::seed_users(store).expect("seed users");
+    AuthState::signed_in(store, "admin", "Socdof2026!", NOW).expect("signed in")
+}
+
+/// The reference starts the cooldown with `startControlsCooldown` and clears it after 2000 ms
+/// (`DesktopWindowWorkspace.tsx:1155`); the user remembered three seconds, the source is the
+/// reference. A click inside the window only shows the hint, afterwards the confirmation opens.
+#[test]
+fn the_close_button_keeps_the_two_second_cooldown_of_the_reference() {
+    assert_eq!(CONTROLS_COOLDOWN_MS, 2_000, "reference cooldown");
+    let mut gate = QuitGate::new();
+    gate.window_closed(NOW);
+    assert!(gate.cooling(NOW), "the cooldown starts with the closing");
+    assert!(
+        gate.cooling(NOW + 1_999),
+        "still cooling one tick before the end"
+    );
+    assert!(!gate.cooling(NOW + 2_000), "free again after two seconds");
+
+    gate.request(NOW + 500);
+    assert!(
+        gate.prompt,
+        "a click inside the window explains the cooldown"
+    );
+    assert!(!gate.confirm, "and does not offer the quit confirmation");
+
+    // Turning the hint into the confirmation happens from the hint's own button, not from the X.
+    gate.prompt = false;
+    gate.request(NOW + 2_100);
+    assert!(
+        gate.confirm,
+        "after the cooldown the X asks before quitting"
+    );
+    assert!(!gate.prompt);
+}
+
+/// The hint has to be readable: the login screen paints it instead of the confirmation.
+#[test]
+fn the_login_screen_paints_the_cooldown_hint() {
+    let store = Store::open_in_memory().expect("store");
+    for appearance in [Appearance::Light, Appearance::Dark] {
+        let mut state = signed_in_state(&store);
+        state.show_login();
+        state.quit_gate.window_closed(NOW);
+        state.quit_gate.request(NOW + 10);
+        let lines = auth_frame(&store, appearance, &mut state, None);
+        let hint = UiTexts::embedded(Language::De)
+            .expect("catalogue")
+            .get("desktop_close_cooldown_prompt")
+            .to_string();
+        assert!(
+            lines.iter().any(|line| line.contains(&hint)),
+            "the cooldown hint is painted ({appearance:?})"
+        );
+        let suffix = match appearance {
+            Appearance::Light => "light",
+            Appearance::Dark => "dark",
+        };
+        assert_golden(&format!("chrome-close-cooldown-{suffix}.txt"), &lines);
+    }
+}
+
+/// The lock screen keeps the same bar, so its X has to cool down and explain itself as well.
+#[test]
+fn the_lock_screen_paints_the_cooldown_hint() {
+    let store = Store::open_in_memory().expect("store");
+    let texts = UiTexts::embedded(Language::De).expect("catalogue");
+    for appearance in [Appearance::Light, Appearance::Dark] {
+        let mut state = signed_in_state(&store);
+        state.lock(NOW);
+        state.quit_gate.window_closed(NOW);
+        state.quit_gate.request(NOW + 10);
+        let lines = auth_frame(&store, appearance, &mut state, None);
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains(texts.get("auth_locked_title"))),
+            "the lock screen itself is painted ({appearance:?})"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains(texts.get("desktop_close_cooldown_prompt"))),
+            "the lock screen explains the cooldown ({appearance:?})"
+        );
+        let suffix = match appearance {
+            Appearance::Light => "light",
+            Appearance::Dark => "dark",
+        };
+        assert_golden(&format!("chrome-locked-cooldown-{suffix}.txt"), &lines);
+    }
+}
+
+/// Every tray icon carries an action; the speaker is drawn as unavailable instead of swallowing
+/// clicks, because this edition has no audio output.
+#[test]
+fn every_tray_button_has_an_action() {
+    let muted = egui::Color32::from_rgb(0x6b, 0x72, 0x80);
+    let light = tray_buttons(false, false, muted);
+    let dark = tray_buttons(true, true, muted);
+    assert_eq!(light.len(), 3, "speaker, theme and fullscreen");
+    assert_eq!(
+        light.map(|(_, id, action, _)| (id, action)),
+        [
+            ("socdof-taskbar-sound", TrayAction::SoundUnavailable),
+            ("socdof-taskbar-theme", TrayAction::ToggleTheme),
+            ("socdof-taskbar-fullscreen", TrayAction::ToggleFullscreen),
+        ],
+        "no tray button is left without an action"
+    );
+    assert_eq!(
+        dark.map(|(icon, _, action, _)| (icon, action)),
+        [
+            (
+                socdof_ui::icons::Icon::SpeakerOff,
+                TrayAction::SoundUnavailable
+            ),
+            (socdof_ui::icons::Icon::Sun, TrayAction::ToggleTheme),
+            (
+                socdof_ui::icons::Icon::Minimize,
+                TrayAction::ToggleFullscreen
+            ),
+        ],
+        "the icons follow the appearance and the fullscreen state"
+    );
+}
+
+/// After a completed sign-in the overlay carries the gate into the workspace for 900 ms and paints
+/// the progress the store needs.
+#[test]
+fn the_sign_in_hands_over_into_the_desktop() {
+    assert_eq!(DESKTOP_TRANSITION_MS, 900);
+    let store = Store::open_in_memory().expect("store");
+    let texts = UiTexts::embedded(Language::De).expect("catalogue");
+    for appearance in [Appearance::Light, Appearance::Dark] {
+        let mut state = signed_in_state(&store);
+        let lines = auth_frame(&store, appearance, &mut state, Some(0.55));
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains(texts.get("desktop_preparing"))),
+            "the overlay names what it does ({appearance:?})"
+        );
+        let suffix = match appearance {
+            Appearance::Light => "light",
+            Appearance::Dark => "dark",
+        };
+        assert_golden(&format!("chrome-transition-{suffix}.txt"), &lines);
+    }
+}
