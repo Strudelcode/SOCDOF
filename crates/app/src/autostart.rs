@@ -209,7 +209,7 @@ mod tests {
     fn config() -> AutostartConfig {
         AutostartConfig {
             name: "SOCDOF".into(),
-            executable: PathBuf::from(r"C:\Program Files\SOCDOF\socdof.exe"),
+            executable: std::env::current_exe().expect("test process has an absolute executable path"),
             arguments: vec!["--minimized".into(), "folder with spaces".into()],
         }
     }
