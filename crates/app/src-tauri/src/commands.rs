@@ -328,6 +328,14 @@ pub fn database_status(state: tauri::State<'_, DesktopState>) -> Result<ShellSta
     Ok(status)
 }
 
+/// Runs a read-only SQLite quick-check and returns path-safe diagnostics.
+#[tauri::command]
+pub fn database_health(
+    state: tauri::State<'_, DesktopState>,
+) -> Result<socdof_core::database_health::DatabaseHealthReport, String> {
+    state.database_health().map_err(|error| error.to_string())
+}
+
 /// Writes a backup next to the database and returns its path and sizes.
 #[tauri::command]
 pub fn create_backup(state: tauri::State<'_, DesktopState>) -> Result<BackupReport, String> {
