@@ -4274,7 +4274,6 @@ fn backup_tab(
     });
 
     ui.add_space(12.0);
-    let mut audit_backups = false;
     card(ui, theme, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(texts.get("settings_backup_audit_title")).strong());
