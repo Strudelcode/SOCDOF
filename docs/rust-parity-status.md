@@ -789,3 +789,36 @@ eingefrorene Uhr `2026-11-30T02:52:33Z`, Zeitzone `America/New_York`, gleicher S
   `chrome-transition-{light,dark}.png`.
 - **Offen**: Der Hinweis-Dialog im Browser ist nicht als Aufnahme belegt (nur als Golden und Test);
   die Einstellungen als nächster App-Block sind unverändert.
+
+## Runde 74 · Hinweis-Dialog und Taskbar-Pins belegt (2026-12-02)
+
+- **Hinweis des X im Browser**: Der Klick in der 2-Sekunden-Sperre zeigt „Bist du sicher, dass du
+  schließen möchtest?“ und schließt nichts. Damit der Zustand ohne Wettlauf entsteht, hält der
+  Web-Host auf `window.__socdofCloseCooldown = true` denselben Cooldown am Leben, den ein
+  geschlossenes Fenster startet (`quit_gate.window_closed`). Simuliert wird nur der Cooldown – X,
+  Dialog und Beenden-Pfad bleiben die echten. Ablauf als Aufnahme belegt:
+  `chrome-close-confirm-{light,dark}` (erster Klick → Rückfrage), `chrome-close-cooldown-{light,dark}`
+  (Klick in der Sperre → Hinweis, nichts geschlossen), `chrome-close-reenabled-{light,dark}` (nach der
+  Sperre fragt das X wieder).
+- **Dabei behoben**: Der „Desktop wird vorbereitet“-Overlay wurde über `desktop_transition_until == 0`
+  alle 900 ms neu gestartet und lag dabei über Dialogen und Tray – er startet jetzt einmal beim
+  Wechsel in den angemeldeten Zustand (`was_signed_in`) und endet zuverlässig. Escape schließt die
+  Beenden-Dialoge auf dem Desktop (`QuitGate::dismiss`).
+- **Kalender- und Zahnrad-Knopf**: Beide Pins laufen über `activate_pin()`, das immer die App
+  zurückgibt – ein stummer Klick ist strukturell ausgeschlossen. Der Kalender öffnet das
+  Kalenderfenster (Monat/Arbeitswoche/Woche/Tag, Suche, Status-Chips, Raster), das Zahnrad die
+  vollständige Einstellungsseite mit 14 Sektionen und dem echten Firmenprofil – kein leerer
+  Platzhalter. Der Einstellungs-Block als eigener Pass bleibt unangetastet.
+- **Abgesichert**: `the_calendar_and_settings_pins_open_their_apps` (beide Pins öffnen genau ein
+  Fenster, melden ihre App, zeichnen ihr Glyph), `a_dialog_can_be_dismissed_without_quitting`
+  (Escape/Abbrechen schließt ohne Beenden und setzt die Sperre nicht zurück). Bestehende Goldens
+  unverändert, Schreiben weiterhin nur mit `UPDATE_CHROME_SNAPSHOTS=1`.
+- **Geprüft**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+  `cargo clippy -p socdof-web --all-targets -- -D warnings`, `cargo test -p socdof-ui --test
+  desktop_chrome` (7), `--test visual` (2, Goldens unverändert), `--test wizard` (13),
+  `trunk build --release`.
+- **Belege**: `docs/artifacts/gui-parity/chrome-close-{confirm,cooldown,reenabled}-{light,dark}.png`,
+  `chrome-{calendar,settings}-pin-{light,dark}.png`, `chrome-tray-{light,dark}.png`.
+- **Offen**: Ein echtes Fenster-Schließen vor dem X ist im Browser nicht als Aufnahme belegt (die
+  Verdrahtung `WindowManager::last_closed → QuitGate` deckt der Logiktest); die Einstellungen als
+  eigener Paritäts-Block folgen als Nächstes.

@@ -71,6 +71,25 @@ const DEFAULT_ACCENT: &str = "indigo";
 /// Length of the "preparing the desktop" overlay after a completed sign-in.
 const DESKTOP_TRANSITION_MS: i64 = 900;
 
+/// Whether the preview hook that keeps the close-button cooldown running is enabled.
+///
+/// `window.__socdofCloseCooldown = true` makes the host hold the two second cooldown the reference
+/// starts after a window was closed, so the hint dialog of the X can be captured and checked without
+/// racing a window close. Only the cooldown is simulated: the close button, its dialog and the quit
+/// path stay the real ones, and the desktop keeps feeding closed windows into the same guard.
+fn close_cooldown_hook() -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    js_sys::Reflect::get(
+        &window,
+        &wasm_bindgen::JsValue::from_str("__socdofCloseCooldown"),
+    )
+    .ok()
+    .and_then(|value| value.as_bool())
+    .unwrap_or(false)
+}
+
 /// Whether the browser prefers a dark colour scheme (`prefers-color-scheme`).
 fn prefers_dark() -> bool {
     web_sys::window()
@@ -112,6 +131,8 @@ struct WebApp {
     shell: ShellState,
     /// End of the "preparing the desktop" overlay after a completed sign-in, zero when idle.
     desktop_transition_until: i64,
+    /// Whether the previous frame was already signed in, so the overlay starts once per sign-in.
+    was_signed_in: bool,
     /// Module screen that is open instead of the desktop.
     open: Option<AppId>,
     /// Dashboard, loaded from the store when the screen opens.
@@ -203,6 +224,7 @@ impl WebApp {
             windows: WindowManager::default(),
             shell,
             desktop_transition_until: 0,
+            was_signed_in: false,
             open: None,
             dashboard: None,
             contacts: ContactsState::new(),
@@ -1151,10 +1173,19 @@ impl eframe::App for WebApp {
 
         // A finished sign-in opens the desktop. The overlay carries that jump: the gate does not snap
         // into the workspace, and a slow session start (large store, cold IndexedDB) still shows the
-        // app making progress instead of a frozen form.
-        if self.signed_in() && self.desktop_transition_until == 0 {
+        // app making progress instead of a frozen form. It starts on the change into the signed-in
+        // state only: keying it to "no overlay running" restarted it every 900 ms and painted over the
+        // dialogs and the tray in between.
+        let signed_in = self.signed_in();
+        if signed_in && !self.was_signed_in {
             self.desktop_transition_until = now + DESKTOP_TRANSITION_MS;
             ctx.request_repaint();
+        }
+        self.was_signed_in = signed_in;
+        // Preview hook: the close buttons stay in their cooldown so the hint of the X can be captured
+        // without racing a window close (`window.__socdofCloseCooldown`).
+        if close_cooldown_hook() {
+            self.auth.quit_gate.window_closed(now);
         }
 
         if self.signed_in() {

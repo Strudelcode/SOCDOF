@@ -181,6 +181,12 @@ impl QuitGate {
     pub fn open(&self) -> bool {
         self.prompt || self.confirm
     }
+
+    /// Closes the open dialog without quitting, like the cancel link and Escape.
+    pub fn dismiss(&mut self) {
+        self.prompt = false;
+        self.confirm = false;
+    }
 }
 
 /// Length of the overlay that carries a finished sign-in into the desktop.

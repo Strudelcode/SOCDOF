@@ -3872,12 +3872,7 @@ fn desktop_impl(
                 }
                 response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label.as_str()));
                 if response.clicked() || focus.activate(id) {
-                    if open {
-                        windows.focus(*app);
-                    } else {
-                        activate_app(icons, windows, *app, area, now);
-                    }
-                    launched = Some(*app);
+                    launched = Some(activate_pin(icons, windows, *app, area, now));
                 }
             }
 
@@ -4256,6 +4251,10 @@ fn desktop_impl(
         shell.studio.set_tab(tab);
     }
 
+    // Escape closes the close-button dialogs first; only without one does it leave the desktop.
+    if quit_gate.open() && ctx.input(|input| input.key_pressed(Key::Escape)) {
+        quit_gate.dismiss();
+    }
     // The legacy desktop has no floating back button: Escape and the start menu's "close desktop"
     // entry leave the desktop, and the top right corner belongs to the window controls.
     if !dialog && !shell.overlay_open() && focus.escape() && !quit_gate.open() {
@@ -5303,6 +5302,22 @@ fn window_card(
         action.open = true;
     }
     action
+}
+
+/// Activates a taskbar pin and reports the app the host has to show.
+///
+/// Every pin goes through here: the button focuses its window or opens it, and it always names the
+/// app, so a pinned button cannot be painted without an effect. The calendar and settings pins open
+/// their real module windows; a test pins that down (`tests/desktop_chrome.rs`).
+pub fn activate_pin(
+    icons: &IconGrid,
+    windows: &mut WindowManager,
+    app: AppId,
+    work_area: Rect,
+    now: i64,
+) -> AppId {
+    activate_app(icons, windows, app, work_area, now);
+    app
 }
 
 fn activate_app(

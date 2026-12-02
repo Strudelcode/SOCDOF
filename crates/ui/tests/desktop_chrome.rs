@@ -14,9 +14,13 @@ use socdof_core::store::Store;
 use socdof_ui::auth::{
     auth, desktop_transition, AuthState, QuitGate, CONTROLS_COOLDOWN_MS, DESKTOP_TRANSITION_MS,
 };
-use socdof_ui::desktop::{tray_buttons, TrayAction};
+use socdof_ui::desktop::{
+    activate_pin, tray_buttons, AppId, DesktopIcon, IconGrid, TrayAction, WindowManager,
+    PINNED_TASKBAR,
+};
 use socdof_ui::focus::FocusState;
 use socdof_ui::i18n::UiTexts;
+use socdof_ui::icons::Icon;
 use socdof_ui::snapshot::signature;
 use socdof_ui::theme::{headless_context, Appearance, Theme};
 
@@ -118,6 +122,26 @@ fn the_close_button_keeps_the_two_second_cooldown_of_the_reference() {
     assert!(!gate.prompt);
 }
 
+/// Escape (or the cancel link) closes a dialog without quitting and leaves the cooldown running, so
+/// the X explains itself once and is usable again after the wait.
+#[test]
+fn a_dialog_can_be_dismissed_without_quitting() {
+    let mut gate = QuitGate::new();
+    gate.request(NOW);
+    assert!(gate.confirm, "a click without cooldown asks first");
+    gate.dismiss();
+    assert!(!gate.open(), "the dialog is gone and nothing was quit");
+
+    gate.window_closed(NOW);
+    gate.request(NOW + 10);
+    assert!(gate.prompt, "a click inside the cooldown explains itself");
+    gate.dismiss();
+    assert!(!gate.open());
+    // The dialog does not reset the wait: the button is usable once the two seconds are over.
+    assert!(gate.cooling(NOW + 1_000));
+    assert!(!gate.cooling(NOW + CONTROLS_COOLDOWN_MS));
+}
+
 /// The hint has to be readable: the login screen paints it instead of the confirmation.
 #[test]
 fn the_login_screen_paints_the_cooldown_hint() {
@@ -207,6 +231,49 @@ fn every_tray_button_has_an_action() {
         ],
         "the icons follow the appearance and the fullscreen state"
     );
+}
+
+/// The calendar and settings pins are buttons like every other pin, and they open their real module
+/// windows: neither is a silent click and neither ends on a placeholder screen.
+#[test]
+fn the_calendar_and_settings_pins_open_their_apps() {
+    for slug in ["calendar", "settings"] {
+        assert!(
+            PINNED_TASKBAR.contains(&slug),
+            "{slug} is a pinned taskbar button"
+        );
+    }
+    let icons = IconGrid::new(vec![
+        DesktopIcon::new(AppId::new("calendar"), "Kalender", Icon::Calendar),
+        DesktopIcon::new(AppId::new("settings"), "Einstellungen", Icon::Settings),
+    ]);
+    let work_area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
+    for (slug, icon) in [("calendar", Icon::Calendar), ("settings", Icon::Settings)] {
+        let mut windows = WindowManager::new();
+        let app = AppId::new(slug);
+        assert_eq!(
+            activate_pin(&icons, &mut windows, app, work_area, NOW),
+            app,
+            "the {slug} pin reports its own app instead of doing nothing"
+        );
+        assert!(windows.is_open(app), "the {slug} pin opens a window");
+        // A second click focuses the existing window instead of stacking a copy.
+        assert_eq!(activate_pin(&icons, &mut windows, app, work_area, NOW), app);
+        assert_eq!(
+            windows.windows().iter().filter(|w| w.app() == app).count(),
+            1,
+            "the {slug} pin keeps one window"
+        );
+        assert_eq!(
+            icons
+                .icons()
+                .iter()
+                .find(|entry| entry.app() == app)
+                .map(|entry| entry.icon()),
+            Some(icon),
+            "the {slug} pin draws its own glyph"
+        );
+    }
 }
 
 /// After a completed sign-in the overlay carries the gate into the workspace for 900 ms and paints
