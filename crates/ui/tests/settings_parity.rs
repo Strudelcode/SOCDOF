@@ -179,6 +179,75 @@ fn the_overview_lists_every_section_and_the_navigation_prints_all_groups() {
     }
 }
 
+/// Field labels of the reference's `general` section, in the order the module prints them
+/// (`SettingsModule.tsx`, section `general`).
+const GENERAL_FIELDS: [&str; 20] = [
+    "settings_profile_name",
+    "settings_profile_legal_form",
+    "settings_profile_street",
+    "settings_profile_zip_city",
+    "settings_profile_country",
+    "settings_profile_email",
+    "settings_profile_phone",
+    "settings_bank_section_title",
+    "settings_profile_tax_id",
+    "settings_currency_label",
+    "settings_payments_link_title",
+    "settings_sdi_section_title",
+    "settings_sdi_transmitter",
+    "settings_sdi_fiscal_code",
+    "settings_sdi_regime",
+    "settings_sdi_recipient",
+    "settings_sdi_pec",
+    "settings_support_section_title",
+    // The right-to-left cluster paints the expanded choice first, the collapsed one left of it.
+    "settings_support_chatter_expanded",
+    "settings_support_chatter_collapsed",
+];
+
+#[test]
+fn the_company_section_carries_the_reference_fields_in_order() {
+    let texts = texts();
+    let (store, mut state) = seeded_store(&texts);
+    state.set_tab(SettingsTab::General);
+    for appearance in [Appearance::Light, Appearance::Dark] {
+        // Long labels wrap, so the frame is compared with collapsed whitespace.
+        let frame = painted(&render(appearance, &mut state, &store, &texts))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut cursor = 0;
+        for key in GENERAL_FIELDS {
+            let rendered = texts.get(key);
+            // Block headings print upper case; field labels keep the catalogue casing.
+            let heading = matches!(
+                key,
+                "settings_bank_section_title"
+                    | "settings_sdi_section_title"
+                    | "settings_support_section_title"
+            );
+            let label = if heading {
+                rendered.to_uppercase()
+            } else {
+                rendered.to_owned()
+            };
+            let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
+            let offset = frame[cursor..].find(&label).unwrap_or_else(|| {
+                panic!("{key} ({label}) is missing from the company section in {appearance:?}")
+            });
+            cursor += offset + label.len();
+        }
+
+        // The clock and currency formats live in the reference's `Sprache` block, not here.
+        for key in ["settings_date_format", "settings_timezone"] {
+            assert!(
+                !frame.contains(texts.get(key)),
+                "{key} still sits in the company section"
+            );
+        }
+    }
+}
+
 #[test]
 fn every_section_renders_with_its_own_description_in_both_themes() {
     let texts = texts();

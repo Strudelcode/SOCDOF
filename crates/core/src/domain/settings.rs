@@ -59,6 +59,8 @@ impl Language {
 pub struct CompanyProfile {
     /// Legal company name.
     pub name: String,
+    /// Legal form printed next to the company name (`GmbH`, `e.K.`, …).
+    pub legal_form: String,
     /// Street and house number.
     pub street: String,
     /// Postal code and city.
@@ -111,12 +113,25 @@ pub struct CompanyProfile {
     pub time_show_seconds: Option<bool>,
     /// IANA time zone of the system clocks.
     pub timezone: String,
+    /// Italian FatturaPA transmitter VAT number (`IdTrasmittente`).
+    pub sdi_transmitter_vat: String,
+    /// Italian company fiscal code (`CodiceFiscale`).
+    pub sdi_fiscal_code: String,
+    /// Italian tax regime code (`RegimeFiscale`), `RF01` unless chosen otherwise.
+    pub sdi_regime_fiscale: String,
+    /// Italian default recipient code (`CodiceDestinatario`), seven characters.
+    pub sdi_default_recipient_code: String,
+    /// Italian certified email address that receives the SdI notices.
+    pub sdi_pec: String,
+    /// Whether a support ticket opens with its activity chatter expanded.
+    pub support_default_chatter_expanded: bool,
 }
 
 impl Default for CompanyProfile {
     fn default() -> Self {
         CompanyProfile {
             name: String::new(),
+            legal_form: String::new(),
             street: String::new(),
             zip_city: String::new(),
             country: String::new(),
@@ -143,6 +158,12 @@ impl Default for CompanyProfile {
             date_format: "DD.MM.YYYY".to_string(),
             time_show_seconds: None,
             timezone: "Europe/Berlin".to_string(),
+            sdi_transmitter_vat: String::new(),
+            sdi_fiscal_code: String::new(),
+            sdi_regime_fiscale: "RF01".to_string(),
+            sdi_default_recipient_code: "0000000".to_string(),
+            sdi_pec: String::new(),
+            support_default_chatter_expanded: true,
         }
     }
 }

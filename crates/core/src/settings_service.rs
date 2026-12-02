@@ -592,6 +592,7 @@ pub fn save_company_profile(store: &Store, profile: &CompanyProfile) -> CoreResu
 pub fn normalize_profile(profile: &mut CompanyProfile) {
     for value in [
         &mut profile.name,
+        &mut profile.legal_form,
         &mut profile.street,
         &mut profile.zip_city,
         &mut profile.country,

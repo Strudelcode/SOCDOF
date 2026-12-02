@@ -179,6 +179,7 @@ impl SettingsTab {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ProfileDraft {
     name: String,
+    legal_form: String,
     street: String,
     zip_city: String,
     country: String,
@@ -202,6 +203,12 @@ struct ProfileDraft {
     auto_backup_enabled: bool,
     backup_interval_minutes: String,
     backup_max_keep_count: String,
+    sdi_transmitter_vat: String,
+    sdi_fiscal_code: String,
+    sdi_regime: usize,
+    sdi_recipient_code: String,
+    sdi_pec: String,
+    support_chatter_expanded: bool,
 }
 
 impl Default for ProfileDraft {
@@ -214,6 +221,7 @@ impl ProfileDraft {
     fn from_profile(profile: &CompanyProfile) -> Self {
         Self {
             name: profile.name.clone(),
+            legal_form: profile.legal_form.clone(),
             street: profile.street.clone(),
             zip_city: profile.zip_city.clone(),
             country: profile.country.clone(),
@@ -237,6 +245,12 @@ impl ProfileDraft {
             auto_backup_enabled: profile.auto_backup_enabled,
             backup_interval_minutes: profile.backup_interval_minutes.to_string(),
             backup_max_keep_count: profile.backup_max_keep_count.to_string(),
+            sdi_transmitter_vat: profile.sdi_transmitter_vat.clone(),
+            sdi_fiscal_code: profile.sdi_fiscal_code.clone(),
+            sdi_regime: sdi_regime_index(&profile.sdi_regime_fiscale),
+            sdi_recipient_code: profile.sdi_default_recipient_code.clone(),
+            sdi_pec: profile.sdi_pec.clone(),
+            support_chatter_expanded: profile.support_default_chatter_expanded,
         }
     }
 
@@ -261,6 +275,7 @@ impl ProfileDraft {
             .map_err(|_| "settings_error_backup_keep")?;
         Ok(CompanyProfile {
             name: self.name.clone(),
+            legal_form: self.legal_form.clone(),
             street: self.street.clone(),
             zip_city: self.zip_city.clone(),
             country: self.country.clone(),
@@ -284,6 +299,12 @@ impl ProfileDraft {
             auto_backup_enabled: self.auto_backup_enabled,
             backup_interval_minutes,
             backup_max_keep_count,
+            sdi_transmitter_vat: self.sdi_transmitter_vat.trim().to_string(),
+            sdi_fiscal_code: self.sdi_fiscal_code.trim().to_string(),
+            sdi_regime_fiscale: SDI_REGIMES[self.sdi_regime].0.to_string(),
+            sdi_default_recipient_code: self.sdi_recipient_code.trim().to_string(),
+            sdi_pec: self.sdi_pec.trim().to_string(),
+            support_default_chatter_expanded: self.support_chatter_expanded,
             ..CompanyProfile::default()
         })
     }
@@ -649,6 +670,8 @@ pub struct SettingsState {
     security_user_popup: PopupState,
     date_format_popup: PopupState,
     timezone_popup: PopupState,
+    currency_popup: PopupState,
+    sdi_regime_popup: PopupState,
     user_role_popup: PopupState,
     user_account_type_popup: PopupState,
     update_channel_popup: PopupState,
@@ -708,6 +731,8 @@ impl Default for SettingsState {
             security_user_popup: PopupState::default(),
             date_format_popup: PopupState::default(),
             timezone_popup: PopupState::default(),
+            currency_popup: PopupState::default(),
+            sdi_regime_popup: PopupState::default(),
             user_role_popup: PopupState::default(),
             user_account_type_popup: PopupState::default(),
             update_channel_popup: PopupState::default(),
@@ -3060,6 +3085,228 @@ fn letterhead_tab(
     }
 }
 
+/// Currency choices of the company profile, in the reference order (`SettingsModule.tsx`).
+const SETTINGS_CURRENCIES: &[(&str, &str)] = &[
+    ("€", "EUR (€) - Euro"),
+    ("CHF", "CHF (CHF) - Schweizer Franken"),
+    ("$", "USD ($) - US Dollar"),
+    ("£", "GBP (£) - Britisches Pfund"),
+    ("¥", "JPY (¥) - Japanischer Yen"),
+    ("zł", "PLN (zł) - Polnischer Złoty"),
+    ("kr", "SEK / NOK (kr) - Skandinavische Kronen"),
+    ("Kč", "CZK (Kč) - Tschechische Krone"),
+    ("Ft", "HUF (Ft) - Ungarischer Forint"),
+    ("lei", "RON (lei) - Rumänischer Leu"),
+];
+
+/// Italian tax regimes (`RegimeFiscale`) the e-invoicing block offers.
+const SDI_REGIMES: &[(&str, &str)] = &[
+    ("RF01", "RF01 - Regime Ordinario (Standard)"),
+    ("RF19", "RF19 - Regime Forfettario"),
+    ("RF02", "RF02 - Contribuenti minimi"),
+    ("RF18", "RF18 - Altro"),
+];
+
+/// Position of a stored currency inside [`SETTINGS_CURRENCIES`].
+fn currency_index(symbol: &str) -> usize {
+    SETTINGS_CURRENCIES
+        .iter()
+        .position(|(value, _)| *value == symbol)
+        .unwrap_or(0)
+}
+
+/// Position of a stored `RegimeFiscale` code inside [`SDI_REGIMES`].
+fn sdi_regime_index(code: &str) -> usize {
+    SDI_REGIMES
+        .iter()
+        .position(|(value, _)| *value == code)
+        .unwrap_or(0)
+}
+
+/// Header of a section card: tinted icon tile, bold title and the reference's subtitle line.
+fn settings_card_header(ui: &mut egui::Ui, theme: &Theme, icon: Icon, title: &str, desc: &str) {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+        ui.painter().rect_filled(
+            rect,
+            Rounding::same(12.0),
+            with_alpha(theme.accent.base, 26),
+        );
+        icon.draw(
+            ui.painter(),
+            Rect::from_center_size(rect.center(), Vec2::splat(20.0)),
+            theme.accent.base,
+            1.7,
+        );
+        ui.add_space(8.0);
+        let width = (ui.available_width() - 4.0).max(120.0);
+        ui.vertical(|ui| {
+            ui.set_max_width(width);
+            ui.label(
+                RichText::new(title)
+                    .size(FONT_BODY)
+                    .family(crate::theme::semibold())
+                    .color(theme.palette.text),
+            );
+            ui.label(
+                RichText::new(desc)
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+        });
+    });
+}
+
+/// Hairline between the blocks of a section card.
+fn settings_divider(ui: &mut egui::Ui, theme: &Theme) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+    ui.painter()
+        .rect_filled(rect, Rounding::same(0.0), theme.palette.border);
+}
+
+/// Block heading with a leading icon, as the reference prints its sub-sections.
+fn settings_block_heading(ui: &mut egui::Ui, theme: &Theme, icon: Icon, label: &str) {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+        icon.draw(ui.painter(), rect, theme.accent.base, 1.6);
+        ui.add_space(2.0);
+        ui.label(
+            RichText::new(label.to_uppercase())
+                .size(11.0)
+                .family(crate::theme::semibold())
+                .color(theme.palette.text),
+        );
+    });
+}
+
+/// Tinted callout the reference uses for the payments cross-reference and the support block.
+fn settings_callout<R>(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    egui::Frame::none()
+        .fill(with_alpha(theme.accent.base, 10))
+        .stroke(Stroke::new(1.0_f32, with_alpha(theme.accent.base, 40)))
+        .rounding(Rounding::same(14.0))
+        .inner_margin(egui::Margin::same(12.0))
+        .show(ui, add)
+        .inner
+}
+
+/// The two choices of the support workflow; the expanded one is painted rightmost, as the
+/// reference does, and a click writes the choice back into `expanded`.
+fn support_chatter_choices(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    texts: &UiTexts,
+    expanded: &mut bool,
+) {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if button(
+            ui,
+            theme,
+            focus,
+            texts.get("settings_support_chatter_expanded"),
+            if *expanded {
+                ButtonVariant::Primary
+            } else {
+                ButtonVariant::Secondary
+            },
+        )
+        .activated
+        {
+            *expanded = true;
+        }
+        if button(
+            ui,
+            theme,
+            focus,
+            texts.get("settings_support_chatter_collapsed"),
+            if *expanded {
+                ButtonVariant::Secondary
+            } else {
+                ButtonVariant::Primary
+            },
+        )
+        .activated
+        {
+            *expanded = false;
+        }
+    });
+}
+
+/// Currency select of the company profile and the scope hint beneath it.
+///
+/// Only a real choice writes back: a stored symbol that is not in the list (an imported profile
+/// with `EUR`, say) must not silently become the euro.
+fn currency_control(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    texts: &UiTexts,
+    state: &mut SettingsState,
+) {
+    settings_control_label(ui, theme, texts.get("settings_currency_label"));
+    let labels: Vec<&str> = SETTINGS_CURRENCIES
+        .iter()
+        .map(|(_, label)| *label)
+        .collect();
+    let mut currency = currency_index(&state.profile.currency);
+    if select(
+        ui,
+        theme,
+        focus,
+        &mut state.currency_popup,
+        "settings-currency",
+        &mut currency,
+        &labels,
+    ) {
+        state.profile.currency = SETTINGS_CURRENCIES[currency].0.to_string();
+    }
+    ui.add_space(4.0);
+    ui.label(
+        RichText::new(texts.get("settings_currency_scope"))
+            .size(FONT_SMALL)
+            .color(theme.palette.text_muted),
+    );
+}
+
+/// `RegimeFiscale` select of the Italian e-invoicing block.
+fn sdi_regime_control(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    texts: &UiTexts,
+    state: &mut SettingsState,
+) {
+    settings_control_label(ui, theme, texts.get("settings_sdi_regime"));
+    let labels: Vec<&str> = SDI_REGIMES.iter().map(|(_, label)| *label).collect();
+    select(
+        ui,
+        theme,
+        focus,
+        &mut state.sdi_regime_popup,
+        "settings-sdi-regime",
+        &mut state.profile.sdi_regime,
+        &labels,
+    );
+}
+
+/// Draws a labelled row of small text, used under a control whose value needs one line of context.
+fn settings_control_label(ui: &mut egui::Ui, theme: &Theme, label: &str) {
+    ui.label(
+        RichText::new(label)
+            .size(FONT_SMALL)
+            .family(crate::theme::semibold())
+            .color(theme.palette.text_muted),
+    );
+    ui.add_space(2.0);
+}
+
+/// Company identity, address, bank and tax data, the Italian e-invoicing block and the support
+/// workflow, in the reference order and column spans (`SettingsModule.tsx`, section `general`).
 fn general_tab(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -3069,9 +3316,20 @@ fn general_tab(
     store: &Store,
 ) {
     let mut save = false;
+    let mut open_payments = false;
     card(ui, theme, |ui| {
-        ui.label(RichText::new(texts.get("settings_profile_title")).strong());
-        ui.add_space(6.0);
+        settings_card_header(
+            ui,
+            theme,
+            Icon::Building,
+            texts.get("settings_general_card_title"),
+            texts.get("settings_general_card_desc"),
+        );
+        ui.add_space(12.0);
+        settings_divider(ui, theme);
+        ui.add_space(12.0);
+
+        // 1. Identity: name and legal form, then the address block.
         ui.columns(2, |columns| {
             text_field(
                 &mut columns[0],
@@ -3086,11 +3344,14 @@ fn general_tab(
                 &mut columns[1],
                 theme,
                 focus,
-                &mut state.profile.currency,
-                texts.get("settings_profile_currency"),
-                texts.get("settings_profile_currency_hint"),
+                &mut state.profile.legal_form,
+                texts.get("settings_profile_legal_form"),
+                texts.get("settings_profile_legal_form_hint"),
                 None,
             );
+        });
+        ui.add_space(8.0);
+        ui.columns(3, |columns| {
             text_field(
                 &mut columns[0],
                 theme,
@@ -3110,7 +3371,7 @@ fn general_tab(
                 None,
             );
             text_field(
-                &mut columns[0],
+                &mut columns[2],
                 theme,
                 focus,
                 &mut state.profile.country,
@@ -3118,15 +3379,9 @@ fn general_tab(
                 texts.get("settings_profile_country_hint"),
                 None,
             );
-            text_field(
-                &mut columns[1],
-                theme,
-                focus,
-                &mut state.profile.tax_id,
-                texts.get("settings_profile_tax_id"),
-                texts.get("settings_profile_tax_id_hint"),
-                None,
-            );
+        });
+        ui.add_space(8.0);
+        ui.columns(2, |columns| {
             text_field(
                 &mut columns[0],
                 theme,
@@ -3146,66 +3401,246 @@ fn general_tab(
                 None,
             );
         });
-        // Clock preferences of the reference company profile: date format, time zone and seconds.
-        // Stacked instead of two columns: the fixed control width would widen the card on a phone.
-        ui.add_space(8.0);
-        ui.label(
-            RichText::new(texts.get("settings_date_format"))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-        );
-        let mut date_index = socdof_core::date::DATE_FORMATS
-            .iter()
-            .position(|format| *format == state.profile.date_format)
-            .unwrap_or(0);
-        columns_select(
+
+        // 2. Bank and tax identification, with the cross-reference to the payments section.
+        ui.add_space(12.0);
+        settings_divider(ui, theme);
+        ui.add_space(10.0);
+        settings_block_heading(
             ui,
             theme,
-            focus,
-            &mut state.date_format_popup,
-            "settings-date-format",
-            &mut date_index,
-            &socdof_core::date::DATE_FORMATS,
+            Icon::CreditCard,
+            texts.get("settings_bank_section_title"),
         );
-        state.profile.date_format = socdof_core::date::DATE_FORMATS[date_index].to_string();
-
-        ui.label(
-            RichText::new(texts.get("settings_timezone"))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-        );
-        let mut zone_index = socdof_core::date::TIMEZONES
-            .iter()
-            .position(|zone| *zone == state.profile.timezone)
-            .unwrap_or(0);
-        columns_select(
-            ui,
-            theme,
-            focus,
-            &mut state.timezone_popup,
-            "settings-timezone",
-            &mut zone_index,
-            &socdof_core::date::TIMEZONES,
-        );
-        state.profile.timezone = socdof_core::date::TIMEZONES[zone_index].to_string();
-
         ui.add_space(8.0);
-        // Stacked, so the long label and the toggle also fit a 360 px phone panel.
-        ui.label(
-            RichText::new(texts.get("settings_time_seconds"))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-        );
-        let seconds_on = state.profile.time_show_seconds != Some(false);
-        let seconds_label = if seconds_on {
-            texts.get("settings_time_seconds_on")
+        // A select keeps its measured 220 points, so on a narrow panel it takes its own row
+        // instead of pushing the card past the viewport.
+        let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
+        if narrow {
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut state.profile.tax_id,
+                texts.get("settings_profile_tax_id"),
+                texts.get("settings_profile_tax_id_hint"),
+                None,
+            );
+            currency_control(ui, theme, focus, texts, state);
         } else {
-            texts.get("settings_time_seconds_off")
-        };
-        if button(ui, theme, focus, seconds_label, ButtonVariant::Secondary).activated {
-            state.profile.time_show_seconds = Some(!seconds_on);
+            ui.columns(2, |columns| {
+                text_field(
+                    &mut columns[0],
+                    theme,
+                    focus,
+                    &mut state.profile.tax_id,
+                    texts.get("settings_profile_tax_id"),
+                    texts.get("settings_profile_tax_id_hint"),
+                    None,
+                );
+                currency_control(&mut columns[1], theme, focus, texts, state);
+            });
         }
+        ui.add_space(10.0);
+        settings_callout(ui, theme, |ui| {
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+                ui.painter()
+                    .rect_filled(rect, Rounding::same(11.0), theme.accent.base);
+                Icon::CreditCard.draw(
+                    ui.painter(),
+                    Rect::from_center_size(rect.center(), Vec2::splat(19.0)),
+                    theme.palette.accent_on,
+                    1.7,
+                );
+                ui.add_space(8.0);
+                let width = (ui.available_width() - 224.0).max(110.0);
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    ui.label(
+                        RichText::new(texts.get("settings_payments_link_title"))
+                            .size(FONT_BODY)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text),
+                    );
+                    let terminal = if state.profile.card_payment_enabled {
+                        texts.get("settings_payments_terminal_active")
+                    } else {
+                        texts.get("settings_payments_terminal_inactive")
+                    };
+                    let summary = if state.profile.iban.trim().is_empty() {
+                        format!("{} · {terminal}", texts.get("settings_payments_no_bank"))
+                    } else {
+                        format!("IBAN: {} · {terminal}", state.profile.iban.trim())
+                    };
+                    ui.label(
+                        RichText::new(summary)
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("settings_payments_open"),
+                        ButtonVariant::Primary,
+                    )
+                    .activated
+                    {
+                        open_payments = true;
+                    }
+                });
+            });
+        });
+
+        // 3. Italian e-invoicing (FatturaPA & SdI).
+        ui.add_space(12.0);
+        settings_divider(ui, theme);
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            settings_block_heading(
+                ui,
+                theme,
+                Icon::FileText,
+                texts.get("settings_sdi_section_title"),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                badge(ui, theme, texts.get("settings_sdi_badge"), Tone::Success);
+            });
+        });
         ui.add_space(8.0);
+        if narrow {
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut state.profile.sdi_transmitter_vat,
+                texts.get("settings_sdi_transmitter"),
+                texts.get("settings_sdi_transmitter_hint"),
+                None,
+            );
+            ui.add_space(8.0);
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut state.profile.sdi_fiscal_code,
+                texts.get("settings_sdi_fiscal_code"),
+                texts.get("settings_sdi_fiscal_code_hint"),
+                None,
+            );
+            sdi_regime_control(ui, theme, focus, texts, state);
+        } else {
+            ui.columns(3, |columns| {
+                text_field(
+                    &mut columns[0],
+                    theme,
+                    focus,
+                    &mut state.profile.sdi_transmitter_vat,
+                    texts.get("settings_sdi_transmitter"),
+                    texts.get("settings_sdi_transmitter_hint"),
+                    None,
+                );
+                text_field(
+                    &mut columns[1],
+                    theme,
+                    focus,
+                    &mut state.profile.sdi_fiscal_code,
+                    texts.get("settings_sdi_fiscal_code"),
+                    texts.get("settings_sdi_fiscal_code_hint"),
+                    None,
+                );
+                sdi_regime_control(&mut columns[2], theme, focus, texts, state);
+            });
+        }
+        // The reference stores both codes upper case; the recipient code is seven characters long.
+        state.profile.sdi_fiscal_code.make_ascii_uppercase();
+        state.profile.sdi_transmitter_vat.make_ascii_uppercase();
+        state.profile.sdi_recipient_code = state
+            .profile
+            .sdi_recipient_code
+            .chars()
+            .take(7)
+            .collect::<String>()
+            .to_ascii_uppercase();
+        ui.add_space(8.0);
+        ui.columns(2, |columns| {
+            text_field(
+                &mut columns[0],
+                theme,
+                focus,
+                &mut state.profile.sdi_recipient_code,
+                texts.get("settings_sdi_recipient"),
+                texts.get("settings_sdi_recipient_hint"),
+                None,
+            );
+            text_field(
+                &mut columns[1],
+                theme,
+                focus,
+                &mut state.profile.sdi_pec,
+                texts.get("settings_sdi_pec"),
+                texts.get("settings_sdi_pec_hint"),
+                None,
+            );
+        });
+
+        // 4. Support workflow: the default state of the activity chatter.
+        ui.add_space(12.0);
+        settings_divider(ui, theme);
+        ui.add_space(10.0);
+        settings_block_heading(
+            ui,
+            theme,
+            Icon::Bell,
+            texts.get("settings_support_section_title"),
+        );
+        ui.add_space(8.0);
+        settings_callout(ui, theme, |ui| {
+            let text_width = if narrow {
+                ui.available_width()
+            } else {
+                (ui.available_width() - 224.0).max(110.0)
+            };
+            let body = |ui: &mut egui::Ui| {
+                ui.set_width(text_width);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(texts.get("settings_support_chatter_label"))
+                            .size(FONT_BODY)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text),
+                    )
+                    .wrap(true),
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(texts.get("settings_support_chatter_desc"))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    )
+                    .wrap(true),
+                );
+            };
+            let mut expanded = state.profile.support_chatter_expanded;
+            if narrow {
+                // The description takes the whole row; the choices follow below so the buttons
+                // cannot squeeze the text off the panel.
+                body(ui);
+                ui.add_space(8.0);
+                support_chatter_choices(ui, theme, focus, texts, &mut expanded);
+            } else {
+                ui.horizontal(|ui| {
+                    ui.vertical(body);
+                    support_chatter_choices(ui, theme, focus, texts, &mut expanded);
+                });
+            }
+            state.profile.support_chatter_expanded = expanded;
+        });
+
+        ui.add_space(12.0);
         if button(
             ui,
             theme,
@@ -3218,6 +3653,9 @@ fn general_tab(
             save = true;
         }
     });
+    if open_payments {
+        state.set_tab(SettingsTab::Payments);
+    }
     if save {
         state.save_profile(store);
     }
@@ -3469,6 +3907,72 @@ fn language_tab(
             &mut state.appearance.language,
             &languages,
         );
+        // Currency and clock formats belong to the reference's `Währung & Datumsformat` block of
+        // this section, not to the company profile. They change the draft; the save button below
+        // writes the profile.
+        ui.add_space(10.0);
+        settings_control_label(ui, theme, texts.get("settings_currency_label"));
+        let currencies: Vec<&str> = SETTINGS_CURRENCIES
+            .iter()
+            .map(|(_, label)| *label)
+            .collect();
+        let mut currency = currency_index(&state.profile.currency);
+        if select(
+            ui,
+            theme,
+            focus,
+            &mut state.currency_popup,
+            "settings-currency",
+            &mut currency,
+            &currencies,
+        ) {
+            state.profile.currency = SETTINGS_CURRENCIES[currency].0.to_string();
+        }
+        ui.add_space(8.0);
+        settings_control_label(ui, theme, texts.get("settings_date_format"));
+        let mut date_index = socdof_core::date::DATE_FORMATS
+            .iter()
+            .position(|format| *format == state.profile.date_format)
+            .unwrap_or(0);
+        if select(
+            ui,
+            theme,
+            focus,
+            &mut state.date_format_popup,
+            "settings-date-format",
+            &mut date_index,
+            &socdof_core::date::DATE_FORMATS,
+        ) {
+            state.profile.date_format = socdof_core::date::DATE_FORMATS[date_index].to_string();
+        }
+        ui.add_space(8.0);
+        settings_control_label(ui, theme, texts.get("settings_time_seconds"));
+        let seconds_on = state.profile.time_show_seconds != Some(false);
+        let seconds_label = if seconds_on {
+            texts.get("settings_time_seconds_on")
+        } else {
+            texts.get("settings_time_seconds_off")
+        };
+        if button(ui, theme, focus, seconds_label, ButtonVariant::Secondary).activated {
+            state.profile.time_show_seconds = Some(!seconds_on);
+        }
+        ui.add_space(8.0);
+        settings_control_label(ui, theme, texts.get("settings_timezone"));
+        let mut zone_index = socdof_core::date::TIMEZONES
+            .iter()
+            .position(|zone| *zone == state.profile.timezone)
+            .unwrap_or(0);
+        if select(
+            ui,
+            theme,
+            focus,
+            &mut state.timezone_popup,
+            "settings-timezone",
+            &mut zone_index,
+            &socdof_core::date::TIMEZONES,
+        ) {
+            state.profile.timezone = socdof_core::date::TIMEZONES[zone_index].to_string();
+        }
         ui.add_space(8.0);
         ui.separator();
         ui.add_space(8.0);
@@ -3651,6 +4155,8 @@ fn language_tab(
     });
     if save {
         state.save_appearance(store);
+        // The currency and clock formats of this section live in the company profile.
+        state.save_profile(store);
     }
 }
 
@@ -5651,6 +6157,34 @@ impl SettingsState {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_general_draft_round_trips_the_reference_company_fields() {
+        let (store, mut state, _) = seeded();
+        state.profile.legal_form = "GmbH".to_string();
+        state.profile.sdi_transmitter_vat = "01234567890".to_string();
+        state.profile.sdi_fiscal_code = "RSSMRA80A01H501U".to_string();
+        state.profile.sdi_regime = sdi_regime_index("RF19");
+        state.profile.sdi_recipient_code = "ABCDEFG".to_string();
+        state.profile.sdi_pec = "firma@pec.it".to_string();
+        state.profile.support_chatter_expanded = false;
+        assert!(state.save_profile(&store), "the profile saves");
+
+        let stored = socdof_core::settings_service::company_profile(&store).expect("profile");
+        assert_eq!(stored.legal_form, "GmbH");
+        assert_eq!(stored.sdi_transmitter_vat, "01234567890");
+        assert_eq!(stored.sdi_fiscal_code, "RSSMRA80A01H501U");
+        assert_eq!(stored.sdi_regime_fiscale, "RF19");
+        assert_eq!(stored.sdi_default_recipient_code, "ABCDEFG");
+        assert_eq!(stored.sdi_pec, "firma@pec.it");
+        assert!(!stored.support_default_chatter_expanded);
+
+        // The draft reads the stored values back, so reopening the section shows what was saved.
+        let draft = ProfileDraft::from_profile(&stored);
+        assert_eq!(draft.legal_form, "GmbH");
+        assert_eq!(draft.sdi_regime, sdi_regime_index("RF19"));
+        assert!(!draft.support_chatter_expanded);
+    }
 
     #[test]
     fn no_settings_label_exceeds_the_sidebar_column_in_any_language() {

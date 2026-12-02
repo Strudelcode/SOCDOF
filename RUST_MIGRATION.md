@@ -3914,3 +3914,33 @@ reference build itself, measured through the browser DOM.
 - **Open**: the reference sidebar adds a system-status card with GitHub/Discord links; neither exists
   in this edition (no network call, no Discord feature), so it is deliberately not rebuilt. The
   remaining sections are structurally aligned but not measured field by field.
+
+
+### Round 76 · The company section follows the reference field by field
+
+- **Card header**: `settings_card_header` draws the reference header (40 pt tile with
+  `Icon::Building`, the title "Unternehmensdaten & Finanzen" and its description line) above a
+  hairline; `settings_divider` and `settings_block_heading` render the reference's block captions.
+- **Fields in reference order**: name/legal form (two columns), street/postcode/country (three),
+  email/phone (two), tax id plus the currency select, the cross-reference into the payments section,
+  five FatturaPA fields with the green `SdI 1.2.2 Konform` badge, and the support workflow with its
+  two chatter states. The payments band prints the IBAN or "no bank account on file" plus the
+  terminal state and opens the payments section.
+- **Model**: `CompanyProfile` gained `legal_form`, `sdi_transmitter_vat`, `sdi_fiscal_code`,
+  `sdi_regime_fiscale` (default `RF01`), `sdi_default_recipient_code` (default `0000000`),
+  `sdi_pec` and `support_default_chatter_expanded` (default `true`); `serde(default)` keeps older
+  profiles readable and `normalize_profile` trims the new text fields. The currency is a select of
+  the reference's ten currencies; a stored symbol outside the list is preserved until the user picks.
+- **Formats moved**: date format, seconds and time zone now sit with the currency in the language
+  section's `Währung & Datumsformat` block, where the reference keeps them, and are saved with that
+  section's button.
+- **Narrow layout**: below `FORM_STACK_WIDTH` (560 pt) both selects take their own row and the
+  support text takes the full width, so the 432 pt phone panel never overflows.
+- **Verification**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D
+  warnings`, `cargo test -p socdof-ui --lib settings` (44), `--lib gallery` (59), `--test phone` (17),
+  `--test settings_parity` (6) and `trunk build --release`; goldens unchanged.
+- **Evidence**: `settings-general-{light,dark}.png` and `settings-general-lower-{light,dark}.png`
+  from the release WASM at 896×961, DPR 2, no console errors.
+- **Open**: the page-header card above the section repeats the section title and description (the
+  reference only has its toolbar there), and the other thirteen sections still lack their own card
+  header.

@@ -868,3 +868,49 @@ eingefrorene Uhr `2026-11-30T02:52:33Z`, Zeitzone `America/New_York`, gleicher S
   Discord-Feature), deshalb bewusst nicht nachgebaut. Die übrigen Sektionen sind strukturell
   angeglichen, aber nicht Feld für Feld pixelgleich (die Referenzabstände der Formulare sind noch
   nicht einzeln vermessen).
+
+## Runde 76 · Einstellungen: Allgemein Feld für Feld (2026-12-02)
+
+Die Sektion „Allgemein & Stammdaten“ ist jetzt der Referenzabschnitt `general` statt eines
+Sammelformulars; die übrigen Sektionen bleiben unverändert.
+
+- **Kartenkopf**: `settings_card_header` zeichnet die Referenzkopfzeile (40-Punkte-Kachel mit
+  `Icon::Building`, Titel „Unternehmensdaten & Finanzen“, Beschreibungszeile) über einer Haarlinie;
+  `settings_divider` und `settings_block_heading` liefern die Zwischenüberschriften der Referenz
+  (`BANKVERBINDUNG & STEUER-IDENTIFIKATION`, `ITALIENISCHE E-RECHNUNG (FATTURAPA & SDI)`,
+  `SUPPORT- & KUNDENDIENST-WORKFLOW`).
+- **Felder in Referenzreihenfolge**: Firmenname/Rechtsform (2 Spalten), Straße/PLZ/Land (3 Spalten),
+  E-Mail/Telefon (2 Spalten), Steuernummer plus Währungsauswahl, Verweis auf die Zahlungsmethoden,
+  fünf FatturaPA-Felder (IdTrasmittente, Codice Fiscale, Regime Fiscale, Codice Destinatario, PEC)
+  mit dem grünen `SdI 1.2.2 Konform`-Badge und der Support-Workflow mit den zwei
+  Chatter-Zuständen. Das Zahlungsband zeigt IBAN bzw. „Keine Bankverbindung hinterlegt“ und den
+  Terminalstatus; der Knopf springt in die Sektion Zahlungen.
+- **Modell**: `CompanyProfile` trägt `legal_form`, `sdi_transmitter_vat`, `sdi_fiscal_code`,
+  `sdi_regime_fiscale` (Standard `RF01`), `sdi_default_recipient_code` (Standard `0000000`),
+  `sdi_pec` und `support_default_chatter_expanded` (Standard `true`); `serde(default)` hält alte
+  Profile lesbar, `normalize_profile` trimmt die neuen Textfelder. Die Währung ist ein Auswahlfeld
+  der zehn Referenzwährungen; ein gespeicherter Wert ausserhalb der Liste bleibt unangetastet,
+  solange niemand wählt.
+- **Formate umgezogen**: Datumsformat, Sekunden und Zeitzone standen bisher in „Allgemein“; die
+  Referenz führt sie zusammen mit der Währung im Block `Währung & Datumsformat` der Sektion Sprache.
+  Dort liegen sie jetzt als gestapelte Controls (die 220 Punkte breite Auswahl würde in einem
+  Zweispaltensatz das Telefonpanel sprengen) und werden mit demselben Speichern-Knopf persistiert.
+- **Schmales Layout**: unterhalb `FORM_STACK_WIDTH` (560 Punkte) bekommen Währungs- und
+  Regime-Auswahl eine eigene Zeile, der Support-Text die volle Breite und die beiden Zustände eine
+  Zeile darunter — der Telefon-Sweep bleibt bei 432 Punkten ohne Überlauf.
+- **Abgesichert**: `the_company_section_carries_the_reference_fields_in_order` prüft die zwanzig
+  Feld- und Blockbeschriftungen in Zeichenreihenfolge (hell und dunkel) und dass Datumsformat und
+  Zeitzone nicht mehr in dieser Sektion stehen; `the_general_draft_round_trips_the_reference_company_fields`
+  schreibt die neuen Felder über `save_profile` und liest sie über `company_profile` zurück.
+- **Geprüft**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+  `cargo test -p socdof-ui --lib settings` (44), `--lib gallery` (59), `--test phone` (17),
+  `--test settings_parity` (6), `trunk build --release`; `--test visual` behandelt die
+  Einstellungen weiter als semantische Szene, die Goldens sind unverändert.
+- **Belege**: `docs/artifacts/gui-parity/settings-general-{light,dark}.png` (obere Hälfte) und
+  `settings-general-lower-{light,dark}.png` (Bank, Zahlungsband, FatturaPA), Release-WASM,
+  896×961, DPR 2, ohne Konsolenfehler; die acht Aufnahmen der Vorrunde wurden mit demselben Lauf
+  neu erzeugt.
+- **Offen**: Die Seitenkopfkarte über der Sektion wiederholt Titel und Beschreibung der Sektion —
+  die Referenz hat dort nur die Werkzeugleiste und beginnt direkt mit der Sektionskarte; die
+  Sektionskarten der übrigen dreizehn Bereiche tragen noch keinen eigenen Kartenkopf. Beides ist der
+  nächste Schritt, ebenso die pixelgenaue Vermessung der Formularabstände.
