@@ -53,6 +53,8 @@ pub const SAMPLE_NOW_MS: i64 = crate::dashboard::SAMPLE_NOW_MS;
 /// Settings tab.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SettingsTab {
+    /// Overview with the section shortcuts (reference `Startseite`).
+    Home,
     /// Native display scaling and display preferences.
     #[default]
     Display,
@@ -86,40 +88,42 @@ pub enum SettingsTab {
 
 impl SettingsTab {
     /// Every tab in display order.
-    pub const ALL: [SettingsTab; 14] = [
+    pub const ALL: [SettingsTab; 15] = [
+        SettingsTab::Home,
         SettingsTab::Display,
         SettingsTab::General,
         SettingsTab::Payments,
         SettingsTab::Letterhead,
-        SettingsTab::Language,
         SettingsTab::Appearance,
+        SettingsTab::Language,
+        SettingsTab::Shortcuts,
         SettingsTab::Audio,
-        SettingsTab::Security,
-        SettingsTab::Backup,
         SettingsTab::Users,
         SettingsTab::Roles,
+        SettingsTab::Security,
         SettingsTab::Updates,
+        SettingsTab::Backup,
         SettingsTab::Portable,
-        SettingsTab::Shortcuts,
     ];
 
     /// Position in the tab bar.
     pub fn index(self) -> usize {
         match self {
-            SettingsTab::Display => 0,
-            SettingsTab::General => 1,
-            SettingsTab::Payments => 2,
-            SettingsTab::Letterhead => 3,
-            SettingsTab::Language => 4,
+            SettingsTab::Home => 0,
+            SettingsTab::Display => 1,
+            SettingsTab::General => 2,
+            SettingsTab::Payments => 3,
+            SettingsTab::Letterhead => 4,
             SettingsTab::Appearance => 5,
-            SettingsTab::Audio => 6,
-            SettingsTab::Security => 7,
-            SettingsTab::Backup => 8,
+            SettingsTab::Language => 6,
+            SettingsTab::Shortcuts => 7,
+            SettingsTab::Audio => 8,
             SettingsTab::Users => 9,
             SettingsTab::Roles => 10,
-            SettingsTab::Updates => 11,
-            SettingsTab::Portable => 12,
-            SettingsTab::Shortcuts => 13,
+            SettingsTab::Security => 11,
+            SettingsTab::Updates => 12,
+            SettingsTab::Backup => 13,
+            SettingsTab::Portable => 14,
         }
     }
 
@@ -131,6 +135,7 @@ impl SettingsTab {
     /// Catalogue key of the tab label.
     pub fn label_key(self) -> &'static str {
         match self {
+            SettingsTab::Home => "settings_tab_home",
             SettingsTab::Display => "settings_tab_display",
             SettingsTab::General => "settings_tab_general",
             SettingsTab::Payments => "settings_tab_payments",
@@ -145,6 +150,27 @@ impl SettingsTab {
             SettingsTab::Updates => "settings_tab_updates",
             SettingsTab::Portable => "settings_tab_portable",
             SettingsTab::Shortcuts => "settings_tab_shortcuts",
+        }
+    }
+
+    /// Catalogue key of the one-line description under the section title.
+    pub fn desc_key(self) -> &'static str {
+        match self {
+            SettingsTab::Home => "settings_desc_home",
+            SettingsTab::Display => "settings_desc_display",
+            SettingsTab::General => "settings_desc_general",
+            SettingsTab::Payments => "settings_desc_payments",
+            SettingsTab::Letterhead => "settings_desc_letterhead",
+            SettingsTab::Language => "settings_desc_language",
+            SettingsTab::Appearance => "settings_desc_personalization",
+            SettingsTab::Audio => "settings_desc_audio",
+            SettingsTab::Security => "settings_desc_security",
+            SettingsTab::Backup => "settings_desc_backup",
+            SettingsTab::Users => "settings_desc_users",
+            SettingsTab::Roles => "settings_desc_roles",
+            SettingsTab::Updates => "settings_desc_updates",
+            SettingsTab::Portable => "settings_desc_portable",
+            SettingsTab::Shortcuts => "settings_desc_shortcuts",
         }
     }
 }
@@ -606,6 +632,8 @@ pub struct SettingsState {
     role_editor: Option<RoleDraft>,
     delete_target: Option<DeleteTarget>,
     query: String,
+    /// Filter of the section search in the settings toolbar.
+    section_search: String,
     backups: Vec<BackupFile>,
     backup_loaded_folder: String,
     backup_last: Option<BackupInfo>,
@@ -664,6 +692,7 @@ impl Default for SettingsState {
             role_editor: None,
             delete_target: None,
             query: String::new(),
+            section_search: String::new(),
             backups: Vec::new(),
             backup_loaded_folder: String::new(),
             backup_last: None,
@@ -1770,6 +1799,8 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
+/// Settings toolbar: app mark, breadcrumb and the section search, matching the reference's
+/// space-efficient top bar (`SettingsModule.tsx`, `Sleek, Space-Efficient Top Toolbar`).
 fn header(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -1777,24 +1808,117 @@ fn header(
     focus: &mut FocusState,
     state: &mut SettingsState,
 ) {
-    let subtitle = format!(
-        "{} · {}",
-        texts.get(SettingsTab::ALL[state.tab.index()].label_key()),
-        texts.get("settings_subtitle")
-    );
-    crate::chrome::module_header(
-        ui,
-        theme,
-        texts,
-        focus,
-        crate::chrome::ModuleHeader {
-            app: crate::chrome::app_chrome("settings"),
-            title: texts.get("settings_title"),
-            subtitle: &subtitle,
-            status: None,
-        },
-        &mut state.back,
-    );
+    let tab = state.tab;
+    card(ui, theme, |ui| {
+        ui.horizontal(|ui| {
+            let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+            ui.painter()
+                .rect_filled(icon_rect, egui::Rounding::same(11.0), theme.accent.light);
+            tab_icon(tab).draw(
+                ui.painter(),
+                egui::Rect::from_center_size(icon_rect.center(), Vec2::splat(17.0)),
+                theme.accent_text(),
+                1.7,
+            );
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(texts.get("settings_title"))
+                    .size(FONT_SMALL)
+                    .family(crate::theme::semibold())
+                    .color(theme.palette.text_muted),
+            );
+            ui.label(
+                RichText::new("/")
+                    .size(FONT_SMALL)
+                    .color(theme.palette.border),
+            );
+            ui.label(
+                RichText::new(texts.get(tab.label_key()))
+                    .size(FONT_SMALL)
+                    .family(crate::theme::semibold())
+                    .color(theme.palette.text),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(SETTINGS_SEARCH_WIDTH, 30.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        let field = search_field_reserved(
+                            ui,
+                            theme,
+                            focus,
+                            &mut state.section_search,
+                            texts.get("settings_search_placeholder"),
+                            0.0,
+                        );
+                        crate::parity::record("settings-search", "query", field.response.rect);
+                    },
+                );
+            });
+        });
+        let query = state.section_search.trim().to_lowercase();
+        if query.is_empty() {
+            return;
+        }
+        ui.add_space(8.0);
+        ui.separator();
+        ui.add_space(4.0);
+        let matches: Vec<SettingsTab> = SettingsTab::ALL
+            .iter()
+            .copied()
+            .filter(|tab| {
+                *tab != SettingsTab::Home
+                    && (texts.get(tab.label_key()).to_lowercase().contains(&query)
+                        || texts.get(tab.desc_key()).to_lowercase().contains(&query))
+            })
+            .collect();
+        if matches.is_empty() {
+            ui.label(
+                RichText::new(texts.get("settings_search_empty"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            return;
+        }
+        for tab in matches {
+            let (rect, response) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+            let focused = focus.register(response.id);
+            if response.clicked() {
+                focus.set_focus(Some(response.id));
+            }
+            if response.hovered() || focused {
+                ui.painter().rect_filled(
+                    rect,
+                    egui::Rounding::same(10.0),
+                    theme.palette.surface_muted,
+                );
+            }
+            tab_icon(tab).draw(
+                ui.painter(),
+                egui::Rect::from_center_size(
+                    egui::Pos2::new(rect.left() + 16.0, rect.center().y),
+                    Vec2::splat(15.0),
+                ),
+                theme.palette.text_muted,
+                1.5,
+            );
+            let label = ui.painter().layout_no_wrap(
+                texts.get(tab.label_key()).to_owned(),
+                FontId::new(FONT_SMALL, crate::theme::semibold()),
+                theme.palette.text,
+            );
+            ui.painter().galley(
+                egui::Pos2::new(rect.left() + 32.0, rect.center().y - label.size().y / 2.0),
+                label,
+                theme.palette.text,
+            );
+            if response.clicked() || focus.activate(response.id) {
+                state.set_tab(tab);
+                state.section_search.clear();
+            }
+        }
+    });
 }
 
 fn messages(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &SettingsState) {
@@ -1827,14 +1951,14 @@ fn settings_tabs(
             };
             let galley = ui.painter().layout_no_wrap(
                 label.to_owned(),
-                FontId::new(FONT_SMALL, family),
+                FontId::new(FONT_SMALL, family.clone()),
                 if active {
                     theme.palette.text
                 } else {
                     theme.palette.text_muted
                 },
             );
-            let width = (galley.size().x + 42.0).max(94.0);
+            let width = (galley.size().x + 42.0).clamp(94.0, 148.0);
             let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::click());
             let focused = focus.register(response.id);
             if response.clicked() {
@@ -1871,9 +1995,20 @@ fn settings_tabs(
                 Vec2::splat(16.0),
             );
             tab_icon(tab).draw(ui.painter(), icon_rect, color, 1.55);
+            let fitted = settings_fitted_label(
+                ui.painter(),
+                label,
+                FontId::new(FONT_SMALL, family),
+                if active {
+                    theme.palette.text
+                } else {
+                    theme.palette.text_muted
+                },
+                width - 40.0,
+            );
             ui.painter().galley(
-                egui::Pos2::new(rect.left() + 31.0, rect.center().y - galley.size().y / 2.0),
-                galley,
+                egui::Pos2::new(rect.left() + 31.0, rect.center().y - fitted.size().y / 2.0),
+                fitted,
                 if active {
                     theme.palette.text
                 } else {
@@ -1903,46 +2038,139 @@ fn settings_tabs(
 /// Draws settings into an existing UI so it can be hosted inside a desktop window.
 /// Width of the desktop settings sidebar, measured on the reference window.
 ///
-/// The reference card is 232 points wide with thirteen points of padding, so its entries are 206
-/// points wide and 32 points high (`DesktopWindowWorkspace.tsx`, settings hub sidebar).
-pub const SETTINGS_SIDEBAR_WIDTH: f32 = 206.0;
+/// The reference card is 256 points wide with thirteen points of padding, so its entries are 230
+/// points wide and 32 points high (`SettingsModule.tsx`, sidebar navigation).
+pub const SETTINGS_SIDEBAR_WIDTH: f32 = 230.0;
 /// Height of one sidebar entry.
 pub const SETTINGS_SIDEBAR_ROW: f32 = 32.0;
+/// Width of the section search in the settings toolbar.
+pub const SETTINGS_SEARCH_WIDTH: f32 = 220.0;
 
-/// Sidebar groups in the reference order (`ANZEIGE & BILDSCHIRME`, `UNTERNEHMEN & WORKFLOW`,
-/// `SYSTEM & PERSONALISIERUNG`, `KONTEN & PROFILE`).
-fn settings_groups() -> [(&'static str, &'static [SettingsTab]); 4] {
+/// One entry of the settings navigation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavEntry {
+    /// A section this edition implements.
+    Tab(SettingsTab),
+    /// A section the reference has but this host cannot offer. It is drawn dimmed, has no hover
+    /// target and no click path, and carries the reason as a tooltip.
+    Unavailable(&'static str),
+}
+
+const NAV_OVERVIEW: &[NavEntry] = &[NavEntry::Tab(SettingsTab::Home)];
+const NAV_DISPLAY: &[NavEntry] = &[NavEntry::Tab(SettingsTab::Display)];
+const NAV_COMPANY: &[NavEntry] = &[
+    NavEntry::Tab(SettingsTab::General),
+    NavEntry::Tab(SettingsTab::Payments),
+    NavEntry::Tab(SettingsTab::Letterhead),
+    NavEntry::Unavailable("settings_nav_connections"),
+];
+const NAV_SYSTEM: &[NavEntry] = &[
+    NavEntry::Tab(SettingsTab::Appearance),
+    NavEntry::Tab(SettingsTab::Language),
+    NavEntry::Tab(SettingsTab::Shortcuts),
+    NavEntry::Tab(SettingsTab::Audio),
+];
+const NAV_ACCOUNTS: &[NavEntry] = &[
+    NavEntry::Tab(SettingsTab::Users),
+    NavEntry::Tab(SettingsTab::Roles),
+    NavEntry::Tab(SettingsTab::Security),
+];
+const NAV_ADMIN: &[NavEntry] = &[
+    NavEntry::Unavailable("settings_nav_windows"),
+    NavEntry::Tab(SettingsTab::Updates),
+    NavEntry::Tab(SettingsTab::Backup),
+    NavEntry::Tab(SettingsTab::Portable),
+    NavEntry::Unavailable("settings_nav_reset"),
+];
+
+/// Sidebar groups in the reference order and grouping (`categoryGroups` in
+/// `SettingsModule.tsx`): overview without a caption, then display, company, system, accounts and
+/// maintenance.
+fn settings_groups() -> [(&'static str, &'static [NavEntry]); 6] {
     [
-        ("settings_group_display", &[SettingsTab::Display]),
-        (
-            "settings_group_company",
-            &[
-                SettingsTab::General,
-                SettingsTab::Payments,
-                SettingsTab::Letterhead,
-            ],
-        ),
-        (
-            "settings_group_system",
-            &[
-                SettingsTab::Appearance,
-                SettingsTab::Language,
-                SettingsTab::Shortcuts,
-                SettingsTab::Audio,
-                SettingsTab::Security,
-                SettingsTab::Backup,
-            ],
-        ),
-        (
-            "settings_group_accounts",
-            &[
-                SettingsTab::Users,
-                SettingsTab::Roles,
-                SettingsTab::Updates,
-                SettingsTab::Portable,
-            ],
-        ),
+        ("settings_group_overview", NAV_OVERVIEW),
+        ("settings_group_display", NAV_DISPLAY),
+        ("settings_group_company", NAV_COMPANY),
+        ("settings_group_system", NAV_SYSTEM),
+        ("settings_group_accounts", NAV_ACCOUNTS),
+        ("settings_group_admin", NAV_ADMIN),
     ]
+}
+
+/// Stable identifier of a section, used by the preview captures to address its navigation row.
+pub fn tab_id(tab: SettingsTab) -> &'static str {
+    match tab {
+        SettingsTab::Home => "home",
+        SettingsTab::Display => "display",
+        SettingsTab::General => "general",
+        SettingsTab::Payments => "payments",
+        SettingsTab::Letterhead => "letterhead",
+        SettingsTab::Appearance => "personalization",
+        SettingsTab::Language => "language",
+        SettingsTab::Shortcuts => "shortcuts",
+        SettingsTab::Audio => "audio",
+        SettingsTab::Users => "users",
+        SettingsTab::Roles => "roles",
+        SettingsTab::Security => "security",
+        SettingsTab::Updates => "updates",
+        SettingsTab::Backup => "backup",
+        SettingsTab::Portable => "portable",
+    }
+}
+
+/// The navigation as the sidebar draws it: caption key and entries, in reference order.
+pub fn settings_nav() -> Vec<(&'static str, &'static [NavEntry])> {
+    settings_groups().to_vec()
+}
+
+/// Every section this edition offers, in navigation order.
+pub fn settings_sections() -> Vec<SettingsTab> {
+    settings_groups()
+        .iter()
+        .flat_map(|(_, entries)| entries.iter())
+        .filter_map(|entry| match entry {
+            NavEntry::Tab(tab) => Some(*tab),
+            NavEntry::Unavailable(_) => None,
+        })
+        .collect()
+}
+
+/// Draws a reference section this edition cannot offer: dimmed, without a hover target and with
+/// the reason as a tooltip, so a dead click is impossible.
+fn unavailable_row(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, key: &str) {
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(SETTINGS_SIDEBAR_WIDTH, SETTINGS_SIDEBAR_ROW),
+        Sense::hover(),
+    );
+    let color = with_alpha(theme.palette.text_muted, 55);
+    let icon = match key {
+        "settings_nav_connections" => Icon::Calendar,
+        "settings_nav_windows" => Icon::Monitor,
+        _ => Icon::Shield,
+    };
+    icon.draw(
+        ui.painter(),
+        egui::Rect::from_center_size(
+            egui::Pos2::new(rect.left() + 20.0, rect.center().y),
+            Vec2::splat(16.0),
+        ),
+        color,
+        1.5,
+    );
+    let galley = settings_fitted_label(
+        ui.painter(),
+        texts.get(key),
+        FontId::new(FONT_SMALL, egui::FontFamily::Proportional),
+        color,
+        SETTINGS_SIDEBAR_WIDTH - 52.0,
+    );
+    ui.painter().galley(
+        egui::Pos2::new(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        color,
+    );
+    crate::parity::record("settings-nav-unavailable", key, rect);
+    response.on_hover_text(texts.get("settings_unavailable_hint"));
 }
 
 /// Shortens a label until it fits `max_width` and appends an ellipsis.
@@ -1980,27 +2208,37 @@ fn settings_sidebar(
     let mut changed = false;
     card(ui, theme, |ui| {
         ui.set_width(SETTINGS_SIDEBAR_WIDTH);
-        for (group, (caption, tabs)) in settings_groups().iter().enumerate() {
+        for (group, (caption, entries)) in settings_groups().iter().enumerate() {
             if group > 0 {
-                ui.add_space(14.0);
+                ui.add_space(12.0);
             }
-            let caption_galley = ui.painter().layout_no_wrap(
-                texts.get(caption).to_uppercase(),
-                FontId::new(11.0, crate::theme::semibold()),
-                theme.palette.text_muted,
-            );
-            let (caption_rect, _) =
-                ui.allocate_exact_size(Vec2::new(SETTINGS_SIDEBAR_WIDTH, 17.0), Sense::hover());
-            ui.painter().galley(
-                egui::Pos2::new(
-                    caption_rect.left() + 10.0,
-                    caption_rect.center().y - caption_galley.size().y / 2.0,
-                ),
-                caption_galley,
-                theme.palette.text_muted,
-            );
-            ui.add_space(6.0);
-            for tab in tabs.iter().copied() {
+            // The reference prints the overview entry above every caption.
+            if group > 0 {
+                let caption_galley = ui.painter().layout_no_wrap(
+                    texts.get(caption).to_uppercase(),
+                    FontId::new(10.0, crate::theme::semibold()),
+                    theme.palette.text_muted,
+                );
+                let (caption_rect, _) =
+                    ui.allocate_exact_size(Vec2::new(SETTINGS_SIDEBAR_WIDTH, 16.0), Sense::hover());
+                ui.painter().galley(
+                    egui::Pos2::new(
+                        caption_rect.left() + 10.0,
+                        caption_rect.center().y - caption_galley.size().y / 2.0,
+                    ),
+                    caption_galley,
+                    theme.palette.text_muted,
+                );
+                ui.add_space(4.0);
+            }
+            for entry in entries.iter() {
+                let tab = match entry {
+                    NavEntry::Tab(tab) => *tab,
+                    NavEntry::Unavailable(key) => {
+                        unavailable_row(ui, theme, texts, key);
+                        continue;
+                    }
+                };
                 let index = tab.index();
                 let active = index == *selected;
                 let (rect, response) = ui.allocate_exact_size(
@@ -2063,6 +2301,7 @@ fn settings_sidebar(
                         Stroke::new(1.5_f32, theme.accent.base),
                     );
                 }
+                crate::parity::record("settings-nav", tab_id(tab), rect);
                 if activated && !active {
                     *selected = index;
                     changed = true;
@@ -2076,6 +2315,7 @@ fn settings_sidebar(
 /// Returns the section icon used by both the compact tab strip and desktop sidebar.
 fn tab_icon(tab: SettingsTab) -> Icon {
     match tab {
+        SettingsTab::Home => Icon::Settings,
         SettingsTab::Display => Icon::Monitor,
         SettingsTab::General => Icon::Building,
         SettingsTab::Payments => Icon::CreditCard,
@@ -2095,20 +2335,11 @@ fn tab_icon(tab: SettingsTab) -> Icon {
 
 /// Gives every settings section a consistent visual anchor and clear hierarchy.
 fn settings_section_heading(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, tab: SettingsTab) {
+    // The reference header carries the section icon, its title and the one-line description; it
+    // has no position badge, so neither has this one.
     card(ui, theme, |ui| {
-        let badge_text = format!("{:02} / {}", tab.index() + 1, SettingsTab::ALL.len());
-        // The badge width is reserved up front, so the wrapping subtitle can never run
-        // underneath it on narrow windows (same metrics `badge` uses to size itself).
-        let badge_width = ui
-            .painter()
-            .layout_no_wrap(
-                badge_text.clone(),
-                egui::FontId::proportional(FONT_SMALL),
-                theme.accent.light,
-            )
-            .size()
-            .x
-            + 20.0;
+        // Full width, so the header lines up with the section card below it.
+        ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
             ui.painter()
@@ -2120,22 +2351,17 @@ fn settings_section_heading(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, t
                 1.8,
             );
             ui.add_space(6.0);
-            let text_width = (ui.available_width() - badge_width - 12.0).max(96.0);
             ui.vertical(|ui| {
-                ui.set_max_width(text_width);
                 ui.label(
                     RichText::new(texts.get(tab.label_key()))
                         .size(crate::tokens::FONT_HEADING)
                         .family(crate::theme::semibold()),
                 );
                 ui.label(
-                    RichText::new(texts.get("settings_subtitle"))
+                    RichText::new(texts.get(tab.desc_key()))
                         .size(FONT_SMALL)
                         .color(theme.palette.text_muted),
                 );
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                badge(ui, theme, &badge_text, Tone::Accent);
             });
         });
     });
@@ -2273,6 +2499,119 @@ pub fn settings_content(
 
 /// Renders the selected Settings section without owning the surrounding navigation.
 #[allow(clippy::too_many_arguments)]
+/// Reference `Startseite`: workspace summary plus a card per section that opens it.
+fn home_tab(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut SettingsState,
+) {
+    card(ui, theme, |ui| {
+        ui.label(
+            RichText::new(texts.get("settings_home_workspace"))
+                .size(crate::tokens::FONT_HEADING)
+                .family(crate::theme::semibold()),
+        );
+        ui.label(
+            RichText::new(&state.profile.name)
+                .size(FONT_BODY)
+                .color(theme.palette.text),
+        );
+        ui.label(
+            RichText::new(texts.get("settings_home_workspace_desc"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+    });
+    ui.add_space(10.0);
+    let sections: Vec<SettingsTab> = SettingsTab::ALL
+        .iter()
+        .copied()
+        .filter(|tab| *tab != SettingsTab::Home)
+        .collect();
+    let mut selected = None;
+    ui.columns(2, |columns| {
+        for (index, tab) in sections.iter().copied().enumerate() {
+            if home_section_card(&mut columns[index % 2], theme, texts, focus, tab) {
+                selected = Some(tab);
+            }
+            columns[index % 2].add_space(8.0);
+        }
+    });
+    if let Some(tab) = selected {
+        state.set_tab(tab);
+    }
+}
+
+/// One shortcut card of the overview page.
+fn home_section_card(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    tab: SettingsTab,
+) -> bool {
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 58.0), Sense::click());
+    let focused = focus.register(response.id);
+    if response.clicked() {
+        focus.set_focus(Some(response.id));
+    }
+    ui.painter().rect_stroke(
+        rect,
+        egui::Rounding::same(12.0),
+        Stroke::new(
+            1.0_f32,
+            if response.hovered() || focused {
+                theme.accent.base
+            } else {
+                theme.palette.border
+            },
+        ),
+    );
+    if response.hovered() || focused {
+        ui.painter().rect_filled(
+            rect,
+            egui::Rounding::same(12.0),
+            with_alpha(theme.accent.base, 12),
+        );
+    }
+    tab_icon(tab).draw(
+        ui.painter(),
+        egui::Rect::from_center_size(
+            egui::Pos2::new(rect.left() + 26.0, rect.center().y),
+            Vec2::splat(18.0),
+        ),
+        theme.accent_text(),
+        1.6,
+    );
+    let label = ui.painter().layout_no_wrap(
+        texts.get(tab.label_key()).to_owned(),
+        FontId::new(FONT_SMALL, crate::theme::semibold()),
+        theme.palette.text,
+    );
+    ui.painter().galley(
+        egui::Pos2::new(rect.left() + 46.0, rect.top() + 13.0),
+        label,
+        theme.palette.text,
+    );
+    let desc = settings_fitted_label(
+        ui.painter(),
+        texts.get(tab.desc_key()),
+        FontId::new(11.0, egui::FontFamily::Proportional),
+        theme.palette.text_muted,
+        rect.width() - 58.0,
+    );
+    ui.painter().galley(
+        egui::Pos2::new(rect.left() + 46.0, rect.top() + 32.0),
+        desc,
+        theme.palette.text_muted,
+    );
+    crate::parity::record("settings-nav", tab_id(tab), rect);
+    response.clicked() || focus.activate(response.id)
+}
+
 fn settings_active_content(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -2283,6 +2622,7 @@ fn settings_active_content(
     now: i64,
 ) {
     match state.tab {
+        SettingsTab::Home => home_tab(ui, theme, texts, focus, state),
         SettingsTab::Display => display_tab(ui, theme, texts, focus, state, store),
         SettingsTab::General => general_tab(ui, theme, texts, focus, state, store),
         SettingsTab::Payments => payments_tab(ui, theme, texts, focus, state, store),
@@ -3804,6 +4144,11 @@ fn security_tab(
         let mut index = selected_user
             .and_then(|id| state.users.iter().position(|user| user.id == id))
             .unwrap_or(0);
+        ui.label(
+            RichText::new(texts.get("settings_active_user"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
         columns_select(
             ui,
             theme,
@@ -4543,6 +4888,11 @@ fn user_form(
                 );
             });
             ui.add_space(6.0);
+            ui.label(
+                RichText::new(texts.get("settings_users_col_role"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
             columns_select(
                 ui,
                 theme,
@@ -5139,11 +5489,7 @@ fn columns_select(
     selected: &mut usize,
     labels: &[&str],
 ) {
-    ui.label(
-        RichText::new(labels.get(*selected).copied().unwrap_or_default())
-            .size(FONT_SMALL)
-            .color(theme.palette.text_muted),
-    );
+    // The value is shown by the select itself; a caption above it only repeated it.
     select(ui, theme, focus, popup, id, selected, labels);
 }
 
@@ -5856,7 +6202,7 @@ mod tests {
             assert_eq!(SettingsTab::from_index(index), tab);
             assert!(!tab.label_key().is_empty());
         }
-        assert_eq!(SettingsTab::ALL.len(), 14);
+        assert_eq!(SettingsTab::ALL.len(), 15);
     }
 
     #[test]

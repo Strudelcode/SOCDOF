@@ -820,5 +820,51 @@ eingefrorene Uhr `2026-11-30T02:52:33Z`, Zeitzone `America/New_York`, gleicher S
 - **Belege**: `docs/artifacts/gui-parity/chrome-close-{confirm,cooldown,reenabled}-{light,dark}.png`,
   `chrome-{calendar,settings}-pin-{light,dark}.png`, `chrome-tray-{light,dark}.png`.
 - **Offen**: Ein echtes Fenster-Schließen vor dem X ist im Browser nicht als Aufnahme belegt (die
-  Verdrahtung `WindowManager::last_closed → QuitGate` deckt der Logiktest); die Einstellungen als
+    Verdrahtung `WindowManager::last_closed → QuitGate` deckt der Logiktest); die Einstellungen als
   eigener Paritäts-Block folgen als Nächstes.
+
+## Runde 75 · Einstellungen auf Referenzstruktur (2026-12-02)
+
+- **Referenz**: `SOCDOF - TS/src/components/apps/SettingsModule.tsx` — sechs Navigationsgruppen
+  (`overview` ohne Beschriftung, dann `display`, `company`, `system`, `accounts`, `admin`),
+  fünfzehn Sektionen, Werkzeugleiste mit App-Kachel, Breadcrumb und Sektionssuche, je Sektion eine
+  eigene Beschreibungszeile unter dem Titel, kein Positions-Badge.
+- **Navigation**: `SettingsTab::Home` („Startseite“) ist neu und öffnet eine echte Übersicht — eine
+  Arbeitsbereich-Karte plus zweispaltige Karten, die in die Sektionen führen. `SettingsTab::ALL`
+  steht in Referenzreihenfolge (Home, Darstellung, Allgemein, Zahlungen, Briefkopf, Personalisierung,
+  Sprache, Tastenkürzel, Audio, Benutzer, Rollen, Sicherheit, Aktualisierungen, Sicherung, Portable),
+  `index()` läuft 0..14. Die sechs Gruppen liegen als `settings_nav()` mit `NavEntry::Tab` /
+  `NavEntry::Unavailable` vor; `settings_sections()` liefert die Sektionen in derselben Reihenfolge.
+- **Drei Sektionen der Referenz sind in diesem Host nicht leistbar**: `settings_nav_connections`
+  (Google-/iCal-Sync braucht einen OAuth-Rundlauf), `settings_nav_windows` (beschreibt die native
+  Windows-App) und `settings_nav_reset` (Werksreset). Sie stehen als gedimmte Zeilen in der
+  Navigation, ohne Klickpfad und mit dem Tooltip `settings_unavailable_hint` („In dieser Edition
+  nicht verfügbar.“) — der Test schliesst aus, dass eine davon über eine andere Route erreichbar ist.
+- **Kopfbereich**: die frühere Hero-Karte mit „02 / 14“ ist durch die Referenz-Werkzeugleiste ersetzt
+  (App-Kachel, Breadcrumb „Einstellungen / <Sektion>“, Suchfeld rechts, 220 Punkte breit). Die Suche
+  filtert die Sektionen über Label und Beschreibung und zeigt die Treffer als Ergebnisliste; ein
+  leerer Treffer nennt das statt einen leeren Bereich zu lassen.
+- **Seitenleiste**: 230 Punkte breit (`SETTINGS_SIDEBAR_WIDTH`), Gruppenbeschriftungen 10 Punkt nur ab
+  der zweiten Gruppe, Einträge 36 Punkte hoch; im schmalen Layout werden die Beschriftungen über
+  `settings_fitted_label` auf 148 Punkte gekappt, damit zwei Chips je Reihe passen und das Panel
+  nicht unter 768 Punkte rutscht.
+- **Sektionen**: der Kopf trägt jetzt `desc_key()` als Beschreibungszeile (25 neue Keys in de/en/fr/es,
+  Katalog 2 878 Keys) und läuft über die volle Inhaltsbreite. `columns_select` zeigt den Wert nicht
+  mehr doppelt über dem Auswahlfeld; die zwei Selects ohne eigenes Label (Sicherheits-Benutzer,
+  Rolle in den Benutzern) haben jetzt `settings_active_user` bzw. `settings_users_col_role`.
+- **Abgesichert**: `crates/ui/tests/settings_parity.rs` — Gruppenreihenfolge, jede Sektion genau
+  einmal in Navigationsreihenfolge, Unavailable ohne Klickpfad und ohne doppeltes Label,
+  Übersicht listet alle Sektionen und die Overview-Gruppe druckt keine Beschriftung, und jede der 15
+  Sektionen rendert in hell und dunkel mit ihrer eigenen Beschreibung.
+- **Belege**: `docs/artifacts/gui-parity/settings-{overview,general,states,search}-{light,dark}.png` —
+  Startseite, Allgemein-Seite, Tooltip am gedimmten Eintrag und Suchzustand („sicher“ filtert auf
+  „Sicherheit & Sitzungen“ und „Speicher & Backup“), jeweils hell und dunkel aus dem Release-WASM
+  bei 896×961, DPR 2, ohne Konsolenfehler.
+- **Geprüft**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+  `cargo test -p socdof-ui --lib settings` (43), `--lib gallery` (59), `--test phone` (17),
+  `--test settings_parity` (5), `--test visual` (2, Goldens unverändert) und `trunk build --release`.
+- **Offen**: Die Referenz-Seitenleiste trägt unter der Navigation noch eine Systemstatus-Karte mit
+  GitHub-/Discord-Verknüpfungen; beides gibt es in dieser Edition nicht (kein Netzaufruf, kein
+  Discord-Feature), deshalb bewusst nicht nachgebaut. Die übrigen Sektionen sind strukturell
+  angeglichen, aber nicht Feld für Feld pixelgleich (die Referenzabstände der Formulare sind noch
+  nicht einzeln vermessen).

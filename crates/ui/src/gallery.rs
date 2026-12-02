@@ -4566,8 +4566,11 @@ mod tests {
         let output = ctx.run(input, |ctx| gallery(ctx, &mut state));
         let painted = crate::snapshot::signature(&output).join("\n");
         assert!(painted.contains("Einstellungen"), "settings title missing");
-        assert!(painted.contains("Darstellung"), "appearance tab missing");
-        assert!(painted.contains("Sicherung"), "backup tab missing");
+        assert!(
+            painted.contains("Personalisierung & Farben"),
+            "appearance tab missing"
+        );
+        assert!(painted.contains("Speicher & Backup"), "backup tab missing");
         assert!(state.settings_open);
     }
 

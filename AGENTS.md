@@ -60,7 +60,7 @@ Overview (details, code paths and evidence are in the status file):
 |---|---|
 | Shell, taskbar, windows, virtual desktops | `teilweise` — blur, OS tray and the studio/widget module remain |
 | Auth, setup wizard, users & roles | `fertig` — the web host follows the browser theme on `System` (`rust-53`) |
-| Settings | `teilweise` — factory reset, monitor layout, letterhead in every renderer |
+| Settings | `teilweise` — factory reset, monitor layout, letterhead in every renderer; navigation and overview follow `SettingsModule.tsx` (15 sections, 6 groups, 3 dimmed unavailable entries) |
 | App Store, contacts, accounting, projects, fleet, restaurant, textwerk, editor, reports, users | `fertig` |
 | Invoices | `fertig` — CRUD, status, dunning, mail, payment, PDF/DOCX, templates, FatturaPA inspector, status filter chips with counts and duplicate as a new draft |
 | Products | `fertig` — CRUD, labels, reorder assistant, double-entry journal, category/low-stock chips with counts, duplicate as a copy, link extractor for marketplaces and shops (name, SKU, ASIN, category, shop, description) |

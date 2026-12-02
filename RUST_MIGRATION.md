@@ -3878,3 +3878,39 @@ reference build itself, measured through the browser DOM.
   fresh screenshot (`docs/artifacts/gui-parity/rust-57-*` covers language, welcome and account).
 | 2026-12-01 | Beenden-Sperre, Anmelde-Übergang, Tray und Sperrbildschirm | `QuitGate` in `AuthState` teilt Cooldown (2 000 ms wie `startControlsCooldown` in `DesktopWindowWorkspace.tsx:1155`), Hinweis-Dialog und Beenden-Rückfrage zwischen Desktop-X, Anmelde- und Sperrbildschirm-Leiste; ein Klick innerhalb der Sperrzeit schliesst nichts, sondern zeigt `desktop_close_cooldown_prompt` (neu in de/en/fr/es), danach die Rückfrage. Der Sperrbildschirm zeichnete seinen Kopf doppelt (eigene Leiste plus `window_controls`) und die Sprachpille lag über dem X — jetzt eine Leiste, Sprachchip in eigenem 150-Punkte-Slot. Anmelde-Übergang: `auth::desktop_transition` (900 ms, Fortschrittsbalken) trägt den Sprung in den Desktop und endet zeitgesteuert. Tray: `tray_buttons`/`TrayAction`-Tabelle; der Lautsprecher ist ohne Audio-Engine als nicht verfügbar dargestellt (gedimmt, kein Klick, Tooltip `taskbar_sound_unavailable`), Theme und Vollbild wirken. Neu: `tests/desktop_chrome.rs` mit sechs Goldens (`chrome-*`) für Sperrbildschirm, Hinweis und Übergang plus Cooldown-/Tray-Logik; Belege `chrome-{tray,lock,lock-quit,transition}-{light,dark}.png` |
 | 2026-12-02 | Hinweis-Dialog und Taskbar-Pins belegt | Der Hinweis des X ist jetzt im Browser fotografierbar: `window.__socdofCloseCooldown = true` hält die 2-s-Sperre im Web-Host am Leben (nur den Cooldown, nicht den Klickpfad), damit der Zustand ohne Wettlauf mit dem Fenster-Schließen entsteht. Aufnahmen `chrome-close-confirm` → `chrome-close-cooldown` (Hinweis) → `chrome-close-reenabled` in hell und dunkel belegen Rückfrage, Hinweis statt Schließen und wieder bedienbares X. Dabei behoben: der "Desktop wird vorbereitet"-Overlay startete alle 900 ms neu (`== 0` war gleichzeitig Leerlauf und Ablauf) und lag über Dialogen und Tray; er startet jetzt einmal pro Anmeldung (`was_signed_in`). Escape schließt die Beenden-Dialoge (`QuitGate::dismiss`). Taskbar-Pins laufen über `activate_pin`, das immer die App meldet; Kalender und Zahnrad öffnen ihre echten Modul-Fenster (Einstellungen = vollständige 14-Sektionen-Seite, kein Platzhalter). Tests `the_calendar_and_settings_pins_open_their_apps`, `a_dialog_can_be_dismissed_without_quitting`; Belege `chrome-{calendar,settings}-pin-*`. `cargo fmt --check`, clippy ui/web `-D warnings`, `--test desktop_chrome` 7, `--test visual` 2 (Goldens unverändert), `--test wizard` 13, `trunk build --release` grün |
+
+## 17. Settings on the reference structure (2026-12-02)
+
+- **Reference**: `SOCDOF - TS/src/components/apps/SettingsModule.tsx` — six navigation groups
+  (`overview` without a caption, then display, company, system, accounts, admin), fifteen sections,
+  a toolbar with the app tile, a breadcrumb and a section search, a description line under every
+  section title and no position badge.
+- **Navigation**: `SettingsTab::Home` ("Startseite") is new and opens a real overview: a workspace
+  card plus two-column cards that navigate into the sections. `SettingsTab::ALL` follows the
+  reference order (Home, Display, General, Payments, Letterhead, Appearance, Language, Shortcuts,
+  Audio, Users, Roles, Security, Updates, Backup, Portable) and `index()` runs 0..14. The six groups
+  are exposed as `settings_nav()` with `NavEntry::Tab` / `NavEntry::Unavailable`, and
+  `settings_sections()` returns the sections in navigation order.
+- **Three reference sections this host cannot deliver** — `settings_nav_connections` (Google/iCal
+  sync needs an OAuth round trip), `settings_nav_windows` (describes the native Windows app) and
+  `settings_nav_reset` (factory reset) — are dimmed sidebar rows without a click path and with the
+  `settings_unavailable_hint` tooltip, so no silent control exists. A test rules out that any of them
+  is reachable through another route.
+- **Header**: the former hero card with "02 / 14" is replaced by the reference toolbar (app tile,
+  breadcrumb "Einstellungen / <section>", 220 pt search field on the right). The search filters
+  sections by label and description and lists the matches; an empty result says so instead of
+  leaving a blank pane.
+- **Sidebar**: 230 pt wide (`SETTINGS_SIDEBAR_WIDTH`), 10 pt group captions starting at the second
+  group, 36 pt rows; in the narrow layout `settings_fitted_label` clips labels to 148 pt so two chips
+  fit per row and the panel does not slip below 768 pt.
+- **Sections**: the heading carries `desc_key()` as its description line (25 new keys in de/en/fr/es,
+  catalogue 2,878 keys) and spans the content width. `columns_select` no longer repeats the value
+  above the select; the two label-less selects (security user, user role) got their own labels.
+- **Verification**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D
+  warnings`, `cargo test -p socdof-ui --lib settings` (43), `--lib gallery` (59), `--test phone` (17),
+  `--test settings_parity` (5), `--test visual` (2, goldens unchanged) and `trunk build --release`.
+- **Evidence**: `docs/artifacts/gui-parity/settings-{overview,general,states,search}-{light,dark}.png`
+  from the release WASM at 896×961, DPR 2, no console errors.
+- **Open**: the reference sidebar adds a system-status card with GitHub/Discord links; neither exists
+  in this edition (no network call, no Discord feature), so it is deliberately not rebuilt. The
+  remaining sections are structurally aligned but not measured field by field.
