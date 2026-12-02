@@ -14,11 +14,14 @@ use std::path::PathBuf;
 
 use socdof_core::auth_security::{self, AuthSecuritySettings};
 use socdof_core::domain::contact::{Contact, ContactKind, ContactType};
+use socdof_core::domain::permission::Role;
 use socdof_core::domain::product::Product;
 use socdof_core::domain::purchase::{PurchaseOrder, PurchaseOrderLine, PurchaseOrderStatus};
 use socdof_core::domain::settings::{CompanyProfile, ThemeMode};
+use socdof_core::domain::user::{User, UserRole};
 use socdof_core::money::Money;
-use socdof_core::settings_service;
+use socdof_core::security::hash_password;
+use socdof_core::settings_service::{self, PortableSettings};
 use socdof_core::store::Store;
 use socdof_ui::auth::seed_auth_user;
 
@@ -38,6 +41,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `--theme dark` pins the appearance of the seeded workspace, so a capture run never has to
     // click the tray toggle (and both editions can be seeded into the same theme).
     let mut theme = ThemeMode::Light;
+    // `--long-values` seeds the longest realistic values instead of the short demo ones, so a
+    // narrow-panel capture shows whether a field clips or a row overflows.
+    let mut long_values = false;
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--theme" => {
@@ -47,6 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     other => panic!("--theme expects light or dark, got {other:?}"),
                 }
             }
+            "--long-values" => long_values = true,
             other => panic!("unknown argument {other}"),
         }
     }
@@ -59,6 +66,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut preferences = settings_service::preferences(&store, user)?;
     preferences.theme_mode = theme;
     settings_service::save_preferences(&store, user, &preferences)?;
+    if long_values {
+        seed_long_values(&store)?;
+    }
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -68,6 +78,69 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::fs::metadata(&target)?.len(),
         target.display()
     );
+    Ok(())
+}
+
+/// Replaces the demo strings with the longest values the reference would show, so the narrow
+/// settings panel is measured against real content instead of short placeholders.
+fn seed_long_values(store: &Store) -> Result<(), Box<dyn std::error::Error>> {
+    let mut company = store.company_profile()?;
+    company.name = "Norddeutsche Spezialmaschinenbau und Handelsgesellschaft mbH".to_string();
+    company.legal_form = "Gesellschaft mit beschränkter Haftung (GmbH & Co. KG)".to_string();
+    company.street = "Industriestraße 128–134, Gebäude 7, Eingang B".to_string();
+    company.zip_city = "20457 Hamburg-Steinwerder".to_string();
+    company.email = "buchhaltung.norddeutschland@spezialmaschinenbau.example".to_string();
+    company.phone = "+49 40 123456789-2048".to_string();
+    company.tax_id = "DE123456789 / 22/815/08150".to_string();
+    company.bank_name = "Hamburger Sparkasse von 1827".to_string();
+    company.bank_account_holder = "Norddeutsche Spezialmaschinenbau GmbH".to_string();
+    company.iban = "DE21 2005 0550 1234 5678 90".to_string();
+    company.bic = "HASPDEHHXXX".to_string();
+    company.smtp_host = "smtp.spezialmaschinenbau.example".to_string();
+    company.smtp_user = "rechnungswesen@norddeutsche-spezialmaschinenbau.example".to_string();
+    company.card_terminal_name = "SumUp Solo Lesegerät – Filiale Hafen".to_string();
+    company.sdi_transmitter_vat = "IT01234567890".to_string();
+    company.sdi_fiscal_code = "01234567890".to_string();
+    company.sdi_default_recipient_code = "M5UXCR1".to_string();
+    company.sdi_pec = "fatturazione.elettronica@spezialmaschinenbau.example".to_string();
+    company.backup_folder_path =
+        r"C:\Benutzer\Yuri\Dokumente\SOCDOF\Automatische Sicherungen6".to_string();
+    store.save_company_profile(&company)?;
+    settings_service::save_portable_settings(
+        store,
+        &PortableSettings {
+            enabled: true,
+            data_folder: r"D:\SOCDOF Portable\Datenbank und Sicherungen\Stand 2026".to_string(),
+        },
+    )?;
+
+    let assistant = User {
+        id: uuid::Uuid::new_v4(),
+        username: "maximiliane.konstanze.schmidt-langenscheidt".to_string(),
+        display_name: "Maximiliane Konstanze Schmidt-Langenscheidt".to_string(),
+        role: UserRole::User,
+        role_id: None,
+        active: true,
+        password_hash: hash_password("Socdof2026!")?,
+        must_change_password: false,
+        passwordless: false,
+        created_at: NOW,
+        updated_at: NOW,
+    };
+    store.insert_user(&assistant)?;
+
+    let role = Role {
+        id: uuid::Uuid::new_v4(),
+        name: "Buchhaltung Norddeutschland – Rechnungswesen & Lohn".to_string(),
+        description:
+            "Darf Rechnungen, Angebote und Mahnungen erstellen, aber keine Benutzer verwalten."
+                .to_string(),
+        is_builtin: false,
+        permissions: Vec::new(),
+        created_at: NOW,
+        updated_at: NOW,
+    };
+    store.insert_role(&role)?;
     Ok(())
 }
 

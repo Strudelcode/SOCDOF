@@ -53,6 +53,18 @@ fn render(
     store: &Store,
     texts: &UiTexts,
 ) -> Vec<String> {
+    render_at(1100.0, 1500.0, appearance, state, store, texts)
+}
+
+/// Paints the settings screen twice at the given viewport and returns the settled signature.
+fn render_at(
+    width: f32,
+    height: f32,
+    appearance: Appearance,
+    state: &mut SettingsState,
+    store: &Store,
+    texts: &UiTexts,
+) -> Vec<String> {
     let ctx = socdof_ui::theme::headless_context();
     let theme = Theme::new(appearance, "indigo");
     let mut focus = FocusState::default();
@@ -60,7 +72,7 @@ fn render(
     let mut output = None;
     for _ in 0..2 {
         let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1100.0, 1500.0))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height))),
             time: Some(1.0),
             ..Default::default()
         };
@@ -372,4 +384,120 @@ fn every_section_prints_the_reference_fields_in_order() {
             }
         }
     }
+}
+
+/// Field rectangles of a frame: 34 pt tall (the measured `FIELD_HEIGHT`) and wide enough to hold a
+/// value.
+fn field_rects(lines: &[String]) -> Vec<Rect> {
+    let mut rects = Vec::new();
+    for line in lines {
+        let Some(start) = line.find("rect(") else {
+            continue;
+        };
+        let rest = &line[start + 5..];
+        let Some(end) = rest.find(')') else { continue };
+        let values: Vec<f32> = rest[..end]
+            .split(',')
+            .take(4)
+            .filter_map(|part| part.trim().parse().ok())
+            .collect();
+        if values.len() != 4 {
+            continue;
+        }
+        let rect = Rect::from_min_max(
+            Pos2::new(values[0], values[1]),
+            Pos2::new(values[2], values[3]),
+        );
+        if (rect.height() - socdof_ui::tokens::FIELD_HEIGHT).abs() <= 1.0 && rect.width() >= 90.0 {
+            rects.push(rect);
+        }
+    }
+    rects
+}
+
+/// Two field rectangles that start on the same line, i.e. the row is drawn in columns.
+fn same_row_pairs(rects: &[Rect]) -> usize {
+    let mut pairs = 0;
+    for (index, first) in rects.iter().enumerate() {
+        for second in &rects[index + 1..] {
+            if (first.min.y - second.min.y).abs() < 2.0 {
+                pairs += 1;
+            }
+        }
+    }
+    pairs
+}
+
+#[test]
+fn the_measured_settings_tokens_match_the_reference() {
+    use socdof_ui::tokens::*;
+    // Values and their derivation live in `tokens.rs` next to `SettingsModule.tsx` line numbers.
+    assert_eq!(
+        FIELD_HEIGHT, 34.0,
+        "px-3 py-2 text-xs = 8 + 16 + 8 + border"
+    );
+    assert_eq!(
+        FIELD_PADDING.x, 12.0,
+        "px-3 = 12 pt of left and right padding"
+    );
+    assert_eq!(
+        FIELD_PADDING.y, 8.0,
+        "py-2 = 8 pt of top and bottom padding"
+    );
+    assert_eq!(SETTINGS_CARD_PADDING, 24.0, "p-4 sm:p-6");
+    assert_eq!(
+        SETTINGS_HEADER_GAP, 24.0,
+        "p-6 of the header and form block"
+    );
+    assert_eq!(SETTINGS_GROUP_GAP, 16.0, "space-y-4");
+    assert_eq!(SETTINGS_ROW_GAP, 16.0, "gap-4 between rows");
+    assert_eq!(SETTINGS_COLUMN_GAP, 16.0, "gap-4 between columns");
+    assert_eq!(SETTINGS_LABEL_GAP, 4.0, "mb-1 below the label");
+    assert_eq!(SETTINGS_HELP_GAP, 4.0, "mt-1 above the help line");
+    assert_eq!(SETTINGS_FIELD_STACK, 640.0, "sm breakpoint of the grids");
+    assert_eq!(SETTINGS_SECTION_GAP, 24.0, "space-y-5 sm:space-y-6");
+    assert_eq!(
+        socdof_ui::components::FORM_STACK_WIDTH,
+        SETTINGS_FIELD_STACK,
+        "form rows stack at the reference breakpoint"
+    );
+}
+
+#[test]
+fn every_section_stacks_its_fields_in_the_phone_panel() {
+    let texts = texts();
+    let (store, mut state) = seeded_store(&texts);
+    for tab in SettingsTab::ALL {
+        state.set_tab(tab);
+        let lines = render_at(432.0, 2400.0, Appearance::Light, &mut state, &store, &texts);
+        let rects = field_rects(&lines);
+        assert_eq!(
+            same_row_pairs(&rects),
+            0,
+            "{tab:?} still paints two fields side by side at 432 pt"
+        );
+    }
+}
+
+#[test]
+fn every_section_keeps_the_reference_columns_on_the_desktop() {
+    let texts = texts();
+    let (store, mut state) = seeded_store(&texts);
+    let mut columns = 0;
+    for tab in SettingsTab::ALL {
+        state.set_tab(tab);
+        let lines = render_at(
+            1100.0,
+            2400.0,
+            Appearance::Light,
+            &mut state,
+            &store,
+            &texts,
+        );
+        columns += same_row_pairs(&field_rects(&lines));
+    }
+    assert!(
+        columns >= 8,
+        "the wide card lost its field columns: only {columns} pairs share a row"
+    );
 }

@@ -19,8 +19,36 @@ pub const CONTROL_HEIGHT: f32 = 40.0;
 /// Height of a text input and a select, measured on the reference's `px-3 py-2 text-xs` fields
 /// (8 + 16 + 8 points of padding and text, plus the hairline border).
 pub const FIELD_HEIGHT: f32 = 34.0;
-/// Horizontal and vertical padding inside a text input (`px-3 py-2` of the reference).
-pub const FIELD_PADDING: egui::Vec2 = egui::Vec2::new(10.0, 8.0);
+/// Horizontal and vertical padding inside a text input. `px-3 py-2` of the reference
+/// (`SettingsModule.tsx:2088`) is 12 x 8; the hairline sits outside the padding in egui as well.
+pub const FIELD_PADDING: egui::Vec2 = egui::Vec2::new(12.0, 8.0);
+
+// Settings spacing, measured from `SOCDOF - TS/src/components/apps/SettingsModule.tsx`. The
+// reference composes it from Tailwind classes; one Tailwind step is 4 points (`gap-4` = 16 pt).
+
+/// Inner padding of a settings section card: `rounded-3xl border p-4 sm:p-6` (line 2060/2076) =
+/// 24 pt from the `sm` breakpoint on, which the desktop card uses.
+pub const SETTINGS_CARD_PADDING: f32 = 24.0;
+/// Gap between the card header and the hairline, and between the hairline and the first field
+/// group: the header block and the form block each carry `p-6` around their shared border
+/// (`border-b` at line 2060, `p-6` at line 2076).
+pub const SETTINGS_HEADER_GAP: f32 = 24.0;
+/// Gap between two field groups inside a card: the form body is `space-y-4` (line 2076) = 16 pt.
+pub const SETTINGS_GROUP_GAP: f32 = 16.0;
+/// Vertical gap between two field rows: every field grid is `gap-4` (lines 2077/2106) = 16 pt.
+pub const SETTINGS_ROW_GAP: f32 = 16.0;
+/// Gap between two columns of a field grid: `gap-4` = 16 pt.
+pub const SETTINGS_COLUMN_GAP: f32 = 16.0;
+/// Space between a field label and its input: `mb-1` (line 2079) = 4 pt.
+pub const SETTINGS_LABEL_GAP: f32 = 4.0;
+/// Space between an input and its help or error line: `mt-1` (line 1773) = 4 pt.
+pub const SETTINGS_HELP_GAP: f32 = 4.0;
+/// Width below which the reference stacks a field grid: its grids start at `sm` (640 pt,
+/// `grid-cols-1 sm:grid-cols-2` at line 2077), so every multi-column row collapses below it.
+pub const SETTINGS_FIELD_STACK: f32 = 640.0;
+/// Gap between two section cards in the settings pane: `space-y-5 sm:space-y-6` (line 1750) =
+/// 24 pt from `sm` on.
+pub const SETTINGS_SECTION_GAP: f32 = 24.0;
 /// Edge length of a taskbar button.
 pub const TASKBAR_BUTTON: f32 = 36.0;
 /// Font size of body text.

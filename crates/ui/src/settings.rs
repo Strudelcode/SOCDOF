@@ -45,7 +45,11 @@ use crate::i18n::{
 };
 use crate::icons::Icon;
 use crate::theme::Theme;
-use crate::tokens::{preset_ids, with_alpha, AccentPreset, FONT_BODY, FONT_SMALL};
+use crate::tokens::{
+    preset_ids, with_alpha, AccentPreset, FONT_BODY, FONT_SMALL, SETTINGS_CARD_PADDING,
+    SETTINGS_COLUMN_GAP, SETTINGS_FIELD_STACK, SETTINGS_GROUP_GAP, SETTINGS_HEADER_GAP,
+    SETTINGS_HELP_GAP, SETTINGS_LABEL_GAP, SETTINGS_ROW_GAP,
+};
 
 /// Fixed timestamp used by the deterministic gallery data.
 pub const SAMPLE_NOW_MS: i64 = crate::dashboard::SAMPLE_NOW_MS;
@@ -1845,7 +1849,7 @@ fn header(
                 theme.accent_text(),
                 1.7,
             );
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             ui.label(
                 RichText::new(texts.get("settings_title"))
                     .size(FONT_SMALL)
@@ -1885,9 +1889,9 @@ fn header(
         if query.is_empty() {
             return;
         }
-        ui.add_space(8.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         ui.separator();
-        ui.add_space(4.0);
+        ui.add_space(SETTINGS_LABEL_GAP);
         let matches: Vec<SettingsTab> = SettingsTab::ALL
             .iter()
             .copied()
@@ -2236,7 +2240,7 @@ fn settings_sidebar(
         ui.set_width(SETTINGS_SIDEBAR_WIDTH);
         for (group, (caption, entries)) in settings_groups().iter().enumerate() {
             if group > 0 {
-                ui.add_space(12.0);
+                ui.add_space(SETTINGS_GROUP_GAP);
             }
             // The reference prints the overview entry above every caption.
             if group > 0 {
@@ -2255,7 +2259,7 @@ fn settings_sidebar(
                     caption_galley,
                     theme.palette.text_muted,
                 );
-                ui.add_space(4.0);
+                ui.add_space(SETTINGS_LABEL_GAP);
             }
             for entry in entries.iter() {
                 let tab = match entry {
@@ -2450,9 +2454,9 @@ pub fn settings_content(
     }
     egui::ScrollArea::vertical().show(ui, |ui| {
         header(ui, theme, texts, focus, state);
-        ui.add_space(8.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         messages(ui, theme, texts, state);
-        ui.add_space(6.0);
+        ui.add_space(SETTINGS_ROW_GAP);
 
         // The reference keeps its 232 point sidebar even in an 896 point window; only narrow
         // phone-sized hosts fall back to the compact strip.
@@ -2469,7 +2473,7 @@ pub fn settings_content(
                         }
                     },
                 );
-                ui.add_space(12.0);
+                ui.add_space(SETTINGS_GROUP_GAP);
                 ui.vertical(|ui| {
                     settings_active_content(ui, theme, texts, focus, state, store, now);
                 });
@@ -2480,7 +2484,7 @@ pub fn settings_content(
             if settings_tabs(ui, theme, focus, texts, &mut selected) {
                 state.set_tab(SettingsTab::from_index(selected));
             }
-            ui.add_space(10.0);
+            ui.add_space(SETTINGS_GROUP_GAP);
             settings_active_content(ui, theme, texts, focus, state, store, now);
         }
     });
@@ -2520,7 +2524,7 @@ fn home_tab(
             );
         },
     );
-    ui.add_space(10.0);
+    ui.add_space(SETTINGS_GROUP_GAP);
     let sections: Vec<SettingsTab> = SettingsTab::ALL
         .iter()
         .copied()
@@ -2532,7 +2536,7 @@ fn home_tab(
             if home_section_card(&mut columns[index % 2], theme, texts, focus, tab) {
                 selected = Some(tab);
             }
-            columns[index % 2].add_space(8.0);
+            columns[index % 2].add_space(SETTINGS_ROW_GAP);
         }
     });
     if let Some(tab) = selected {
@@ -2793,7 +2797,7 @@ fn display_tab(
                         .color(theme.palette.danger),
                 );
             }
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             text_field(
                 ui,
                 theme,
@@ -2803,7 +2807,7 @@ fn display_tab(
                 texts.get("settings_display_scale_hint"),
                 None,
             );
-            ui.add_space(6.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             switch(
                 ui,
                 theme,
@@ -2820,7 +2824,7 @@ fn display_tab(
                 texts.get("settings_display_night_temp_hint"),
                 None,
             );
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             if button(
                 ui,
                 theme,
@@ -2984,27 +2988,24 @@ fn letterhead_tab(
                 texts.get("settings_letterhead_subject_hint"),
                 None,
             );
-            ui.columns(2, |columns| {
-                text_field(
-                    &mut columns[0],
-                    theme,
-                    focus,
-                    &mut state.letterhead.managing_director,
-                    texts.get("settings_letterhead_director"),
-                    "",
-                    None,
-                );
-                text_field(
-                    &mut columns[1],
-                    theme,
-                    focus,
-                    &mut state.letterhead.commercial_register,
-                    texts.get("settings_letterhead_register"),
-                    "",
-                    None,
-                );
-            });
-            ui.add_space(6.0);
+            field_row(
+                ui,
+                theme,
+                focus,
+                &mut [
+                    (
+                        &mut state.letterhead.managing_director,
+                        texts.get("settings_letterhead_director"),
+                        "",
+                    ),
+                    (
+                        &mut state.letterhead.commercial_register,
+                        texts.get("settings_letterhead_register"),
+                        "",
+                    ),
+                ],
+            );
+            ui.add_space(SETTINGS_ROW_GAP);
             for index in 0..4 {
                 text_field(
                     ui,
@@ -3023,7 +3024,7 @@ fn letterhead_tab(
                     None,
                 );
             }
-            ui.add_space(6.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             switch(
                 ui,
                 theme,
@@ -3038,7 +3039,7 @@ fn letterhead_tab(
                 &mut state.letterhead.show_fold_marks,
                 texts.get("settings_letterhead_fold_marks"),
             );
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             if button(
                 ui,
                 theme,
@@ -3105,11 +3106,11 @@ fn section_card<R>(
     desc: &str,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    card(ui, theme, |ui| {
+    crate::components::card_padded(ui, theme, SETTINGS_CARD_PADDING, |ui| {
         settings_card_header(ui, theme, icon, title, desc);
-        ui.add_space(12.0);
+        ui.add_space(SETTINGS_HEADER_GAP);
         settings_divider(ui, theme);
-        ui.add_space(12.0);
+        ui.add_space(SETTINGS_HEADER_GAP);
         add(ui)
     })
     .inner
@@ -3130,7 +3131,7 @@ fn settings_card_header(ui: &mut egui::Ui, theme: &Theme, icon: Icon, title: &st
             theme.accent.base,
             1.7,
         );
-        ui.add_space(8.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         let width = (ui.available_width() - 4.0).max(120.0);
         ui.vertical(|ui| {
             ui.set_max_width(width);
@@ -3161,7 +3162,7 @@ fn settings_block_heading(ui: &mut egui::Ui, theme: &Theme, icon: Icon, label: &
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
         icon.draw(ui.painter(), rect, theme.accent.base, 1.6);
-        ui.add_space(2.0);
+        ui.add_space(SETTINGS_HELP_GAP);
         ui.label(
             RichText::new(label.to_uppercase())
                 .size(11.0)
@@ -3257,7 +3258,7 @@ fn currency_control(
     ) {
         state.profile.currency = SETTINGS_CURRENCIES[currency].0.to_string();
     }
-    ui.add_space(4.0);
+    ui.add_space(SETTINGS_LABEL_GAP);
     ui.label(
         RichText::new(texts.get("settings_currency_scope"))
             .size(FONT_SMALL)
@@ -3295,17 +3296,21 @@ fn field_row(
     focus: &mut FocusState,
     fields: &mut [(&mut String, &str, &str)],
 ) {
-    if ui.available_width() < crate::components::FORM_STACK_WIDTH || fields.len() == 1 {
+    if ui.available_width() < SETTINGS_FIELD_STACK || fields.len() == 1 {
         for (value, label, hint) in fields.iter_mut() {
             text_field(ui, theme, focus, value, label, hint, None);
         }
         return;
     }
+    // `ui.columns` splits a row by the item spacing; the reference grid uses `gap-4`.
+    let spacing = ui.spacing().item_spacing.x;
+    ui.spacing_mut().item_spacing.x = SETTINGS_COLUMN_GAP;
     ui.columns(fields.len(), |columns| {
         for (column, (value, label, hint)) in columns.iter_mut().zip(fields.iter_mut()) {
             text_field(column, theme, focus, value, label, hint, None);
         }
     });
+    ui.spacing_mut().item_spacing.x = spacing;
 }
 
 fn settings_control_label(ui: &mut egui::Ui, theme: &Theme, label: &str) {
@@ -3315,7 +3320,7 @@ fn settings_control_label(ui: &mut egui::Ui, theme: &Theme, label: &str) {
             .family(crate::theme::semibold())
             .color(theme.palette.text_muted),
     );
-    ui.add_space(2.0);
+    ui.add_space(SETTINGS_LABEL_GAP);
 }
 
 /// Company identity, address, bank and tax data, the Italian e-invoicing block and the support
@@ -3338,9 +3343,9 @@ fn general_tab(
             texts.get("settings_general_card_title"),
             texts.get("settings_general_card_desc"),
         );
-        ui.add_space(12.0);
+        ui.add_space(SETTINGS_GROUP_GAP);
         settings_divider(ui, theme);
-        ui.add_space(12.0);
+        ui.add_space(SETTINGS_GROUP_GAP);
 
         let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
         // 1. Identity: name and legal form, then the address block. `field_row` keeps the
@@ -3362,7 +3367,7 @@ fn general_tab(
                 ),
             ],
         );
-        ui.add_space(8.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         field_row(
             ui,
             theme,
@@ -3385,7 +3390,7 @@ fn general_tab(
                 ),
             ],
         );
-        ui.add_space(8.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         field_row(
             ui,
             theme,
@@ -3405,16 +3410,16 @@ fn general_tab(
         );
 
         // 2. Bank and tax identification, with the cross-reference to the payments section.
-        ui.add_space(12.0);
+        ui.add_space(SETTINGS_GROUP_GAP);
         settings_divider(ui, theme);
-        ui.add_space(10.0);
+        ui.add_space(SETTINGS_GROUP_GAP);
         settings_block_heading(
             ui,
             theme,
             Icon::CreditCard,
             texts.get("settings_bank_section_title"),
         );
-        ui.add_space(8.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         // A select keeps its measured 220 points, so on a narrow panel it takes its own row
         // instead of pushing the card past the viewport.
         if narrow {
@@ -3442,7 +3447,7 @@ fn general_tab(
                 currency_control(&mut columns[1], theme, focus, texts, state);
             });
         }
-        ui.add_space(10.0);
+        ui.add_space(SETTINGS_GROUP_GAP);
         settings_callout(ui, theme, |ui| {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
@@ -3454,7 +3459,7 @@ fn general_tab(
                     theme.palette.accent_on,
                     1.7,
                 );
-                ui.add_space(8.0);
+                ui.add_space(SETTINGS_ROW_GAP);
                 let width = (ui.available_width() - 224.0).max(110.0);
                 ui.vertical(|ui| {
                     ui.set_width(width);
@@ -3497,9 +3502,9 @@ fn general_tab(
         });
 
         // 3. Italian e-invoicing (FatturaPA & SdI).
-        ui.add_space(12.0);
+        ui.add_space(SETTINGS_GROUP_GAP);
         settings_divider(ui, theme);
-        ui.add_space(10.0);
+        ui.add_space(SETTINGS_GROUP_GAP);
         ui.horizontal(|ui| {
             settings_block_heading(
                 ui,
@@ -3511,7 +3516,7 @@ fn general_tab(
                 badge(ui, theme, texts.get("settings_sdi_badge"), Tone::Success);
             });
         });
-        ui.add_space(8.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         if narrow {
             text_field(
                 ui,
@@ -3522,7 +3527,7 @@ fn general_tab(
                 texts.get("settings_sdi_transmitter_hint"),
                 None,
             );
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             text_field(
                 ui,
                 theme,
@@ -3566,39 +3571,36 @@ fn general_tab(
             .take(7)
             .collect::<String>()
             .to_ascii_uppercase();
-        ui.add_space(8.0);
-        ui.columns(2, |columns| {
-            text_field(
-                &mut columns[0],
-                theme,
-                focus,
-                &mut state.profile.sdi_recipient_code,
-                texts.get("settings_sdi_recipient"),
-                texts.get("settings_sdi_recipient_hint"),
-                None,
-            );
-            text_field(
-                &mut columns[1],
-                theme,
-                focus,
-                &mut state.profile.sdi_pec,
-                texts.get("settings_sdi_pec"),
-                texts.get("settings_sdi_pec_hint"),
-                None,
-            );
-        });
+        ui.add_space(SETTINGS_ROW_GAP);
+        field_row(
+            ui,
+            theme,
+            focus,
+            &mut [
+                (
+                    &mut state.profile.sdi_recipient_code,
+                    texts.get("settings_sdi_recipient"),
+                    texts.get("settings_sdi_recipient_hint"),
+                ),
+                (
+                    &mut state.profile.sdi_pec,
+                    texts.get("settings_sdi_pec"),
+                    texts.get("settings_sdi_pec_hint"),
+                ),
+            ],
+        );
 
         // 4. Support workflow: the default state of the activity chatter.
-        ui.add_space(12.0);
+        ui.add_space(SETTINGS_GROUP_GAP);
         settings_divider(ui, theme);
-        ui.add_space(10.0);
+        ui.add_space(SETTINGS_GROUP_GAP);
         settings_block_heading(
             ui,
             theme,
             Icon::Bell,
             texts.get("settings_support_section_title"),
         );
-        ui.add_space(8.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         settings_callout(ui, theme, |ui| {
             let text_width = if narrow {
                 ui.available_width()
@@ -3630,7 +3632,7 @@ fn general_tab(
                 // The description takes the whole row; the choices follow below so the buttons
                 // cannot squeeze the text off the panel.
                 body(ui);
-                ui.add_space(8.0);
+                ui.add_space(SETTINGS_ROW_GAP);
                 support_chatter_choices(ui, theme, focus, texts, &mut expanded);
             } else {
                 ui.horizontal(|ui| {
@@ -3641,7 +3643,7 @@ fn general_tab(
             state.profile.support_chatter_expanded = expanded;
         });
 
-        ui.add_space(12.0);
+        ui.add_space(SETTINGS_GROUP_GAP);
         if button(
             ui,
             theme,
@@ -3679,82 +3681,70 @@ fn payments_tab(
         texts.get("settings_payments_card_title"),
         texts.get("settings_payments_card_desc"),
         |ui| {
-            ui.columns(2, |columns| {
-                text_field(
-                    &mut columns[0],
-                    theme,
-                    focus,
-                    &mut state.profile.bank_name,
-                    texts.get("settings_bank_name"),
-                    "",
-                    None,
-                );
-                text_field(
-                    &mut columns[1],
-                    theme,
-                    focus,
-                    &mut state.profile.bank_account_holder,
-                    texts.get("settings_bank_holder"),
-                    "",
-                    None,
-                );
-                text_field(
-                    &mut columns[0],
-                    theme,
-                    focus,
-                    &mut state.profile.iban,
-                    texts.get("settings_iban"),
-                    "",
-                    None,
-                );
-                text_field(
-                    &mut columns[1],
-                    theme,
-                    focus,
-                    &mut state.profile.bic,
-                    texts.get("settings_bic"),
-                    "",
-                    None,
-                );
-            });
-            ui.add_space(12.0);
+            field_row(
+                ui,
+                theme,
+                focus,
+                &mut [
+                    (
+                        &mut state.profile.bank_name,
+                        texts.get("settings_bank_name"),
+                        "",
+                    ),
+                    (
+                        &mut state.profile.bank_account_holder,
+                        texts.get("settings_bank_holder"),
+                        "",
+                    ),
+                ],
+            );
+            ui.add_space(SETTINGS_ROW_GAP);
+            field_row(
+                ui,
+                theme,
+                focus,
+                &mut [
+                    (&mut state.profile.iban, texts.get("settings_iban"), ""),
+                    (&mut state.profile.bic, texts.get("settings_bic"), ""),
+                ],
+            );
+            ui.add_space(SETTINGS_GROUP_GAP);
             ui.label(RichText::new(texts.get("settings_smtp_title")).strong());
-            ui.columns(2, |columns| {
-                text_field(
-                    &mut columns[0],
-                    theme,
-                    focus,
-                    &mut state.profile.smtp_host,
-                    texts.get("settings_smtp_host"),
-                    "",
-                    None,
-                );
-                text_field(
-                    &mut columns[1],
-                    theme,
-                    focus,
-                    &mut state.profile.smtp_port,
-                    texts.get("settings_smtp_port"),
-                    "",
-                    None,
-                );
-                text_field(
-                    &mut columns[0],
-                    theme,
-                    focus,
+            field_row(
+                ui,
+                theme,
+                focus,
+                &mut [
+                    (
+                        &mut state.profile.smtp_host,
+                        texts.get("settings_smtp_host"),
+                        "",
+                    ),
+                    (
+                        &mut state.profile.smtp_port,
+                        texts.get("settings_smtp_port"),
+                        "",
+                    ),
+                ],
+            );
+            ui.add_space(SETTINGS_ROW_GAP);
+            field_row(
+                ui,
+                theme,
+                focus,
+                &mut [(
                     &mut state.profile.smtp_user,
                     texts.get("settings_smtp_user"),
                     "",
-                    None,
-                );
-            });
-            ui.add_space(4.0);
+                )],
+            );
+            ui.add_space(SETTINGS_LABEL_GAP);
             ui.label(
                 RichText::new(texts.get("settings_smtp_secret_note"))
                     .size(FONT_SMALL)
                     .color(theme.palette.text_muted),
             );
-            ui.add_space(12.0);
+            ui.add_space(SETTINGS_GROUP_GAP);
             ui.label(RichText::new(texts.get("settings_terminal_title")).strong());
             switch(
                 ui,
@@ -3772,7 +3762,7 @@ fn payments_tab(
                 "",
                 None,
             );
-            ui.add_space(10.0);
+            ui.add_space(SETTINGS_GROUP_GAP);
             if button(
                 ui,
                 theme,
@@ -3821,7 +3811,7 @@ fn shortcuts_tab(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts) {
                         );
                     });
                 });
-                ui.add_space(4.0);
+                ui.add_space(SETTINGS_LABEL_GAP);
             }
         },
     );
@@ -3861,7 +3851,7 @@ fn language_tab(
                 );
                 return;
             }
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             ui.label(RichText::new(texts.get("settings_sync_system_language_title")).strong());
             let system_language = detect_system_language();
             let system_language_label = texts.get(match system_language {
@@ -3901,7 +3891,7 @@ fn language_tab(
                 .color(theme.palette.text_muted),
             );
             ui.separator();
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             let languages = [
                 texts.get("language_de"),
                 texts.get("language_en"),
@@ -3925,7 +3915,7 @@ fn language_tab(
             // Currency and clock formats belong to the reference's `Währung & Datumsformat` block of
             // this section, not to the company profile. They change the draft; the save button below
             // writes the profile.
-            ui.add_space(10.0);
+            ui.add_space(SETTINGS_GROUP_GAP);
             settings_control_label(ui, theme, texts.get("settings_currency_label"));
             let currencies: Vec<&str> = SETTINGS_CURRENCIES
                 .iter()
@@ -3943,7 +3933,7 @@ fn language_tab(
             ) {
                 state.profile.currency = SETTINGS_CURRENCIES[currency].0.to_string();
             }
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             settings_control_label(ui, theme, texts.get("settings_date_format"));
             let mut date_index = socdof_core::date::DATE_FORMATS
                 .iter()
@@ -3960,7 +3950,7 @@ fn language_tab(
             ) {
                 state.profile.date_format = socdof_core::date::DATE_FORMATS[date_index].to_string();
             }
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             settings_control_label(ui, theme, texts.get("settings_time_seconds"));
             let seconds_on = state.profile.time_show_seconds != Some(false);
             let seconds_label = if seconds_on {
@@ -3971,7 +3961,7 @@ fn language_tab(
             if button(ui, theme, focus, seconds_label, ButtonVariant::Secondary).activated {
                 state.profile.time_show_seconds = Some(!seconds_on);
             }
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             settings_control_label(ui, theme, texts.get("settings_timezone"));
             let mut zone_index = socdof_core::date::TIMEZONES
                 .iter()
@@ -3988,11 +3978,11 @@ fn language_tab(
             ) {
                 state.profile.timezone = socdof_core::date::TIMEZONES[zone_index].to_string();
             }
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             ui.separator();
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             ui.label(RichText::new(texts.get("settings_language_pack_title")).strong());
-            ui.add_space(4.0);
+            ui.add_space(SETTINGS_LABEL_GAP);
             ui.label(
                 RichText::new(if let Some(active_id) = &state.active_language_pack_id {
                     let active_name = state
@@ -4012,7 +4002,7 @@ fn language_tab(
                 .color(theme.palette.text_muted),
             );
             if !state.language_packs.is_empty() {
-                ui.add_space(6.0);
+                ui.add_space(SETTINGS_ROW_GAP);
                 let mut action = None;
                 for pack in &state.language_packs {
                     ui.horizontal_wrapped(|ui| {
@@ -4050,7 +4040,7 @@ fn language_tab(
                     }
                 }
             }
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             ui.horizontal_wrapped(|ui| {
                 #[cfg(feature = "dialogs")]
                 if button(
@@ -4155,7 +4145,7 @@ fn language_tab(
                     state.disable_language_pack(store);
                 }
             });
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             if button(
                 ui,
                 theme,
@@ -4328,7 +4318,7 @@ fn audio_tab(
                 .wrap(true),
             );
 
-            ui.add_space(12.0);
+            ui.add_space(SETTINGS_GROUP_GAP);
             egui::Frame::none()
                 .fill(theme.palette.surface_muted)
                 .stroke(Stroke::new(1.0_f32, theme.palette.border))
@@ -4351,7 +4341,7 @@ fn audio_tab(
                             theme.palette.accent_on,
                             1.5,
                         );
-                        ui.add_space(10.0);
+                        ui.add_space(SETTINGS_GROUP_GAP);
                         let volume_label = RichText::new(texts.get("settings_audio_volume"))
                             .size(FONT_BODY)
                             .strong();
@@ -4402,7 +4392,7 @@ fn audio_tab(
                         )
                         .wrap(true),
                     );
-                    ui.add_space(10.0);
+                    ui.add_space(SETTINGS_GROUP_GAP);
                     ui.horizontal(|ui| {
                         if ui
                             .small_button(RichText::new("0%").size(FONT_SMALL))
@@ -4439,7 +4429,7 @@ fn audio_tab(
                         }
                     });
 
-                    ui.add_space(8.0);
+                    ui.add_space(SETTINGS_ROW_GAP);
                     ui.label(
                         RichText::new(texts.get("settings_audio_presets"))
                             .size(11.0)
@@ -4464,7 +4454,7 @@ fn audio_tab(
                     });
                 });
 
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             ui.add(
                 egui::Label::new(
                     RichText::new(texts.get("settings_audio_no_backend"))
@@ -4505,7 +4495,7 @@ fn appearance_tab(
                     .size(FONT_SMALL)
                     .color(theme.palette.text_muted),
             );
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             if state.active_user.is_none() {
                 empty_state(
                     ui,
@@ -4525,14 +4515,14 @@ fn appearance_tab(
                         .size(FONT_SMALL)
                         .color(theme.palette.text_muted),
                 );
-                columns[0].add_space(6.0);
+                columns[0].add_space(SETTINGS_ROW_GAP);
                 columns[0].horizontal_wrapped(|ui| {
                     for id in preset_ids() {
                         accent_swatch(ui, theme, focus, id, &mut state.appearance.accent);
                     }
                 });
                 if narrow {
-                    columns[0].add_space(12.0);
+                    columns[0].add_space(SETTINGS_GROUP_GAP);
                 }
 
                 columns[second].label(
@@ -4540,7 +4530,7 @@ fn appearance_tab(
                         .size(FONT_SMALL)
                         .color(theme.palette.text_muted),
                 );
-                columns[second].add_space(6.0);
+                columns[second].add_space(SETTINGS_ROW_GAP);
                 columns[second].horizontal_wrapped(|ui| {
                     theme_choice(
                         ui,
@@ -4579,7 +4569,7 @@ fn appearance_tab(
                             .map(|module| texts.get(module_label_key(*module))),
                     )
                     .collect();
-                columns[second].add_space(12.0);
+                columns[second].add_space(SETTINGS_GROUP_GAP);
                 columns[second].label(
                     RichText::new(texts.get("settings_startup"))
                         .size(FONT_SMALL)
@@ -4595,7 +4585,7 @@ fn appearance_tab(
                     &startup,
                 );
             });
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             switch(
                 ui,
                 theme,
@@ -4603,7 +4593,7 @@ fn appearance_tab(
                 &mut state.appearance.sidebar_collapsed,
                 texts.get("settings_sidebar_collapsed"),
             );
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             if button(
                 ui,
                 theme,
@@ -4686,28 +4676,25 @@ fn security_tab(
                     .size(FONT_SMALL)
                     .color(theme.palette.text_muted),
             );
-            ui.add_space(6.0);
-            ui.columns(2, |columns| {
-                text_field(
-                    &mut columns[0],
-                    theme,
-                    focus,
-                    &mut state.security_password,
-                    texts.get("settings_new_password"),
-                    texts.get("settings_password_hint"),
-                    None,
-                );
-                text_field(
-                    &mut columns[1],
-                    theme,
-                    focus,
-                    &mut state.security_confirm,
-                    texts.get("settings_password_confirm"),
-                    texts.get("settings_password_hint"),
-                    None,
-                );
-            });
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
+            field_row(
+                ui,
+                theme,
+                focus,
+                &mut [
+                    (
+                        &mut state.security_password,
+                        texts.get("settings_new_password"),
+                        texts.get("settings_password_hint"),
+                    ),
+                    (
+                        &mut state.security_confirm,
+                        texts.get("settings_password_confirm"),
+                        texts.get("settings_password_hint"),
+                    ),
+                ],
+            );
+            ui.add_space(SETTINGS_ROW_GAP);
             if button(
                 ui,
                 theme,
@@ -4719,7 +4706,7 @@ fn security_tab(
             {
                 save_password = true;
             }
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             if button(
                 ui,
                 theme,
@@ -4734,12 +4721,12 @@ fn security_tab(
         },
     );
 
-    ui.add_space(12.0);
+    ui.add_space(SETTINGS_GROUP_GAP);
     let minutes = LOCKOUT_MS / 60_000;
     let hours = SESSION_TTL_MS / 3_600_000;
     card(ui, theme, |ui| {
         ui.label(RichText::new(texts.get("settings_policy_title")).strong());
-        ui.add_space(4.0);
+        ui.add_space(SETTINGS_LABEL_GAP);
         ui.label(format!(
             "{}: {}",
             texts.get("settings_min_password"),
@@ -4757,11 +4744,11 @@ fn security_tab(
         ui.label(format!("{}: {hours}", texts.get("settings_session_hours")));
     });
 
-    ui.add_space(12.0);
+    ui.add_space(SETTINGS_GROUP_GAP);
     let mut security_changed = false;
     card(ui, theme, |ui| {
         ui.label(RichText::new(texts.get("settings_sign_in_title")).strong());
-        ui.add_space(4.0);
+        ui.add_space(SETTINGS_LABEL_GAP);
         ui.label(
             RichText::new(texts.get("settings_sign_in_hint"))
                 .size(FONT_SMALL)
@@ -4792,10 +4779,10 @@ fn security_tab(
         let _ = socdof_core::auth_security::save(store, &state.auth_security);
     }
 
-    ui.add_space(12.0);
+    ui.add_space(SETTINGS_GROUP_GAP);
     card(ui, theme, |ui| {
         ui.label(RichText::new(texts.get("settings_recovery_title")).strong());
-        ui.add_space(4.0);
+        ui.add_space(SETTINGS_LABEL_GAP);
         ui.label(
             RichText::new(texts.get("settings_recovery_subtitle"))
                 .size(FONT_SMALL)
@@ -4808,26 +4795,23 @@ fn security_tab(
                     .color(theme.palette.success),
             );
         }
-        ui.columns(2, |columns| {
-            text_field(
-                &mut columns[0],
-                theme,
-                focus,
-                &mut state.recovery_answer_one,
-                texts.get("auth_recovery_question_one"),
-                texts.get("auth_recovery_answer_one"),
-                None,
-            );
-            text_field(
-                &mut columns[1],
-                theme,
-                focus,
-                &mut state.recovery_answer_two,
-                texts.get("auth_recovery_question_two"),
-                texts.get("auth_recovery_answer_two"),
-                None,
-            );
-        });
+        field_row(
+            ui,
+            theme,
+            focus,
+            &mut [
+                (
+                    &mut state.recovery_answer_one,
+                    texts.get("auth_recovery_question_one"),
+                    texts.get("auth_recovery_answer_one"),
+                ),
+                (
+                    &mut state.recovery_answer_two,
+                    texts.get("auth_recovery_question_two"),
+                    texts.get("auth_recovery_answer_two"),
+                ),
+            ],
+        );
         if button(
             ui,
             theme,
@@ -4894,7 +4878,7 @@ fn backup_tab(
                         .fold(0_i64, |total, (_, rows)| total.saturating_add(*rows))
                 ));
             });
-            ui.add_space(4.0);
+            ui.add_space(SETTINGS_LABEL_GAP);
             egui::Grid::new("socdof-settings-storage-inspector")
                 .num_columns(2)
                 .spacing(Vec2::new(14.0, 5.0))
@@ -4905,7 +4889,7 @@ fn backup_tab(
                         ui.end_row();
                     }
                 });
-            ui.add_space(6.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             ui.horizontal_wrapped(|ui| {
                 if button(
                     ui,
@@ -4949,10 +4933,10 @@ fn backup_tab(
         state.error = Some("settings_error_load");
     }
 
-    ui.add_space(12.0);
+    ui.add_space(SETTINGS_GROUP_GAP);
     card(ui, theme, |ui| {
         ui.label(RichText::new(texts.get("settings_backup_title")).strong());
-        ui.add_space(6.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         text_field(
             ui,
             theme,
@@ -4962,7 +4946,7 @@ fn backup_tab(
             texts.get("settings_backup_folder_hint"),
             None,
         );
-        ui.add_space(4.0);
+        ui.add_space(SETTINGS_LABEL_GAP);
         switch(
             ui,
             theme,
@@ -4970,27 +4954,24 @@ fn backup_tab(
             &mut state.profile.auto_backup_enabled,
             texts.get("settings_auto_backup"),
         );
-        ui.columns(2, |columns| {
-            text_field(
-                &mut columns[0],
-                theme,
-                focus,
-                &mut state.profile.backup_interval_minutes,
-                texts.get("settings_backup_interval"),
-                texts.get("settings_backup_interval_hint"),
-                None,
-            );
-            text_field(
-                &mut columns[1],
-                theme,
-                focus,
-                &mut state.profile.backup_max_keep_count,
-                texts.get("settings_backup_keep"),
-                texts.get("settings_backup_keep_hint"),
-                None,
-            );
-        });
-        ui.add_space(8.0);
+        field_row(
+            ui,
+            theme,
+            focus,
+            &mut [
+                (
+                    &mut state.profile.backup_interval_minutes,
+                    texts.get("settings_backup_interval"),
+                    texts.get("settings_backup_interval_hint"),
+                ),
+                (
+                    &mut state.profile.backup_max_keep_count,
+                    texts.get("settings_backup_keep"),
+                    texts.get("settings_backup_keep_hint"),
+                ),
+            ],
+        );
+        ui.add_space(SETTINGS_ROW_GAP);
         ui.horizontal(|ui| {
             if button(
                 ui,
@@ -5016,7 +4997,7 @@ fn backup_tab(
             }
         });
         if let Some(last) = &state.backup_last {
-            ui.add_space(6.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             ui.label(
                 RichText::new(format!(
                     "{} · {} · {}",
@@ -5030,10 +5011,10 @@ fn backup_tab(
         }
     });
 
-    ui.add_space(12.0);
+    ui.add_space(SETTINGS_GROUP_GAP);
     card(ui, theme, |ui| {
         ui.label(RichText::new(texts.get("settings_backup_list")).strong());
-        ui.add_space(6.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         if state.backups.is_empty() {
             empty_state(
                 ui,
@@ -5086,17 +5067,17 @@ fn backup_tab(
         }
     });
 
-    ui.add_space(12.0);
+    ui.add_space(SETTINGS_GROUP_GAP);
     let mut restore = false;
     card(ui, theme, |ui| {
         ui.label(RichText::new(texts.get("settings_restore_title")).strong());
-        ui.add_space(4.0);
+        ui.add_space(SETTINGS_LABEL_GAP);
         ui.label(
             RichText::new(texts.get("settings_restore_hint"))
                 .size(FONT_SMALL)
                 .color(theme.palette.text_muted),
         );
-        ui.add_space(6.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         text_field(
             ui,
             theme,
@@ -5127,7 +5108,7 @@ fn backup_tab(
                 .color(theme.palette.text_muted),
             );
         }
-        ui.add_space(6.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         if button(
             ui,
             theme,
@@ -5198,7 +5179,7 @@ fn users_tab(
             new_user = true;
         }
     });
-    ui.add_space(8.0);
+    ui.add_space(SETTINGS_ROW_GAP);
 
     section_card(
         ui,
@@ -5267,7 +5248,7 @@ fn users_tab(
                             delete = Some(user.id);
                         }
                     });
-                    ui.add_space(6.0);
+                    ui.add_space(SETTINGS_ROW_GAP);
                 }
             } else {
                 egui::Grid::new("socdof-settings-users")
@@ -5377,7 +5358,7 @@ fn user_form(
             })
             .strong(),
         );
-        ui.add_space(6.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         if let Some(draft) = state.user_editor.as_mut() {
             ui.columns(2, |columns| {
                 text_field(
@@ -5417,7 +5398,7 @@ fn user_form(
                     None,
                 );
             });
-            ui.add_space(6.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             ui.label(
                 RichText::new(texts.get("settings_users_col_role"))
                     .size(FONT_SMALL)
@@ -5432,7 +5413,7 @@ fn user_form(
                 &mut draft.role_choice,
                 &role_labels,
             );
-            ui.add_space(6.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             ui.label(
                 RichText::new(texts.get("settings_user_account_type"))
                     .size(FONT_SMALL)
@@ -5451,7 +5432,7 @@ fn user_form(
                 &mut draft.account_type_choice,
                 &account_types,
             );
-            ui.add_space(6.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             switch(
                 ui,
                 theme,
@@ -5477,7 +5458,7 @@ fn user_form(
                 .activated;
             }
         }
-        ui.add_space(8.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         ui.horizontal(|ui| {
             if button(
                 ui,
@@ -5556,7 +5537,7 @@ fn roles_tab(
             new_role = true;
         }
     });
-    ui.add_space(8.0);
+    ui.add_space(SETTINGS_ROW_GAP);
 
     section_card(
         ui,
@@ -5626,7 +5607,7 @@ fn roles_tab(
                             delete = Some(role.id);
                         }
                     });
-                    ui.add_space(6.0);
+                    ui.add_space(SETTINGS_ROW_GAP);
                 }
             } else {
                 egui::Grid::new("socdof-settings-roles")
@@ -5738,7 +5719,7 @@ fn role_form(
             })
             .strong(),
         );
-        ui.add_space(6.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         if let Some(draft) = state.role_editor.as_mut() {
             let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
             if narrow {
@@ -5752,7 +5733,7 @@ fn role_form(
                     texts.get("settings_role_name_hint"),
                     None,
                 );
-                ui.add_space(4.0);
+                ui.add_space(SETTINGS_LABEL_GAP);
                 text_field(
                     ui,
                     theme,
@@ -5763,28 +5744,25 @@ fn role_form(
                     None,
                 );
             } else {
-                ui.columns(2, |columns| {
-                    text_field(
-                        &mut columns[0],
-                        theme,
-                        focus,
-                        &mut draft.name,
-                        texts.get("settings_roles_col_name"),
-                        texts.get("settings_role_name_hint"),
-                        None,
-                    );
-                    text_field(
-                        &mut columns[1],
-                        theme,
-                        focus,
-                        &mut draft.description,
-                        texts.get("settings_roles_col_description"),
-                        texts.get("settings_role_description_hint"),
-                        None,
-                    );
-                });
+                field_row(
+                    ui,
+                    theme,
+                    focus,
+                    &mut [
+                        (
+                            &mut draft.name,
+                            texts.get("settings_roles_col_name"),
+                            texts.get("settings_role_name_hint"),
+                        ),
+                        (
+                            &mut draft.description,
+                            texts.get("settings_roles_col_description"),
+                            texts.get("settings_role_description_hint"),
+                        ),
+                    ],
+                );
             }
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             for (index, module) in ALL_MODULES.iter().enumerate() {
                 // A 220 px label plus a 220 px select reached 504 px; the phone puts the select
                 // below the module name.
@@ -5840,7 +5818,7 @@ fn role_form(
                 .activated;
             }
         }
-        ui.add_space(8.0);
+        ui.add_space(SETTINGS_ROW_GAP);
         ui.horizontal(|ui| {
             if !readonly
                 && button(
@@ -5907,7 +5885,7 @@ fn updates_tab(
                 "{}: v{schema}",
                 texts.get("settings_schema_version")
             ));
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             let channels = [
                 texts.get("settings_channel_stable"),
                 texts.get("settings_channel_beta"),
@@ -5936,7 +5914,7 @@ fn updates_tab(
                     UpdateChannel::Beta
                 };
             }
-            ui.add_space(6.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             switch(
                 ui,
                 theme,
@@ -5951,7 +5929,7 @@ fn updates_tab(
                 &mut state.update_settings.automatic_download,
                 texts.get("settings_auto_download"),
             );
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             if button(
                 ui,
                 theme,
@@ -6002,7 +5980,7 @@ fn portable_tab(
                 texts.get("settings_portable_folder_hint"),
                 None,
             );
-            ui.add_space(8.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             if button(
                 ui,
                 theme,
@@ -6054,7 +6032,7 @@ fn delete_modal(
         texts.get("settings_delete_title"),
         |ui| {
             ui.label(texts.get("settings_delete_body"));
-            ui.add_space(12.0);
+            ui.add_space(SETTINGS_GROUP_GAP);
             let mut close = false;
             ui.horizontal(|ui| {
                 if button(
@@ -6112,10 +6090,10 @@ fn restore_modal(
         texts.get("settings_restore_title"),
         |ui| {
             ui.label(texts.get("settings_restore_warning"));
-            ui.add_space(6.0);
+            ui.add_space(SETTINGS_ROW_GAP);
             ui.label(&state.restore_archive);
             ui.label(&state.restore_target);
-            ui.add_space(12.0);
+            ui.add_space(SETTINGS_GROUP_GAP);
             let mut close = false;
             ui.horizontal(|ui| {
                 if button(

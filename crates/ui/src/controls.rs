@@ -18,7 +18,7 @@ use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::tokens::{
     CARD_PADDING, CONTROL_HEIGHT, FIELD_HEIGHT, FIELD_PADDING, FONT_BODY, FONT_HEADING, FONT_SMALL,
-    RADIUS_CARD, RADIUS_CONTROL,
+    RADIUS_CARD, RADIUS_CONTROL, SETTINGS_HELP_GAP, SETTINGS_LABEL_GAP,
 };
 
 /// Open state of a dropdown or menu: `None` is closed, `Some(index)` is the highlighted entry.
@@ -650,7 +650,7 @@ pub fn text_field(
                 .family(crate::theme::semibold())
                 .color(theme.palette.text_muted),
         );
-        ui.add_space(4.0);
+        ui.add_space(SETTINGS_LABEL_GAP);
         let response = ui.add_sized(
             Vec2::new(ui.available_width(), FIELD_HEIGHT),
             TextEdit::singleline(value)
@@ -671,6 +671,7 @@ pub fn text_field(
         }
         response.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, label));
         if let Some(message) = error {
+            ui.add_space(SETTINGS_HELP_GAP);
             ui.label(
                 RichText::new(message)
                     .size(FONT_SMALL)
@@ -702,7 +703,7 @@ pub fn password_field(
                 .family(crate::theme::semibold())
                 .color(theme.palette.text_muted),
         );
-        ui.add_space(4.0);
+        ui.add_space(SETTINGS_LABEL_GAP);
         let response = ui.add_sized(
             Vec2::new(ui.available_width(), FIELD_HEIGHT),
             TextEdit::singleline(value)
@@ -724,6 +725,7 @@ pub fn password_field(
         }
         response.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, label));
         if let Some(message) = error {
+            ui.add_space(SETTINGS_HELP_GAP);
             ui.label(
                 RichText::new(message)
                     .size(FONT_SMALL)

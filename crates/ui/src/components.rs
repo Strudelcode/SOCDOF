@@ -214,6 +214,17 @@ pub fn card<R>(
     theme: &Theme,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> InnerResponse<R> {
+    card_padded(ui, theme, CARD_PADDING, add_contents)
+}
+
+/// A card with an explicit inner padding. The settings sections measure 24 pt (`p-4 sm:p-6` of
+/// `SettingsModule.tsx`), while tiles and small panels keep the 16 pt default.
+pub fn card_padded<R>(
+    ui: &mut Ui,
+    theme: &Theme,
+    padding: f32,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> InnerResponse<R> {
     // The shadow belongs below the frame, but its rectangle is only known once the frame was laid
     // out. Reserve a paint slot first and fill it when the card size is final.
     let slot = ui.painter().add(egui::Shape::Noop);
@@ -221,7 +232,7 @@ pub fn card<R>(
         .fill(theme.palette.surface)
         .stroke(Stroke::new(1.0_f32, theme.palette.border))
         .rounding(Rounding::same(RADIUS_CARD))
-        .inner_margin(egui::Margin::same(CARD_PADDING))
+        .inner_margin(egui::Margin::same(padding))
         .show(ui, add_contents);
     // A neutral shadow keeps the card edge calm; an accent coloured one turns every card into a
     // violet halo, which the reference design does not have.
@@ -399,8 +410,11 @@ pub const TOOLBAR_STACK_WIDTH: f32 = 560.0;
 ///
 /// The labelled text fields of the entry forms grow to the available width, so a row of quantity,
 /// price, tax and the remove button only fits while all four have room. Below this width each field
-/// takes its own row instead of squeezing the price and tax columns out of the panel.
-pub const FORM_STACK_WIDTH: f32 = 560.0;
+/// takes its own row instead of squeezing the price and tax columns out of the panel. The value is
+/// the reference's `sm` breakpoint (640 pt): its form grids switch from `grid-cols-1` to
+/// `sm:grid-cols-2` there (`SettingsModule.tsx:2077`), so every wider row keeps two columns and
+/// every narrower one stacks.
+pub const FORM_STACK_WIDTH: f32 = crate::tokens::SETTINGS_FIELD_STACK;
 
 /// Narrowest usable column of a horizontal form row.
 pub const MIN_FORM_COLUMN_WIDTH: f32 = 120.0;
