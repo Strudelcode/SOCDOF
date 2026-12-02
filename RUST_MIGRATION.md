@@ -3944,3 +3944,42 @@ reference build itself, measured through the browser DOM.
 - **Open**: the page-header card above the section repeats the section title and description (the
   reference only has its toolbar there), and the other thirteen sections still lack their own card
   header.
+
+### Round 77 · Every settings section wears the reference card header
+
+- **Reference**: `SOCDOF - TS/src/components/apps/SettingsModule.tsx` — each of the fourteen sections
+  plus the overview opens with one card: icon tile, title, description line, hairline, then the
+  fields in the reference order and column split. The toolbar is the only thing above that card.
+- **Change**: `crates/ui/src/settings.rs` gains `section_card`, which draws `card` +
+  `settings_card_header` + 12 pt + `settings_divider` + 12 pt, and every section body now goes
+  through it (home, display, general, payments, letterhead, appearance, language, shortcuts, audio,
+  users, roles, security, updates, backup, portable). `settings_section_heading` and its two call
+  sites are gone, so nothing repeats the section title and description above the card. The audio
+  body also lost its own icon/title row, which the card header already gives it.
+- **Fields**: text and select fields are `FIELD_HEIGHT = 34` (the reference's `px-3 py-2 text-xs` =
+  8 + 16 + 8) with `FIELD_PADDING = (10, 8)`; buttons keep `CONTROL_HEIGHT = 40`. The section search
+  in the users and roles sections uses the same height and padding instead of a bare `TextEdit`.
+- **Repaired while comparing**: the display section painted its hint over the detect button because
+  `horizontal_wrapped` restarted wrapped label lines at the row origin; button and hint now sit on
+  their own lines. The eight keyboard shortcut labels were catalogue keys that had never been
+  translated and printed as raw identifiers — added in de/en/fr/es (catalogue 2 937).
+- **Narrow layout**: `field_row` keeps the reference columns while the card is wider than
+  `FORM_STACK_WIDTH` and stacks the fields below it, so the 432 pt phone panel shows the company
+  name, legal form, address and contact values in full instead of clipping them in half columns.
+- **Tests**: `crates/ui/tests/settings_parity.rs` now covers all fifteen sections — card title and
+  description in light and dark, the field labels in reference order per section, and a check that no
+  section still prints the description of the deleted page header. The temporary dump test used for
+  the comparison was removed.
+- **Goldens**: 88 files (22 scenes × 4 languages) were knowingly regenerated because every text and
+  search field is 6 pt flatter and the rows below it move up (`light-de-drawer.txt`: the field rect
+  goes from 136–176 to 136–170). No other scene diff appeared.
+- **Verification**: `cargo fmt --all`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+  `cargo test -p socdof-ui --lib settings` (44), `--lib gallery` (59), `--test phone` (17),
+  `--test settings_parity` (6), `--test visual` (2), `--test forms` (8), `--test keyboard` (10),
+  `--test wizard` (13), `--test desktop_chrome` (7) and `trunk build --release`.
+- **Evidence**: `settings-section-<section>-desktop-{light,dark}.png` (896×961) and
+  `settings-section-<section>-phone-light.png` (432×961) from the release WASM at DPR 2, zero console
+  errors; the phone pass opens the app from its desktop tile because the compact taskbar keeps no
+  settings pin.
+- **Open**: pixel-exact field measurement against the TS reference; the remaining sections keep their
+  column split in the phone panel (their values are short enough not to clip).

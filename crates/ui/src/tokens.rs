@@ -16,6 +16,11 @@ pub const RADIUS_DIALOG: f32 = 24.0;
 pub const RADIUS_CONTROL: f32 = 12.0;
 /// Height of a standard control.
 pub const CONTROL_HEIGHT: f32 = 40.0;
+/// Height of a text input and a select, measured on the reference's `px-3 py-2 text-xs` fields
+/// (8 + 16 + 8 points of padding and text, plus the hairline border).
+pub const FIELD_HEIGHT: f32 = 34.0;
+/// Horizontal and vertical padding inside a text input (`px-3 py-2` of the reference).
+pub const FIELD_PADDING: egui::Vec2 = egui::Vec2::new(10.0, 8.0);
 /// Edge length of a taskbar button.
 pub const TASKBAR_BUTTON: f32 = 36.0;
 /// Font size of body text.

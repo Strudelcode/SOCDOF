@@ -17,8 +17,8 @@ use crate::focus::{focus_ring, FocusState};
 use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::tokens::{
-    adjust, shadow_layers, with_alpha, ShadowStrength, CARD_PADDING, CONTROL_HEIGHT, FONT_BODY,
-    FONT_SMALL, RADIUS_CARD, RADIUS_CONTROL, RADIUS_DIALOG,
+    adjust, shadow_layers, with_alpha, ShadowStrength, CARD_PADDING, CONTROL_HEIGHT, FIELD_HEIGHT,
+    FIELD_PADDING, FONT_BODY, FONT_SMALL, RADIUS_CARD, RADIUS_CONTROL, RADIUS_DIALOG,
 };
 
 /// Visual weight of a button.
@@ -471,10 +471,14 @@ pub fn search_field_reserved(
     reserve: f32,
 ) -> Activated {
     let width = (ui.available_width() - reserve).max(160.0);
-    let response = ui.add(
+    // Same height and inner padding as every labelled field so the search rows line up with the
+    // form rows they sit above.
+    let response = ui.add_sized(
+        Vec2::new(width, FIELD_HEIGHT),
         TextEdit::singleline(value)
             .hint_text(hint)
-            .desired_width(width)
+            .margin(FIELD_PADDING)
+            .desired_width(f32::INFINITY)
             .text_color(theme.palette.text),
     );
     focus_text_edit(ui, theme, focus, &response, hint);

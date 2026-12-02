@@ -1723,14 +1723,18 @@ fn shell_row(
     } else {
         egui::FontFamily::Proportional
     };
-    let galley = ui.painter().layout_no_wrap(
-        label.to_owned(),
+    // A long app name is shortened with an ellipsis instead of painting past the row: the
+    // reference truncates its list entries the same way.
+    let galley = fitted_label(
+        ui.painter(),
+        label,
         FontId::new(FONT_BODY, family),
         if active {
             theme.palette.text
         } else {
             theme.palette.text_muted
         },
+        rect.right() - left - 8.0,
     );
     ui.painter().galley(
         Pos2::new(left, rect.center().y - galley.size().y / 2.0),

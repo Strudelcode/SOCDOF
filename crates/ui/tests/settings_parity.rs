@@ -205,65 +205,171 @@ const GENERAL_FIELDS: [&str; 20] = [
     "settings_support_chatter_collapsed",
 ];
 
+/// Card header of every section: the reference title and description keys.
+fn card_header(tab: SettingsTab) -> (&'static str, &'static str) {
+    match tab {
+        SettingsTab::Home => ("settings_tab_home", "settings_desc_home"),
+        SettingsTab::Display => ("settings_display_card_title", "settings_display_hint"),
+        SettingsTab::General => ("settings_general_card_title", "settings_general_card_desc"),
+        SettingsTab::Payments => (
+            "settings_payments_card_title",
+            "settings_payments_card_desc",
+        ),
+        SettingsTab::Letterhead => ("settings_letterhead_card_title", "settings_letterhead_hint"),
+        SettingsTab::Appearance => (
+            "settings_personalization_card_title",
+            "settings_personalization_card_desc",
+        ),
+        SettingsTab::Language => (
+            "settings_language_card_title",
+            "settings_language_card_desc",
+        ),
+        SettingsTab::Shortcuts => (
+            "settings_shortcuts_card_title",
+            "settings_shortcuts_card_desc",
+        ),
+        SettingsTab::Audio => ("settings_audio_card_title", "settings_audio_card_desc"),
+        SettingsTab::Users => ("settings_users_card_title", "settings_users_card_desc"),
+        SettingsTab::Roles => ("settings_roles_card_title", "settings_roles_card_desc"),
+        SettingsTab::Security => (
+            "settings_security_card_title",
+            "settings_security_card_desc",
+        ),
+        SettingsTab::Updates => ("settings_updates_card_title", "settings_updates_card_desc"),
+        SettingsTab::Backup => ("settings_backup_card_title", "settings_backup_card_desc"),
+        SettingsTab::Portable => ("settings_portable_card_title", "settings_portable_hint"),
+    }
+}
+
+/// First field labels of every section in the order the reference module prints them. Each entry
+/// names the catalogue key, or the literal text where the reference uses a fixed caption.
+fn field_order(tab: SettingsTab) -> Vec<&'static str> {
+    match tab {
+        SettingsTab::Home => vec![
+            "settings_home_workspace",
+            "settings_home_workspace_desc",
+            "settings_tab_display",
+        ],
+        SettingsTab::Display => vec![
+            "settings_display_detect",
+            "settings_display_no_monitors",
+            "settings_display_scale",
+        ],
+        SettingsTab::General => GENERAL_FIELDS.to_vec(),
+        SettingsTab::Payments => vec![
+            "settings_bank_name",
+            "settings_bank_holder",
+            "settings_iban",
+            "settings_bic",
+        ],
+        SettingsTab::Letterhead => vec!["settings_letterhead_logo", "settings_letterhead_subject"],
+        SettingsTab::Appearance => vec!["settings_accent", "settings_theme", "settings_startup"],
+        SettingsTab::Language => vec![
+            "settings_language",
+            "settings_currency_label",
+            "settings_date_format",
+            "settings_time_seconds",
+            "settings_timezone",
+        ],
+        SettingsTab::Shortcuts => vec![
+            "settings_shortcut_help",
+            "settings_shortcut_palette",
+            "settings_shortcut_start",
+            "settings_shortcut_task_view",
+            "settings_shortcut_lock",
+            "settings_shortcut_fullscreen",
+            "settings_shortcut_close_window",
+            "settings_shortcut_snap",
+        ],
+        SettingsTab::Audio => vec!["settings_audio_desc", "settings_audio_volume"],
+        SettingsTab::Users => vec![
+            "settings_users_col_name",
+            "settings_users_col_username",
+            "settings_users_col_role",
+            "settings_users_col_active",
+        ],
+        SettingsTab::Roles => vec![
+            "settings_roles_col_name",
+            "settings_roles_col_description",
+            "settings_roles_col_type",
+        ],
+        SettingsTab::Security => vec![
+            "settings_new_password",
+            "settings_password_confirm",
+            "settings_password_save",
+            "settings_policy_title",
+        ],
+        SettingsTab::Updates => vec![
+            "settings_update_channel",
+            "settings_check_on_start",
+            "settings_auto_download",
+        ],
+        SettingsTab::Backup => vec![],
+        SettingsTab::Portable => vec!["settings_portable_enabled", "settings_portable_folder"],
+    }
+}
+
+/// Collapses whitespace so wrapped labels compare as one string.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 #[test]
-fn the_company_section_carries_the_reference_fields_in_order() {
+fn every_section_carries_the_reference_card_header_in_both_themes() {
     let texts = texts();
     let (store, mut state) = seeded_store(&texts);
-    state.set_tab(SettingsTab::General);
-    for appearance in [Appearance::Light, Appearance::Dark] {
-        // Long labels wrap, so the frame is compared with collapsed whitespace.
-        let frame = painted(&render(appearance, &mut state, &store, &texts))
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        let mut cursor = 0;
-        for key in GENERAL_FIELDS {
-            let rendered = texts.get(key);
-            // Block headings print upper case; field labels keep the catalogue casing.
-            let heading = matches!(
-                key,
-                "settings_bank_section_title"
-                    | "settings_sdi_section_title"
-                    | "settings_support_section_title"
-            );
-            let label = if heading {
-                rendered.to_uppercase()
-            } else {
-                rendered.to_owned()
-            };
-            let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
-            let offset = frame[cursor..].find(&label).unwrap_or_else(|| {
-                panic!("{key} ({label}) is missing from the company section in {appearance:?}")
-            });
-            cursor += offset + label.len();
-        }
-
-        // The clock and currency formats live in the reference's `Sprache` block, not here.
-        for key in ["settings_date_format", "settings_timezone"] {
+    for tab in SettingsTab::ALL {
+        let (title_key, desc_key) = card_header(tab);
+        for appearance in [Appearance::Light, Appearance::Dark] {
+            state.set_tab(tab);
+            let frame = flat(&painted(&render(appearance, &mut state, &store, &texts)));
             assert!(
-                !frame.contains(texts.get(key)),
-                "{key} still sits in the company section"
+                frame.contains(&flat(texts.get(title_key))),
+                "{tab:?} does not print its card title {title_key} in {appearance:?}"
+            );
+            assert!(
+                frame.contains(&flat(texts.get(desc_key))),
+                "{tab:?} does not print its card description {desc_key} in {appearance:?}"
+            );
+            // The removed page heading painted the section description; only the overview keeps
+            // its own description in the card head, so no section may print it a second time.
+            let tooltip = texts.get(tab.desc_key());
+            let expected = usize::from(tab == SettingsTab::Home);
+            assert_eq!(
+                frame.matches(&flat(tooltip)).count(),
+                expected,
+                "{tab:?} still repeats the page heading description in {appearance:?}"
             );
         }
     }
 }
 
 #[test]
-fn every_section_renders_with_its_own_description_in_both_themes() {
+fn every_section_prints_the_reference_fields_in_order() {
     let texts = texts();
     let (store, mut state) = seeded_store(&texts);
-    for appearance in [Appearance::Light, Appearance::Dark] {
-        for tab in SettingsTab::ALL {
+    for tab in SettingsTab::ALL {
+        let order = field_order(tab);
+        if order.is_empty() {
+            continue;
+        }
+        for appearance in [Appearance::Light, Appearance::Dark] {
             state.set_tab(tab);
-            let frame = painted(&render(appearance, &mut state, &store, &texts));
-            assert!(
-                frame.contains(texts.get(tab.label_key())),
-                "{tab:?} does not name itself in {appearance:?}"
-            );
-            assert!(
-                frame.contains(texts.get(tab.desc_key())),
-                "{tab:?} does not show its description in {appearance:?}"
-            );
+            let frame = flat(&painted(&render(appearance, &mut state, &store, &texts)));
+            let mut cursor = 0;
+            for key in &order {
+                // Block captions print upper case; field labels keep the catalogue casing.
+                let plain = flat(texts.get(key));
+                let label = if frame[cursor..].contains(&plain) {
+                    plain
+                } else {
+                    flat(&texts.get(key).to_uppercase())
+                };
+                let offset = frame[cursor..].find(&label).unwrap_or_else(|| {
+                    panic!("{tab:?}: {key} ({label}) is missing or out of order in {appearance:?}")
+                });
+                cursor += offset + label.len();
+            }
         }
     }
 }

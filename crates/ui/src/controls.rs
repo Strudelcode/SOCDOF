@@ -17,7 +17,8 @@ use crate::focus::{focus_ring, FocusState};
 use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::tokens::{
-    CARD_PADDING, CONTROL_HEIGHT, FONT_BODY, FONT_HEADING, FONT_SMALL, RADIUS_CARD, RADIUS_CONTROL,
+    CARD_PADDING, CONTROL_HEIGHT, FIELD_HEIGHT, FIELD_PADDING, FONT_BODY, FONT_HEADING, FONT_SMALL,
+    RADIUS_CARD, RADIUS_CONTROL,
 };
 
 /// Open state of a dropdown or menu: `None` is closed, `Some(index)` is the highlighted entry.
@@ -141,7 +142,7 @@ pub fn select(
     let width = 220.0;
     // Interact under the id the focus state registers, not an auto id: the two ids have to be the
     // same control for pointer input, focus and diagnostics to address the same rectangle.
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, CONTROL_HEIGHT), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, FIELD_HEIGHT), Sense::hover());
     let response = ui.interact(rect, id, Sense::click());
     if response.clicked() {
         focus.set_focus(Some(id));
@@ -649,10 +650,12 @@ pub fn text_field(
                 .family(crate::theme::semibold())
                 .color(theme.palette.text_muted),
         );
-        ui.add_space(2.0);
-        let response = ui.add(
+        ui.add_space(4.0);
+        let response = ui.add_sized(
+            Vec2::new(ui.available_width(), FIELD_HEIGHT),
             TextEdit::singleline(value)
                 .hint_text(hint)
+                .margin(FIELD_PADDING)
                 .desired_width(f32::INFINITY)
                 .text_color(theme.palette.text),
         );
@@ -699,11 +702,13 @@ pub fn password_field(
                 .family(crate::theme::semibold())
                 .color(theme.palette.text_muted),
         );
-        ui.add_space(2.0);
-        let response = ui.add(
+        ui.add_space(4.0);
+        let response = ui.add_sized(
+            Vec2::new(ui.available_width(), FIELD_HEIGHT),
             TextEdit::singleline(value)
                 .password(true)
                 .hint_text(hint)
+                .margin(FIELD_PADDING)
                 .desired_width(f32::INFINITY)
                 .text_color(theme.palette.text),
         );

@@ -2050,6 +2050,7 @@ fn settings_tabs(
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::WidgetType::SelectableLabel, label)
             });
+            crate::parity::record("settings-tab", tab_id(tab), rect);
             if activated && !active {
                 *selected = index;
                 changed = true;
@@ -2359,39 +2360,6 @@ fn tab_icon(tab: SettingsTab) -> Icon {
 }
 
 /// Gives every settings section a consistent visual anchor and clear hierarchy.
-fn settings_section_heading(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, tab: SettingsTab) {
-    // The reference header carries the section icon, its title and the one-line description; it
-    // has no position badge, so neither has this one.
-    card(ui, theme, |ui| {
-        // Full width, so the header lines up with the section card below it.
-        ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
-            ui.painter()
-                .circle_filled(icon_rect.center(), 22.0, theme.accent.light);
-            tab_icon(tab).draw(
-                ui.painter(),
-                egui::Rect::from_center_size(icon_rect.center(), Vec2::splat(22.0)),
-                theme.accent_text(),
-                1.8,
-            );
-            ui.add_space(6.0);
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new(texts.get(tab.label_key()))
-                        .size(crate::tokens::FONT_HEADING)
-                        .family(crate::theme::semibold()),
-                );
-                ui.label(
-                    RichText::new(texts.get(tab.desc_key()))
-                        .size(FONT_SMALL)
-                        .color(theme.palette.text_muted),
-                );
-            });
-        });
-    });
-}
-
 /// Draws a selectable accent-color swatch with a high-contrast selected ring.
 fn accent_swatch(
     ui: &mut egui::Ui,
@@ -2503,8 +2471,6 @@ pub fn settings_content(
                 );
                 ui.add_space(12.0);
                 ui.vertical(|ui| {
-                    settings_section_heading(ui, theme, texts, state.tab);
-                    ui.add_space(12.0);
                     settings_active_content(ui, theme, texts, focus, state, store, now);
                 });
             });
@@ -2515,8 +2481,6 @@ pub fn settings_content(
                 state.set_tab(SettingsTab::from_index(selected));
             }
             ui.add_space(10.0);
-            settings_section_heading(ui, theme, texts, state.tab);
-            ui.add_space(12.0);
             settings_active_content(ui, theme, texts, focus, state, store, now);
         }
     });
@@ -2532,23 +2496,30 @@ fn home_tab(
     focus: &mut FocusState,
     state: &mut SettingsState,
 ) {
-    card(ui, theme, |ui| {
-        ui.label(
-            RichText::new(texts.get("settings_home_workspace"))
-                .size(crate::tokens::FONT_HEADING)
-                .family(crate::theme::semibold()),
-        );
-        ui.label(
-            RichText::new(&state.profile.name)
-                .size(FONT_BODY)
-                .color(theme.palette.text),
-        );
-        ui.label(
-            RichText::new(texts.get("settings_home_workspace_desc"))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-        );
-    });
+    section_card(
+        ui,
+        theme,
+        Icon::Grid,
+        texts.get("settings_tab_home"),
+        texts.get("settings_desc_home"),
+        |ui| {
+            ui.label(
+                RichText::new(texts.get("settings_home_workspace"))
+                    .size(FONT_BODY)
+                    .family(crate::theme::semibold()),
+            );
+            ui.label(
+                RichText::new(&state.profile.name)
+                    .size(FONT_BODY)
+                    .color(theme.palette.text),
+            );
+            ui.label(
+                RichText::new(texts.get("settings_home_workspace_desc"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+        },
+    );
     ui.add_space(10.0);
     let sections: Vec<SettingsTab> = SettingsTab::ALL
         .iter()
@@ -2753,16 +2724,15 @@ fn display_tab(
 ) {
     let mut save = false;
     let mut scan_displays = false;
-    card(ui, theme, |ui| {
-        ui.label(RichText::new(texts.get("settings_display_title")).strong());
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(texts.get("settings_display_hint"))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-        );
-        ui.add_space(8.0);
-        ui.horizontal_wrapped(|ui| {
+    section_card(
+        ui,
+        theme,
+        Icon::Monitor,
+        texts.get("settings_display_card_title"),
+        texts.get("settings_display_hint"),
+        |ui| {
+            // The hint wraps in the narrow column; inside `horizontal_wrapped` its second line would
+            // start at the row origin and paint over the button, so it gets its own line.
             if button(
                 ui,
                 theme,
@@ -2774,93 +2744,96 @@ fn display_tab(
             {
                 scan_displays = true;
             }
-            ui.label(
-                RichText::new(texts.get("settings_display_detect_hint"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
+            ui.add(
+                egui::Label::new(
+                    RichText::new(texts.get("settings_display_detect_hint"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                )
+                .wrap(true),
             );
-        });
-        if state.display_monitors.is_empty() {
-            ui.label(
-                RichText::new(texts.get("settings_display_no_monitors"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            );
-        } else {
-            for (index, monitor) in state.display_monitors.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    let label = if monitor.primary == Some(true) {
-                        format!("{} · {}", index + 1, texts.get("settings_display_primary"))
-                    } else {
-                        (index + 1).to_string()
-                    };
-                    badge(
-                        ui,
-                        theme,
-                        &label,
-                        if monitor.primary == Some(true) {
-                            Tone::Success
+            if state.display_monitors.is_empty() {
+                ui.label(
+                    RichText::new(texts.get("settings_display_no_monitors"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+            } else {
+                for (index, monitor) in state.display_monitors.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        let label = if monitor.primary == Some(true) {
+                            format!("{} · {}", index + 1, texts.get("settings_display_primary"))
                         } else {
-                            Tone::Neutral
-                        },
-                    );
-                    ui.label(format!(
-                        "{} · {} × {} px · {:+}, {:+}",
-                        monitor.label, monitor.width, monitor.height, monitor.x, monitor.y
-                    ));
-                });
+                            (index + 1).to_string()
+                        };
+                        badge(
+                            ui,
+                            theme,
+                            &label,
+                            if monitor.primary == Some(true) {
+                                Tone::Success
+                            } else {
+                                Tone::Neutral
+                            },
+                        );
+                        ui.label(format!(
+                            "{} · {} × {} px · {:+}, {:+}",
+                            monitor.label, monitor.width, monitor.height, monitor.x, monitor.y
+                        ));
+                    });
+                }
             }
-        }
-        if !state.display_monitors.is_empty() {
-            display_layout_preview(ui, theme, &state.display_monitors);
-        }
-        if let Some(error) = &state.display_scan_error {
-            ui.label(
-                RichText::new(error)
-                    .size(FONT_SMALL)
-                    .color(theme.palette.danger),
+            if !state.display_monitors.is_empty() {
+                display_layout_preview(ui, theme, &state.display_monitors);
+            }
+            if let Some(error) = &state.display_scan_error {
+                ui.label(
+                    RichText::new(error)
+                        .size(FONT_SMALL)
+                        .color(theme.palette.danger),
+                );
+            }
+            ui.add_space(8.0);
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut state.display.scale_percent,
+                texts.get("settings_display_scale"),
+                texts.get("settings_display_scale_hint"),
+                None,
             );
-        }
-        ui.add_space(8.0);
-        text_field(
-            ui,
-            theme,
-            focus,
-            &mut state.display.scale_percent,
-            texts.get("settings_display_scale"),
-            texts.get("settings_display_scale_hint"),
-            None,
-        );
-        ui.add_space(6.0);
-        switch(
-            ui,
-            theme,
-            focus,
-            &mut state.display.night_light_enabled,
-            texts.get("settings_display_night_light"),
-        );
-        text_field(
-            ui,
-            theme,
-            focus,
-            &mut state.display.night_light_temperature,
-            texts.get("settings_display_night_temp"),
-            texts.get("settings_display_night_temp_hint"),
-            None,
-        );
-        ui.add_space(8.0);
-        if button(
-            ui,
-            theme,
-            focus,
-            texts.get("settings_save"),
-            ButtonVariant::Primary,
-        )
-        .activated
-        {
-            save = true;
-        }
-    });
+            ui.add_space(6.0);
+            switch(
+                ui,
+                theme,
+                focus,
+                &mut state.display.night_light_enabled,
+                texts.get("settings_display_night_light"),
+            );
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut state.display.night_light_temperature,
+                texts.get("settings_display_night_temp"),
+                texts.get("settings_display_night_temp_hint"),
+                None,
+            );
+            ui.add_space(8.0);
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("settings_save"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                save = true;
+            }
+        },
+    );
     if scan_displays {
         match detect_connected_monitors() {
             Ok(monitors) => {
@@ -2986,100 +2959,99 @@ fn letterhead_tab(
     store: &Store,
 ) {
     let mut save = false;
-    card(ui, theme, |ui| {
-        ui.label(RichText::new(texts.get("settings_letterhead_title")).strong());
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(texts.get("settings_letterhead_hint"))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-        );
-        ui.add_space(8.0);
-        text_field(
-            ui,
-            theme,
-            focus,
-            &mut state.letterhead.logo_path,
-            texts.get("settings_letterhead_logo"),
-            texts.get("settings_letterhead_logo_hint"),
-            None,
-        );
-        text_field(
-            ui,
-            theme,
-            focus,
-            &mut state.letterhead.default_subject,
-            texts.get("settings_letterhead_subject"),
-            texts.get("settings_letterhead_subject_hint"),
-            None,
-        );
-        ui.columns(2, |columns| {
-            text_field(
-                &mut columns[0],
-                theme,
-                focus,
-                &mut state.letterhead.managing_director,
-                texts.get("settings_letterhead_director"),
-                "",
-                None,
-            );
-            text_field(
-                &mut columns[1],
-                theme,
-                focus,
-                &mut state.letterhead.commercial_register,
-                texts.get("settings_letterhead_register"),
-                "",
-                None,
-            );
-        });
-        ui.add_space(6.0);
-        for index in 0..4 {
+    section_card(
+        ui,
+        theme,
+        Icon::FileText,
+        texts.get("settings_letterhead_card_title"),
+        texts.get("settings_letterhead_hint"),
+        |ui| {
             text_field(
                 ui,
                 theme,
                 focus,
-                &mut state.letterhead.footer_lines[index],
-                texts.get(
-                    [
-                        "settings_letterhead_footer1",
-                        "settings_letterhead_footer2",
-                        "settings_letterhead_footer3",
-                        "settings_letterhead_footer4",
-                    ][index],
-                ),
-                texts.get("settings_letterhead_footer_hint"),
+                &mut state.letterhead.logo_path,
+                texts.get("settings_letterhead_logo"),
+                texts.get("settings_letterhead_logo_hint"),
                 None,
             );
-        }
-        ui.add_space(6.0);
-        switch(
-            ui,
-            theme,
-            focus,
-            &mut state.letterhead.show_background,
-            texts.get("settings_letterhead_show_bg"),
-        );
-        switch(
-            ui,
-            theme,
-            focus,
-            &mut state.letterhead.show_fold_marks,
-            texts.get("settings_letterhead_fold_marks"),
-        );
-        ui.add_space(8.0);
-        if button(
-            ui,
-            theme,
-            focus,
-            texts.get("settings_save"),
-            ButtonVariant::Primary,
-        )
-        .activated
-        {
-            save = true;
-        }
-    });
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut state.letterhead.default_subject,
+                texts.get("settings_letterhead_subject"),
+                texts.get("settings_letterhead_subject_hint"),
+                None,
+            );
+            ui.columns(2, |columns| {
+                text_field(
+                    &mut columns[0],
+                    theme,
+                    focus,
+                    &mut state.letterhead.managing_director,
+                    texts.get("settings_letterhead_director"),
+                    "",
+                    None,
+                );
+                text_field(
+                    &mut columns[1],
+                    theme,
+                    focus,
+                    &mut state.letterhead.commercial_register,
+                    texts.get("settings_letterhead_register"),
+                    "",
+                    None,
+                );
+            });
+            ui.add_space(6.0);
+            for index in 0..4 {
+                text_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.letterhead.footer_lines[index],
+                    texts.get(
+                        [
+                            "settings_letterhead_footer1",
+                            "settings_letterhead_footer2",
+                            "settings_letterhead_footer3",
+                            "settings_letterhead_footer4",
+                        ][index],
+                    ),
+                    texts.get("settings_letterhead_footer_hint"),
+                    None,
+                );
+            }
+            ui.add_space(6.0);
+            switch(
+                ui,
+                theme,
+                focus,
+                &mut state.letterhead.show_background,
+                texts.get("settings_letterhead_show_bg"),
+            );
+            switch(
+                ui,
+                theme,
+                focus,
+                &mut state.letterhead.show_fold_marks,
+                texts.get("settings_letterhead_fold_marks"),
+            );
+            ui.add_space(8.0);
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("settings_save"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                save = true;
+            }
+        },
+    );
     if save {
         state.save_letterhead(store);
     }
@@ -3121,6 +3093,26 @@ fn sdi_regime_index(code: &str) -> usize {
         .iter()
         .position(|(value, _)| *value == code)
         .unwrap_or(0)
+}
+
+/// Draws a section card: the reference header (icon tile, title, description, hairline) followed by
+/// the section body, so all fourteen sections share one head.
+fn section_card<R>(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    icon: Icon,
+    title: &str,
+    desc: &str,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    card(ui, theme, |ui| {
+        settings_card_header(ui, theme, icon, title, desc);
+        ui.add_space(12.0);
+        settings_divider(ui, theme);
+        ui.add_space(12.0);
+        add(ui)
+    })
+    .inner
 }
 
 /// Header of a section card: tinted icon tile, bold title and the reference's subtitle line.
@@ -3295,6 +3287,27 @@ fn sdi_regime_control(
 }
 
 /// Draws a labelled row of small text, used under a control whose value needs one line of context.
+/// A row of labelled fields: the reference columns while the card is wide, one field per row on the
+/// phone panel so long names and shop values are readable instead of clipped inside a column.
+fn field_row(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    fields: &mut [(&mut String, &str, &str)],
+) {
+    if ui.available_width() < crate::components::FORM_STACK_WIDTH || fields.len() == 1 {
+        for (value, label, hint) in fields.iter_mut() {
+            text_field(ui, theme, focus, value, label, hint, None);
+        }
+        return;
+    }
+    ui.columns(fields.len(), |columns| {
+        for (column, (value, label, hint)) in columns.iter_mut().zip(fields.iter_mut()) {
+            text_field(column, theme, focus, value, label, hint, None);
+        }
+    });
+}
+
 fn settings_control_label(ui: &mut egui::Ui, theme: &Theme, label: &str) {
     ui.label(
         RichText::new(label)
@@ -3329,78 +3342,67 @@ fn general_tab(
         settings_divider(ui, theme);
         ui.add_space(12.0);
 
-        // 1. Identity: name and legal form, then the address block.
-        ui.columns(2, |columns| {
-            text_field(
-                &mut columns[0],
-                theme,
-                focus,
-                &mut state.profile.name,
-                texts.get("settings_profile_name"),
-                texts.get("settings_profile_name_hint"),
-                None,
-            );
-            text_field(
-                &mut columns[1],
-                theme,
-                focus,
-                &mut state.profile.legal_form,
-                texts.get("settings_profile_legal_form"),
-                texts.get("settings_profile_legal_form_hint"),
-                None,
-            );
-        });
+        let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
+        // 1. Identity: name and legal form, then the address block. `field_row` keeps the
+        // reference columns on the card and stacks the fields on the phone panel.
+        field_row(
+            ui,
+            theme,
+            focus,
+            &mut [
+                (
+                    &mut state.profile.name,
+                    texts.get("settings_profile_name"),
+                    texts.get("settings_profile_name_hint"),
+                ),
+                (
+                    &mut state.profile.legal_form,
+                    texts.get("settings_profile_legal_form"),
+                    texts.get("settings_profile_legal_form_hint"),
+                ),
+            ],
+        );
         ui.add_space(8.0);
-        ui.columns(3, |columns| {
-            text_field(
-                &mut columns[0],
-                theme,
-                focus,
-                &mut state.profile.street,
-                texts.get("settings_profile_street"),
-                texts.get("settings_profile_street_hint"),
-                None,
-            );
-            text_field(
-                &mut columns[1],
-                theme,
-                focus,
-                &mut state.profile.zip_city,
-                texts.get("settings_profile_zip_city"),
-                texts.get("settings_profile_zip_city_hint"),
-                None,
-            );
-            text_field(
-                &mut columns[2],
-                theme,
-                focus,
-                &mut state.profile.country,
-                texts.get("settings_profile_country"),
-                texts.get("settings_profile_country_hint"),
-                None,
-            );
-        });
+        field_row(
+            ui,
+            theme,
+            focus,
+            &mut [
+                (
+                    &mut state.profile.street,
+                    texts.get("settings_profile_street"),
+                    texts.get("settings_profile_street_hint"),
+                ),
+                (
+                    &mut state.profile.zip_city,
+                    texts.get("settings_profile_zip_city"),
+                    texts.get("settings_profile_zip_city_hint"),
+                ),
+                (
+                    &mut state.profile.country,
+                    texts.get("settings_profile_country"),
+                    texts.get("settings_profile_country_hint"),
+                ),
+            ],
+        );
         ui.add_space(8.0);
-        ui.columns(2, |columns| {
-            text_field(
-                &mut columns[0],
-                theme,
-                focus,
-                &mut state.profile.email,
-                texts.get("settings_profile_email"),
-                texts.get("settings_profile_email_hint"),
-                None,
-            );
-            text_field(
-                &mut columns[1],
-                theme,
-                focus,
-                &mut state.profile.phone,
-                texts.get("settings_profile_phone"),
-                texts.get("settings_profile_phone_hint"),
-                None,
-            );
-        });
+        field_row(
+            ui,
+            theme,
+            focus,
+            &mut [
+                (
+                    &mut state.profile.email,
+                    texts.get("settings_profile_email"),
+                    texts.get("settings_profile_email_hint"),
+                ),
+                (
+                    &mut state.profile.phone,
+                    texts.get("settings_profile_phone"),
+                    texts.get("settings_profile_phone_hint"),
+                ),
+            ],
+        );
 
         // 2. Bank and tax identification, with the cross-reference to the payments section.
         ui.add_space(12.0);
@@ -3415,7 +3417,6 @@ fn general_tab(
         ui.add_space(8.0);
         // A select keeps its measured 220 points, so on a narrow panel it takes its own row
         // instead of pushing the card past the viewport.
-        let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
         if narrow {
             text_field(
                 ui,
@@ -3671,115 +3672,120 @@ fn payments_tab(
     store: &Store,
 ) {
     let mut save = false;
-    card(ui, theme, |ui| {
-        ui.label(RichText::new(texts.get("settings_payments_title")).strong());
-        ui.add_space(6.0);
-        ui.columns(2, |columns| {
-            text_field(
-                &mut columns[0],
+    section_card(
+        ui,
+        theme,
+        Icon::CreditCard,
+        texts.get("settings_payments_card_title"),
+        texts.get("settings_payments_card_desc"),
+        |ui| {
+            ui.columns(2, |columns| {
+                text_field(
+                    &mut columns[0],
+                    theme,
+                    focus,
+                    &mut state.profile.bank_name,
+                    texts.get("settings_bank_name"),
+                    "",
+                    None,
+                );
+                text_field(
+                    &mut columns[1],
+                    theme,
+                    focus,
+                    &mut state.profile.bank_account_holder,
+                    texts.get("settings_bank_holder"),
+                    "",
+                    None,
+                );
+                text_field(
+                    &mut columns[0],
+                    theme,
+                    focus,
+                    &mut state.profile.iban,
+                    texts.get("settings_iban"),
+                    "",
+                    None,
+                );
+                text_field(
+                    &mut columns[1],
+                    theme,
+                    focus,
+                    &mut state.profile.bic,
+                    texts.get("settings_bic"),
+                    "",
+                    None,
+                );
+            });
+            ui.add_space(12.0);
+            ui.label(RichText::new(texts.get("settings_smtp_title")).strong());
+            ui.columns(2, |columns| {
+                text_field(
+                    &mut columns[0],
+                    theme,
+                    focus,
+                    &mut state.profile.smtp_host,
+                    texts.get("settings_smtp_host"),
+                    "",
+                    None,
+                );
+                text_field(
+                    &mut columns[1],
+                    theme,
+                    focus,
+                    &mut state.profile.smtp_port,
+                    texts.get("settings_smtp_port"),
+                    "",
+                    None,
+                );
+                text_field(
+                    &mut columns[0],
+                    theme,
+                    focus,
+                    &mut state.profile.smtp_user,
+                    texts.get("settings_smtp_user"),
+                    "",
+                    None,
+                );
+            });
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(texts.get("settings_smtp_secret_note"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            ui.add_space(12.0);
+            ui.label(RichText::new(texts.get("settings_terminal_title")).strong());
+            switch(
+                ui,
                 theme,
                 focus,
-                &mut state.profile.bank_name,
-                texts.get("settings_bank_name"),
+                &mut state.profile.card_payment_enabled,
+                texts.get("settings_card_payment_enabled"),
+            );
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut state.profile.card_terminal_name,
+                texts.get("settings_card_terminal_name"),
                 "",
                 None,
             );
-            text_field(
-                &mut columns[1],
+            ui.add_space(10.0);
+            if button(
+                ui,
                 theme,
                 focus,
-                &mut state.profile.bank_account_holder,
-                texts.get("settings_bank_holder"),
-                "",
-                None,
-            );
-            text_field(
-                &mut columns[0],
-                theme,
-                focus,
-                &mut state.profile.iban,
-                texts.get("settings_iban"),
-                "",
-                None,
-            );
-            text_field(
-                &mut columns[1],
-                theme,
-                focus,
-                &mut state.profile.bic,
-                texts.get("settings_bic"),
-                "",
-                None,
-            );
-        });
-        ui.add_space(12.0);
-        ui.label(RichText::new(texts.get("settings_smtp_title")).strong());
-        ui.columns(2, |columns| {
-            text_field(
-                &mut columns[0],
-                theme,
-                focus,
-                &mut state.profile.smtp_host,
-                texts.get("settings_smtp_host"),
-                "",
-                None,
-            );
-            text_field(
-                &mut columns[1],
-                theme,
-                focus,
-                &mut state.profile.smtp_port,
-                texts.get("settings_smtp_port"),
-                "",
-                None,
-            );
-            text_field(
-                &mut columns[0],
-                theme,
-                focus,
-                &mut state.profile.smtp_user,
-                texts.get("settings_smtp_user"),
-                "",
-                None,
-            );
-        });
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(texts.get("settings_smtp_secret_note"))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-        );
-        ui.add_space(12.0);
-        ui.label(RichText::new(texts.get("settings_terminal_title")).strong());
-        switch(
-            ui,
-            theme,
-            focus,
-            &mut state.profile.card_payment_enabled,
-            texts.get("settings_card_payment_enabled"),
-        );
-        text_field(
-            ui,
-            theme,
-            focus,
-            &mut state.profile.card_terminal_name,
-            texts.get("settings_card_terminal_name"),
-            "",
-            None,
-        );
-        ui.add_space(10.0);
-        if button(
-            ui,
-            theme,
-            focus,
-            texts.get("settings_save"),
-            ButtonVariant::Primary,
-        )
-        .activated
-        {
-            save = true;
-        }
-    });
+                texts.get("settings_save"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                save = true;
+            }
+        },
+    );
     if save {
         state.save_profile(store);
     }
@@ -3787,33 +3793,38 @@ fn payments_tab(
 
 /// Documents the keyboard shortcuts that are implemented by the native host.
 fn shortcuts_tab(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts) {
-    card(ui, theme, |ui| {
-        ui.label(RichText::new(texts.get("settings_shortcuts_title")).strong());
-        ui.add_space(8.0);
-        for (label, shortcut) in [
-            ("settings_shortcut_help", "F1"),
-            ("settings_shortcut_palette", "Ctrl + K"),
-            ("settings_shortcut_start", "Ctrl + Space"),
-            ("settings_shortcut_task_view", "Ctrl + Tab / Alt + Tab"),
-            ("settings_shortcut_lock", "Ctrl + L"),
-            ("settings_shortcut_fullscreen", "F11"),
-            ("settings_shortcut_close_window", "Ctrl + W"),
-            ("settings_shortcut_snap", "Ctrl + ← / Ctrl + →"),
-        ] {
-            ui.horizontal(|ui| {
-                ui.label(texts.get(label));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(shortcut)
-                            .monospace()
-                            .strong()
-                            .color(theme.accent_text()),
-                    );
+    section_card(
+        ui,
+        theme,
+        Icon::Keyboard,
+        texts.get("settings_shortcuts_card_title"),
+        texts.get("settings_shortcuts_card_desc"),
+        |ui| {
+            for (label, shortcut) in [
+                ("settings_shortcut_help", "F1"),
+                ("settings_shortcut_palette", "Ctrl + K"),
+                ("settings_shortcut_start", "Ctrl + Space"),
+                ("settings_shortcut_task_view", "Ctrl + Tab / Alt + Tab"),
+                ("settings_shortcut_lock", "Ctrl + L"),
+                ("settings_shortcut_fullscreen", "F11"),
+                ("settings_shortcut_close_window", "Ctrl + W"),
+                ("settings_shortcut_snap", "Ctrl + ← / Ctrl + →"),
+            ] {
+                ui.horizontal(|ui| {
+                    ui.label(texts.get(label));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(shortcut)
+                                .monospace()
+                                .strong()
+                                .color(theme.accent_text()),
+                        );
+                    });
                 });
-            });
-            ui.add_space(4.0);
-        }
-    });
+                ui.add_space(4.0);
+            }
+        },
+    );
 }
 
 fn language_tab(
@@ -3829,330 +3840,335 @@ fn language_tab(
         .map(|user| user.display_name.clone())
         .unwrap_or_default();
     let mut save = false;
-    card(ui, theme, |ui| {
-        ui.label(RichText::new(texts.get("settings_language_title")).strong());
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(format!("{}: {active}", texts.get("settings_active_user")))
+    section_card(
+        ui,
+        theme,
+        Icon::Languages,
+        texts.get("settings_language_card_title"),
+        texts.get("settings_language_card_desc"),
+        |ui| {
+            ui.label(
+                RichText::new(format!("{}: {active}", texts.get("settings_active_user")))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            if state.active_user.is_none() {
+                empty_state(
+                    ui,
+                    theme,
+                    texts.get("settings_error_no_user"),
+                    texts.get("settings_users_empty_hint"),
+                );
+                return;
+            }
+            ui.add_space(8.0);
+            ui.label(RichText::new(texts.get("settings_sync_system_language_title")).strong());
+            let system_language = detect_system_language();
+            let system_language_label = texts.get(match system_language {
+                Language::De => "language_de",
+                Language::En => "language_en",
+                Language::Fr => "language_fr",
+                Language::Es => "language_es",
+            });
+            ui.label(
+                RichText::new(
+                    texts
+                        .get("settings_sync_system_language_desc")
+                        .replace("{lang}", system_language_label),
+                )
                 .size(FONT_SMALL)
                 .color(theme.palette.text_muted),
-        );
-        if state.active_user.is_none() {
-            empty_state(
+            );
+            let mut sync = state.sync_system_language;
+            if switch(
                 ui,
                 theme,
-                texts.get("settings_error_no_user"),
-                texts.get("settings_users_empty_hint"),
-            );
-            return;
-        }
-        ui.add_space(8.0);
-        ui.label(RichText::new(texts.get("settings_sync_system_language_title")).strong());
-        let system_language = detect_system_language();
-        let system_language_label = texts.get(match system_language {
-            Language::De => "language_de",
-            Language::En => "language_en",
-            Language::Fr => "language_fr",
-            Language::Es => "language_es",
-        });
-        ui.label(
-            RichText::new(
-                texts
-                    .get("settings_sync_system_language_desc")
-                    .replace("{lang}", system_language_label),
+                focus,
+                &mut sync,
+                texts.get("settings_sync_system_language_title"),
             )
-            .size(FONT_SMALL)
-            .color(theme.palette.text_muted),
-        );
-        let mut sync = state.sync_system_language;
-        if switch(
-            ui,
-            theme,
-            focus,
-            &mut sync,
-            texts.get("settings_sync_system_language_title"),
-        )
-        .activated
-        {
-            state.save_system_language_sync(store, sync);
-        }
-        ui.label(
-            RichText::new(if state.sync_system_language {
-                texts.get("settings_sync_system_language_active")
-            } else {
-                texts.get("settings_sync_system_language_manual")
-            })
-            .size(FONT_SMALL)
-            .color(theme.palette.text_muted),
-        );
-        ui.separator();
-        ui.add_space(8.0);
-        let languages = [
-            texts.get("language_de"),
-            texts.get("language_en"),
-            texts.get("language_fr"),
-            texts.get("language_es"),
-        ];
-        ui.label(
-            RichText::new(texts.get("settings_language"))
+            .activated
+            {
+                state.save_system_language_sync(store, sync);
+            }
+            ui.label(
+                RichText::new(if state.sync_system_language {
+                    texts.get("settings_sync_system_language_active")
+                } else {
+                    texts.get("settings_sync_system_language_manual")
+                })
                 .size(FONT_SMALL)
                 .color(theme.palette.text_muted),
-        );
-        select(
-            ui,
-            theme,
-            focus,
-            &mut state.language_popup,
-            "settings-language",
-            &mut state.appearance.language,
-            &languages,
-        );
-        // Currency and clock formats belong to the reference's `Währung & Datumsformat` block of
-        // this section, not to the company profile. They change the draft; the save button below
-        // writes the profile.
-        ui.add_space(10.0);
-        settings_control_label(ui, theme, texts.get("settings_currency_label"));
-        let currencies: Vec<&str> = SETTINGS_CURRENCIES
-            .iter()
-            .map(|(_, label)| *label)
-            .collect();
-        let mut currency = currency_index(&state.profile.currency);
-        if select(
-            ui,
-            theme,
-            focus,
-            &mut state.currency_popup,
-            "settings-currency",
-            &mut currency,
-            &currencies,
-        ) {
-            state.profile.currency = SETTINGS_CURRENCIES[currency].0.to_string();
-        }
-        ui.add_space(8.0);
-        settings_control_label(ui, theme, texts.get("settings_date_format"));
-        let mut date_index = socdof_core::date::DATE_FORMATS
-            .iter()
-            .position(|format| *format == state.profile.date_format)
-            .unwrap_or(0);
-        if select(
-            ui,
-            theme,
-            focus,
-            &mut state.date_format_popup,
-            "settings-date-format",
-            &mut date_index,
-            &socdof_core::date::DATE_FORMATS,
-        ) {
-            state.profile.date_format = socdof_core::date::DATE_FORMATS[date_index].to_string();
-        }
-        ui.add_space(8.0);
-        settings_control_label(ui, theme, texts.get("settings_time_seconds"));
-        let seconds_on = state.profile.time_show_seconds != Some(false);
-        let seconds_label = if seconds_on {
-            texts.get("settings_time_seconds_on")
-        } else {
-            texts.get("settings_time_seconds_off")
-        };
-        if button(ui, theme, focus, seconds_label, ButtonVariant::Secondary).activated {
-            state.profile.time_show_seconds = Some(!seconds_on);
-        }
-        ui.add_space(8.0);
-        settings_control_label(ui, theme, texts.get("settings_timezone"));
-        let mut zone_index = socdof_core::date::TIMEZONES
-            .iter()
-            .position(|zone| *zone == state.profile.timezone)
-            .unwrap_or(0);
-        if select(
-            ui,
-            theme,
-            focus,
-            &mut state.timezone_popup,
-            "settings-timezone",
-            &mut zone_index,
-            &socdof_core::date::TIMEZONES,
-        ) {
-            state.profile.timezone = socdof_core::date::TIMEZONES[zone_index].to_string();
-        }
-        ui.add_space(8.0);
-        ui.separator();
-        ui.add_space(8.0);
-        ui.label(RichText::new(texts.get("settings_language_pack_title")).strong());
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(if let Some(active_id) = &state.active_language_pack_id {
-                let active_name = state
-                    .language_packs
-                    .iter()
-                    .find(|pack| &pack.id == active_id)
-                    .map(|pack| pack.name.as_str())
-                    .unwrap_or_default();
-                format!(
-                    "{}: {active_name}",
-                    texts.get("settings_language_pack_active")
-                )
+            );
+            ui.separator();
+            ui.add_space(8.0);
+            let languages = [
+                texts.get("language_de"),
+                texts.get("language_en"),
+                texts.get("language_fr"),
+                texts.get("language_es"),
+            ];
+            ui.label(
+                RichText::new(texts.get("settings_language"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            select(
+                ui,
+                theme,
+                focus,
+                &mut state.language_popup,
+                "settings-language",
+                &mut state.appearance.language,
+                &languages,
+            );
+            // Currency and clock formats belong to the reference's `Währung & Datumsformat` block of
+            // this section, not to the company profile. They change the draft; the save button below
+            // writes the profile.
+            ui.add_space(10.0);
+            settings_control_label(ui, theme, texts.get("settings_currency_label"));
+            let currencies: Vec<&str> = SETTINGS_CURRENCIES
+                .iter()
+                .map(|(_, label)| *label)
+                .collect();
+            let mut currency = currency_index(&state.profile.currency);
+            if select(
+                ui,
+                theme,
+                focus,
+                &mut state.currency_popup,
+                "settings-currency",
+                &mut currency,
+                &currencies,
+            ) {
+                state.profile.currency = SETTINGS_CURRENCIES[currency].0.to_string();
+            }
+            ui.add_space(8.0);
+            settings_control_label(ui, theme, texts.get("settings_date_format"));
+            let mut date_index = socdof_core::date::DATE_FORMATS
+                .iter()
+                .position(|format| *format == state.profile.date_format)
+                .unwrap_or(0);
+            if select(
+                ui,
+                theme,
+                focus,
+                &mut state.date_format_popup,
+                "settings-date-format",
+                &mut date_index,
+                &socdof_core::date::DATE_FORMATS,
+            ) {
+                state.profile.date_format = socdof_core::date::DATE_FORMATS[date_index].to_string();
+            }
+            ui.add_space(8.0);
+            settings_control_label(ui, theme, texts.get("settings_time_seconds"));
+            let seconds_on = state.profile.time_show_seconds != Some(false);
+            let seconds_label = if seconds_on {
+                texts.get("settings_time_seconds_on")
             } else {
-                texts.get("settings_language_pack_inactive").to_string()
-            })
-            .size(FONT_SMALL)
-            .color(theme.palette.text_muted),
-        );
-        if !state.language_packs.is_empty() {
-            ui.add_space(6.0);
-            let mut action = None;
-            for pack in &state.language_packs {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(&pack.name).strong());
-                    if state.active_language_pack_id.as_deref() != Some(pack.id.as_str())
-                        && button(
+                texts.get("settings_time_seconds_off")
+            };
+            if button(ui, theme, focus, seconds_label, ButtonVariant::Secondary).activated {
+                state.profile.time_show_seconds = Some(!seconds_on);
+            }
+            ui.add_space(8.0);
+            settings_control_label(ui, theme, texts.get("settings_timezone"));
+            let mut zone_index = socdof_core::date::TIMEZONES
+                .iter()
+                .position(|zone| *zone == state.profile.timezone)
+                .unwrap_or(0);
+            if select(
+                ui,
+                theme,
+                focus,
+                &mut state.timezone_popup,
+                "settings-timezone",
+                &mut zone_index,
+                &socdof_core::date::TIMEZONES,
+            ) {
+                state.profile.timezone = socdof_core::date::TIMEZONES[zone_index].to_string();
+            }
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(8.0);
+            ui.label(RichText::new(texts.get("settings_language_pack_title")).strong());
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(if let Some(active_id) = &state.active_language_pack_id {
+                    let active_name = state
+                        .language_packs
+                        .iter()
+                        .find(|pack| &pack.id == active_id)
+                        .map(|pack| pack.name.as_str())
+                        .unwrap_or_default();
+                    format!(
+                        "{}: {active_name}",
+                        texts.get("settings_language_pack_active")
+                    )
+                } else {
+                    texts.get("settings_language_pack_inactive").to_string()
+                })
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+            );
+            if !state.language_packs.is_empty() {
+                ui.add_space(6.0);
+                let mut action = None;
+                for pack in &state.language_packs {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(&pack.name).strong());
+                        if state.active_language_pack_id.as_deref() != Some(pack.id.as_str())
+                            && button(
+                                ui,
+                                theme,
+                                focus,
+                                texts.get("settings_language_pack_activate"),
+                                ButtonVariant::Ghost,
+                            )
+                            .activated
+                        {
+                            action = Some((true, pack.id.clone()));
+                        }
+                        if button(
                             ui,
                             theme,
                             focus,
-                            texts.get("settings_language_pack_activate"),
+                            texts.get("settings_language_pack_delete"),
                             ButtonVariant::Ghost,
                         )
                         .activated
-                    {
-                        action = Some((true, pack.id.clone()));
-                    }
-                    if button(
-                        ui,
-                        theme,
-                        focus,
-                        texts.get("settings_language_pack_delete"),
-                        ButtonVariant::Ghost,
-                    )
-                    .activated
-                    {
-                        action = Some((false, pack.id.clone()));
-                    }
-                });
-            }
-            if let Some((activate, id)) = action {
-                if activate {
-                    state.activate_language_pack(store, &id);
-                } else {
-                    state.delete_language_pack(store, &id);
-                }
-            }
-        }
-        ui.add_space(8.0);
-        ui.horizontal_wrapped(|ui| {
-            #[cfg(feature = "dialogs")]
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("settings_language_pack_import"),
-                ButtonVariant::Secondary,
-            )
-            .activated
-            {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("JSON", &["json"])
-                    .pick_file()
-                {
-                    let size_ok =
-                        std::fs::metadata(&path).is_ok_and(|metadata| metadata.len() <= 1_048_576);
-                    if size_ok {
-                        let name = path
-                            .file_stem()
-                            .map(|stem| stem.to_string_lossy().to_string())
-                            .unwrap_or_default();
-                        match std::fs::read_to_string(path) {
-                            Ok(raw) => {
-                                state.install_language_pack(
-                                    store,
-                                    language_at(state.appearance.language),
-                                    &name,
-                                    &raw,
-                                );
-                            }
-                            Err(_) => state.error = Some("settings_error_language_pack"),
+                        {
+                            action = Some((false, pack.id.clone()));
                         }
+                    });
+                }
+                if let Some((activate, id)) = action {
+                    if activate {
+                        state.activate_language_pack(store, &id);
                     } else {
-                        state.error = Some("settings_error_language_pack");
+                        state.delete_language_pack(store, &id);
                     }
                 }
             }
-
-            #[cfg(feature = "dialogs")]
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("settings_language_pack_template"),
-                ButtonVariant::Secondary,
-            )
-            .activated
-            {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("JSON", &["json"])
-                    .set_file_name("socdof-language-template.json")
-                    .save_file()
-                {
-                    match UiTexts::to_pack_template_json() {
-                        Ok(raw) => match std::fs::write(path, raw) {
-                            Ok(()) => state.status = Some("settings_language_pack_exported"),
-                            Err(_) => state.error = Some("settings_error_language_pack"),
-                        },
-                        Err(_) => state.error = Some("settings_error_language_pack"),
-                    }
-                }
-            }
-
-            #[cfg(feature = "dialogs")]
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("settings_language_pack_export"),
-                ButtonVariant::Secondary,
-            )
-            .activated
-            {
-                let language = language_at(state.appearance.language);
-                let file_name = format!("socdof-{}-language.json", language.as_str());
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("JSON", &["json"])
-                    .set_file_name(&file_name)
-                    .save_file()
-                {
-                    match load_texts(language, store).and_then(|texts| texts.to_pack_json()) {
-                        Ok(raw) => match std::fs::write(path, raw) {
-                            Ok(()) => state.status = Some("settings_language_pack_exported"),
-                            Err(_) => state.error = Some("settings_error_language_pack"),
-                        },
-                        Err(_) => state.error = Some("settings_error_language_pack"),
-                    }
-                }
-            }
-
-            if state.language_pack_active
-                && button(
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                #[cfg(feature = "dialogs")]
+                if button(
                     ui,
                     theme,
                     focus,
-                    texts.get("settings_language_pack_disable"),
+                    texts.get("settings_language_pack_import"),
                     ButtonVariant::Secondary,
                 )
                 .activated
+                {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("JSON", &["json"])
+                        .pick_file()
+                    {
+                        let size_ok = std::fs::metadata(&path)
+                            .is_ok_and(|metadata| metadata.len() <= 1_048_576);
+                        if size_ok {
+                            let name = path
+                                .file_stem()
+                                .map(|stem| stem.to_string_lossy().to_string())
+                                .unwrap_or_default();
+                            match std::fs::read_to_string(path) {
+                                Ok(raw) => {
+                                    state.install_language_pack(
+                                        store,
+                                        language_at(state.appearance.language),
+                                        &name,
+                                        &raw,
+                                    );
+                                }
+                                Err(_) => state.error = Some("settings_error_language_pack"),
+                            }
+                        } else {
+                            state.error = Some("settings_error_language_pack");
+                        }
+                    }
+                }
+
+                #[cfg(feature = "dialogs")]
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("settings_language_pack_template"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("JSON", &["json"])
+                        .set_file_name("socdof-language-template.json")
+                        .save_file()
+                    {
+                        match UiTexts::to_pack_template_json() {
+                            Ok(raw) => match std::fs::write(path, raw) {
+                                Ok(()) => state.status = Some("settings_language_pack_exported"),
+                                Err(_) => state.error = Some("settings_error_language_pack"),
+                            },
+                            Err(_) => state.error = Some("settings_error_language_pack"),
+                        }
+                    }
+                }
+
+                #[cfg(feature = "dialogs")]
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("settings_language_pack_export"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    let language = language_at(state.appearance.language);
+                    let file_name = format!("socdof-{}-language.json", language.as_str());
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("JSON", &["json"])
+                        .set_file_name(&file_name)
+                        .save_file()
+                    {
+                        match load_texts(language, store).and_then(|texts| texts.to_pack_json()) {
+                            Ok(raw) => match std::fs::write(path, raw) {
+                                Ok(()) => state.status = Some("settings_language_pack_exported"),
+                                Err(_) => state.error = Some("settings_error_language_pack"),
+                            },
+                            Err(_) => state.error = Some("settings_error_language_pack"),
+                        }
+                    }
+                }
+
+                if state.language_pack_active
+                    && button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("settings_language_pack_disable"),
+                        ButtonVariant::Secondary,
+                    )
+                    .activated
+                {
+                    state.disable_language_pack(store);
+                }
+            });
+            ui.add_space(8.0);
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("settings_save"),
+                ButtonVariant::Primary,
+            )
+            .activated
             {
-                state.disable_language_pack(store);
+                save = !state.sync_system_language || state.save_system_language_sync(store, false);
             }
-        });
-        ui.add_space(8.0);
-        if button(
-            ui,
-            theme,
-            focus,
-            texts.get("settings_save"),
-            ButtonVariant::Primary,
-        )
-        .activated
-        {
-            save = !state.sync_system_language || state.save_system_language_sync(store, false);
-        }
-    });
+        },
+    );
     if save {
         state.save_appearance(store);
         // The currency and clock formats of this section live in the company profile.
@@ -4259,39 +4275,33 @@ fn audio_tab(
     store: &Store,
 ) {
     let mut changed = false;
-    card(ui, theme, |ui| {
-        if state.active_user.is_none() {
-            empty_state(
-                ui,
-                theme,
-                texts.get("settings_error_no_user"),
-                texts.get("settings_users_empty_hint"),
-            );
-            return;
-        }
-        // The settings column can report an unbounded width inside the phone panel; clamping it to
-        // the frame keeps the long German descriptions wrapping instead of painting past the edge.
-        let width = ui.available_width().min(ui.max_rect().width());
-        ui.set_max_width(width);
-        let enabled = state.appearance.sound_enabled;
-        let percent = state.appearance.sound_volume_percent.min(100);
-        let narrow = width < crate::components::FORM_STACK_WIDTH;
+    section_card(
+        ui,
+        theme,
+        Icon::Speaker,
+        texts.get("settings_audio_card_title"),
+        texts.get("settings_audio_card_desc"),
+        |ui| {
+            if state.active_user.is_none() {
+                empty_state(
+                    ui,
+                    theme,
+                    texts.get("settings_error_no_user"),
+                    texts.get("settings_users_empty_hint"),
+                );
+                return;
+            }
+            // The settings column can report an unbounded width inside the phone panel; clamping it to
+            // the frame keeps the long German descriptions wrapping instead of painting past the edge.
+            let width = ui.available_width().min(ui.max_rect().width());
+            ui.set_max_width(width);
+            let enabled = state.appearance.sound_enabled;
+            let percent = state.appearance.sound_volume_percent.min(100);
+            let narrow = width < crate::components::FORM_STACK_WIDTH;
 
-        // Narrow panels stack: a description inside a horizontal row would never wrap and would
-        // paint past the panel edge.
-        ui.horizontal(|ui| {
-            let (tile, _) = ui.allocate_exact_size(egui::Vec2::splat(36.0), Sense::hover());
-            ui.painter()
-                .rect_filled(tile, Rounding::same(10.0), theme.accent.base);
-            Icon::Speaker.draw(
-                ui.painter(),
-                Rect::from_center_size(tile.center(), egui::Vec2::splat(20.0)),
-                theme.palette.accent_on,
-                1.5,
-            );
-            ui.add_space(10.0);
-            ui.label(RichText::new(texts.get("settings_audio_title")).strong());
-            if !narrow {
+            // The card header already names the section and carries its icon; the body starts with
+            // the mute toggle, whose label is the only place the current state is written.
+            ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = if enabled {
                         texts.get("settings_audio_active")
@@ -4308,171 +4318,163 @@ fn audio_tab(
                         changed = true;
                     }
                 });
-            }
-        });
-        ui.add(
-            egui::Label::new(
-                RichText::new(texts.get("settings_audio_desc"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            )
-            .wrap(true),
-        );
-        if narrow {
-            ui.add_space(8.0);
-            let label = if enabled {
-                texts.get("settings_audio_active")
-            } else {
-                texts.get("settings_audio_muted")
-            };
-            if button(ui, theme, focus, label, ButtonVariant::Secondary).activated {
-                state.appearance.sound_enabled = !enabled;
-                changed = true;
-            }
-        }
+            });
+            ui.add(
+                egui::Label::new(
+                    RichText::new(texts.get("settings_audio_desc"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                )
+                .wrap(true),
+            );
 
-        ui.add_space(12.0);
-        egui::Frame::none()
-            .fill(theme.palette.surface_muted)
-            .stroke(Stroke::new(1.0_f32, theme.palette.border))
-            .rounding(Rounding::same(16.0))
-            .inner_margin(egui::Margin::same(14.0))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (tile, _) = ui.allocate_exact_size(egui::Vec2::splat(40.0), Sense::hover());
-                    ui.painter()
-                        .rect_filled(tile, Rounding::same(12.0), theme.accent.base);
-                    let glyph = if !enabled || percent == 0 {
-                        Icon::SpeakerOff
-                    } else {
-                        Icon::Speaker
-                    };
-                    glyph.draw(
-                        ui.painter(),
-                        Rect::from_center_size(tile.center(), egui::Vec2::splat(20.0)),
-                        theme.palette.accent_on,
-                        1.5,
+            ui.add_space(12.0);
+            egui::Frame::none()
+                .fill(theme.palette.surface_muted)
+                .stroke(Stroke::new(1.0_f32, theme.palette.border))
+                .rounding(Rounding::same(16.0))
+                .inner_margin(egui::Margin::same(14.0))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let (tile, _) =
+                            ui.allocate_exact_size(egui::Vec2::splat(40.0), Sense::hover());
+                        ui.painter()
+                            .rect_filled(tile, Rounding::same(12.0), theme.accent.base);
+                        let glyph = if !enabled || percent == 0 {
+                            Icon::SpeakerOff
+                        } else {
+                            Icon::Speaker
+                        };
+                        glyph.draw(
+                            ui.painter(),
+                            Rect::from_center_size(tile.center(), egui::Vec2::splat(20.0)),
+                            theme.palette.accent_on,
+                            1.5,
+                        );
+                        ui.add_space(10.0);
+                        let volume_label = RichText::new(texts.get("settings_audio_volume"))
+                            .size(FONT_BODY)
+                            .strong();
+                        if narrow {
+                            // In a row the label cannot wrap on its own; an explicit width keeps it
+                            // inside a phone panel instead of pushing the pill out of the card.
+                            let label_width = (width - 132.0).max(80.0);
+                            ui.add_sized(
+                                [label_width, 18.0],
+                                egui::Label::new(volume_label).wrap(true),
+                            );
+                        } else {
+                            ui.label(volume_label);
+                        }
+                        let value = if enabled { percent } else { 0 };
+                        let (pill, _) =
+                            ui.allocate_exact_size(egui::Vec2::new(42.0, 18.0), Sense::hover());
+                        ui.painter().rect_filled(
+                            pill,
+                            Rounding::same(9.0),
+                            with_alpha(theme.accent.base, 72),
+                        );
+                        ui.painter().text(
+                            pill.center(),
+                            Align2::CENTER_CENTER,
+                            format!("{value}%"),
+                            FontId::new(10.0, crate::theme::semibold()),
+                            theme.palette.text,
+                        );
+                        if !narrow {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.add_enabled(
+                                        false,
+                                        egui::Button::new(texts.get("settings_audio_test")),
+                                    )
+                                    .on_disabled_hover_text(texts.get("settings_audio_no_backend"));
+                                },
+                            );
+                        }
+                    });
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(texts.get("settings_audio_volume_desc"))
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                        )
+                        .wrap(true),
                     );
                     ui.add_space(10.0);
-                    let volume_label = RichText::new(texts.get("settings_audio_volume"))
-                        .size(FONT_BODY)
-                        .strong();
-                    if narrow {
-                        // In a row the label cannot wrap on its own; an explicit width keeps it
-                        // inside a phone panel instead of pushing the pill out of the card.
-                        let label_width = (width - 132.0).max(80.0);
-                        ui.add_sized(
-                            [label_width, 18.0],
-                            egui::Label::new(volume_label).wrap(true),
-                        );
-                    } else {
-                        ui.label(volume_label);
-                    }
-                    let value = if enabled { percent } else { 0 };
-                    let (pill, _) =
-                        ui.allocate_exact_size(egui::Vec2::new(42.0, 18.0), Sense::hover());
-                    ui.painter().rect_filled(
-                        pill,
-                        Rounding::same(9.0),
-                        with_alpha(theme.accent.base, 72),
-                    );
-                    ui.painter().text(
-                        pill.center(),
-                        Align2::CENTER_CENTER,
-                        format!("{value}%"),
-                        FontId::new(10.0, crate::theme::semibold()),
-                        theme.palette.text,
-                    );
-                    if !narrow {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add_enabled(
-                                false,
-                                egui::Button::new(texts.get("settings_audio_test")),
-                            )
-                            .on_disabled_hover_text(texts.get("settings_audio_no_backend"));
-                        });
-                    }
-                });
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(texts.get("settings_audio_volume_desc"))
-                            .size(FONT_SMALL)
-                            .color(theme.palette.text_muted),
-                    )
-                    .wrap(true),
-                );
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .small_button(RichText::new("0%").size(FONT_SMALL))
-                        .on_hover_text(texts.get("settings_audio_mute_hint"))
-                        .clicked()
-                    {
-                        state.appearance.sound_volume_percent = 0;
-                        changed = true;
-                    }
-                    // The reference shows the handle at 0 while muted (`isMuted ? 0 : volume`).
-                    let mut value = if enabled { percent as u32 } else { 0 };
-                    ui.visuals_mut().widgets.inactive.bg_fill = theme.palette.border;
-                    ui.visuals_mut().widgets.hovered.bg_fill = theme.palette.border;
-                    ui.visuals_mut().widgets.active.bg_fill = theme.accent.base;
-                    ui.visuals_mut().selection.bg_fill = theme.accent.base;
-                    // Leave room for the `100 %` button, the handle and the spacing, and keep a
-                    // floor that still fits a 360 px panel.
-                    ui.spacing_mut().slider_width = (ui.available_width() - 120.0).max(80.0);
-                    let slider = egui::Slider::new(&mut value, 0..=100).show_value(false);
-                    if ui.add(slider).changed() {
-                        state.appearance.sound_volume_percent = value as u8;
-                        // Dragging the slider unmutes, like the reference `handleVolumeChange`.
-                        state.appearance.sound_enabled = value > 0;
-                        changed = true;
-                    }
-                    if ui
-                        .small_button(RichText::new("100%").size(FONT_SMALL))
-                        .on_hover_text(texts.get("settings_audio_max_hint"))
-                        .clicked()
-                    {
-                        state.appearance.sound_volume_percent = 100;
-                        state.appearance.sound_enabled = true;
-                        changed = true;
-                    }
-                });
-
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new(texts.get("settings_audio_presets"))
-                        .size(11.0)
-                        .family(crate::theme::semibold())
-                        .color(theme.palette.text_muted),
-                );
-                ui.horizontal_wrapped(|ui| {
-                    for preset in [15_u8, 35, 60, 85, 100] {
-                        let selected = enabled && percent.abs_diff(preset) < 8;
-                        let variant = if selected {
-                            ButtonVariant::Primary
-                        } else {
-                            ButtonVariant::Ghost
-                        };
-                        let label = format!("{preset}%");
-                        if button(ui, theme, focus, &label, variant).activated {
-                            state.appearance.sound_volume_percent = preset;
+                    ui.horizontal(|ui| {
+                        if ui
+                            .small_button(RichText::new("0%").size(FONT_SMALL))
+                            .on_hover_text(texts.get("settings_audio_mute_hint"))
+                            .clicked()
+                        {
+                            state.appearance.sound_volume_percent = 0;
+                            changed = true;
+                        }
+                        // The reference shows the handle at 0 while muted (`isMuted ? 0 : volume`).
+                        let mut value = if enabled { percent as u32 } else { 0 };
+                        ui.visuals_mut().widgets.inactive.bg_fill = theme.palette.border;
+                        ui.visuals_mut().widgets.hovered.bg_fill = theme.palette.border;
+                        ui.visuals_mut().widgets.active.bg_fill = theme.accent.base;
+                        ui.visuals_mut().selection.bg_fill = theme.accent.base;
+                        // Leave room for the `100 %` button, the handle and the spacing, and keep a
+                        // floor that still fits a 360 px panel.
+                        ui.spacing_mut().slider_width = (ui.available_width() - 120.0).max(80.0);
+                        let slider = egui::Slider::new(&mut value, 0..=100).show_value(false);
+                        if ui.add(slider).changed() {
+                            state.appearance.sound_volume_percent = value as u8;
+                            // Dragging the slider unmutes, like the reference `handleVolumeChange`.
+                            state.appearance.sound_enabled = value > 0;
+                            changed = true;
+                        }
+                        if ui
+                            .small_button(RichText::new("100%").size(FONT_SMALL))
+                            .on_hover_text(texts.get("settings_audio_max_hint"))
+                            .clicked()
+                        {
+                            state.appearance.sound_volume_percent = 100;
                             state.appearance.sound_enabled = true;
                             changed = true;
                         }
-                    }
-                });
-            });
+                    });
 
-        ui.add_space(8.0);
-        ui.add(
-            egui::Label::new(
-                RichText::new(texts.get("settings_audio_no_backend"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            )
-            .wrap(true),
-        );
-    });
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new(texts.get("settings_audio_presets"))
+                            .size(11.0)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text_muted),
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        for preset in [15_u8, 35, 60, 85, 100] {
+                            let selected = enabled && percent.abs_diff(preset) < 8;
+                            let variant = if selected {
+                                ButtonVariant::Primary
+                            } else {
+                                ButtonVariant::Ghost
+                            };
+                            let label = format!("{preset}%");
+                            if button(ui, theme, focus, &label, variant).activated {
+                                state.appearance.sound_volume_percent = preset;
+                                state.appearance.sound_enabled = true;
+                                changed = true;
+                            }
+                        }
+                    });
+                });
+
+            ui.add_space(8.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(texts.get("settings_audio_no_backend"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                )
+                .wrap(true),
+            );
+        },
+    );
     if changed {
         state.save_appearance(store);
     }
@@ -4491,125 +4493,130 @@ fn appearance_tab(
         .map(|user| user.display_name.clone())
         .unwrap_or_default();
     let mut save = false;
-    card(ui, theme, |ui| {
-        ui.label(RichText::new(texts.get("settings_appearance_title")).strong());
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(format!("{}: {active}", texts.get("settings_active_user")))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-        );
-        ui.add_space(8.0);
-        if state.active_user.is_none() {
-            empty_state(
+    section_card(
+        ui,
+        theme,
+        Icon::Palette,
+        texts.get("settings_personalization_card_title"),
+        texts.get("settings_personalization_card_desc"),
+        |ui| {
+            ui.label(
+                RichText::new(format!("{}: {active}", texts.get("settings_active_user")))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            ui.add_space(8.0);
+            if state.active_user.is_none() {
+                empty_state(
+                    ui,
+                    theme,
+                    texts.get("settings_error_no_user"),
+                    texts.get("settings_users_empty_hint"),
+                );
+                return;
+            }
+            // Two columns squeeze the accent swatches and the theme choices past the phone panel;
+            // below the stacking width both sections share one column instead.
+            let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
+            let second = if narrow { 0 } else { 1 };
+            ui.columns(if narrow { 1 } else { 2 }, |columns| {
+                columns[0].label(
+                    RichText::new(texts.get("settings_accent"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                columns[0].add_space(6.0);
+                columns[0].horizontal_wrapped(|ui| {
+                    for id in preset_ids() {
+                        accent_swatch(ui, theme, focus, id, &mut state.appearance.accent);
+                    }
+                });
+                if narrow {
+                    columns[0].add_space(12.0);
+                }
+
+                columns[second].label(
+                    RichText::new(texts.get("settings_theme"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                columns[second].add_space(6.0);
+                columns[second].horizontal_wrapped(|ui| {
+                    theme_choice(
+                        ui,
+                        theme,
+                        focus,
+                        &mut state.appearance.theme,
+                        0,
+                        texts.get("settings_theme_light"),
+                        Icon::Sun,
+                    );
+                    theme_choice(
+                        ui,
+                        theme,
+                        focus,
+                        &mut state.appearance.theme,
+                        1,
+                        texts.get("settings_theme_dark"),
+                        Icon::Moon,
+                    );
+                    theme_choice(
+                        ui,
+                        theme,
+                        focus,
+                        &mut state.appearance.theme,
+                        2,
+                        texts.get("settings_theme_system"),
+                        Icon::Settings,
+                    );
+                });
+
+                let startup: Vec<&str> = std::iter::once(texts.get("settings_startup_dashboard"))
+                    .chain(
+                        STARTUP_MODULES
+                            .iter()
+                            .skip(1)
+                            .map(|module| texts.get(module_label_key(*module))),
+                    )
+                    .collect();
+                columns[second].add_space(12.0);
+                columns[second].label(
+                    RichText::new(texts.get("settings_startup"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                select(
+                    &mut columns[second],
+                    theme,
+                    focus,
+                    &mut state.startup_popup,
+                    "settings-startup",
+                    &mut state.appearance.startup_module,
+                    &startup,
+                );
+            });
+            ui.add_space(8.0);
+            switch(
                 ui,
                 theme,
-                texts.get("settings_error_no_user"),
-                texts.get("settings_users_empty_hint"),
+                focus,
+                &mut state.appearance.sidebar_collapsed,
+                texts.get("settings_sidebar_collapsed"),
             );
-            return;
-        }
-        // Two columns squeeze the accent swatches and the theme choices past the phone panel;
-        // below the stacking width both sections share one column instead.
-        let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
-        let second = if narrow { 0 } else { 1 };
-        ui.columns(if narrow { 1 } else { 2 }, |columns| {
-            columns[0].label(
-                RichText::new(texts.get("settings_accent"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            );
-            columns[0].add_space(6.0);
-            columns[0].horizontal_wrapped(|ui| {
-                for id in preset_ids() {
-                    accent_swatch(ui, theme, focus, id, &mut state.appearance.accent);
-                }
-            });
-            if narrow {
-                columns[0].add_space(12.0);
-            }
-
-            columns[second].label(
-                RichText::new(texts.get("settings_theme"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            );
-            columns[second].add_space(6.0);
-            columns[second].horizontal_wrapped(|ui| {
-                theme_choice(
-                    ui,
-                    theme,
-                    focus,
-                    &mut state.appearance.theme,
-                    0,
-                    texts.get("settings_theme_light"),
-                    Icon::Sun,
-                );
-                theme_choice(
-                    ui,
-                    theme,
-                    focus,
-                    &mut state.appearance.theme,
-                    1,
-                    texts.get("settings_theme_dark"),
-                    Icon::Moon,
-                );
-                theme_choice(
-                    ui,
-                    theme,
-                    focus,
-                    &mut state.appearance.theme,
-                    2,
-                    texts.get("settings_theme_system"),
-                    Icon::Settings,
-                );
-            });
-
-            let startup: Vec<&str> = std::iter::once(texts.get("settings_startup_dashboard"))
-                .chain(
-                    STARTUP_MODULES
-                        .iter()
-                        .skip(1)
-                        .map(|module| texts.get(module_label_key(*module))),
-                )
-                .collect();
-            columns[second].add_space(12.0);
-            columns[second].label(
-                RichText::new(texts.get("settings_startup"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            );
-            select(
-                &mut columns[second],
+            ui.add_space(8.0);
+            if button(
+                ui,
                 theme,
                 focus,
-                &mut state.startup_popup,
-                "settings-startup",
-                &mut state.appearance.startup_module,
-                &startup,
-            );
-        });
-        ui.add_space(8.0);
-        switch(
-            ui,
-            theme,
-            focus,
-            &mut state.appearance.sidebar_collapsed,
-            texts.get("settings_sidebar_collapsed"),
-        );
-        ui.add_space(8.0);
-        if button(
-            ui,
-            theme,
-            focus,
-            texts.get("settings_save"),
-            ButtonVariant::Primary,
-        )
-        .activated
-        {
-            save = true;
-        }
-    });
+                texts.get("settings_save"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                save = true;
+            }
+        },
+    );
     if save {
         state.save_appearance(store);
     }
@@ -4628,99 +4635,104 @@ fn security_tab(
     let mut save_recovery = false;
     let mut revoke = false;
     let mut selected_user = state.security_user;
-    card(ui, theme, |ui| {
-        ui.label(RichText::new(texts.get("settings_security_title")).strong());
-        ui.add_space(6.0);
-        if state.users.is_empty() {
-            empty_state(
+    section_card(
+        ui,
+        theme,
+        Icon::Key,
+        texts.get("settings_security_card_title"),
+        texts.get("settings_security_card_desc"),
+        |ui| {
+            if state.users.is_empty() {
+                empty_state(
+                    ui,
+                    theme,
+                    texts.get("settings_users_empty"),
+                    texts.get("settings_users_empty_hint"),
+                );
+                return;
+            }
+
+            let names: Vec<String> = state
+                .users
+                .iter()
+                .map(|user| format!("{} ({})", user.display_name, user.username))
+                .collect();
+            let labels: Vec<&str> = names.iter().map(String::as_str).collect();
+            let mut index = selected_user
+                .and_then(|id| state.users.iter().position(|user| user.id == id))
+                .unwrap_or(0);
+            ui.label(
+                RichText::new(texts.get("settings_active_user"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            columns_select(
                 ui,
                 theme,
-                texts.get("settings_users_empty"),
-                texts.get("settings_users_empty_hint"),
+                focus,
+                &mut state.security_user_popup,
+                "settings-security-user",
+                &mut index,
+                &labels,
             );
-            return;
-        }
+            selected_user = state.users.get(index).map(|user| user.id);
 
-        let names: Vec<String> = state
-            .users
-            .iter()
-            .map(|user| format!("{} ({})", user.display_name, user.username))
-            .collect();
-        let labels: Vec<&str> = names.iter().map(String::as_str).collect();
-        let mut index = selected_user
-            .and_then(|id| state.users.iter().position(|user| user.id == id))
-            .unwrap_or(0);
-        ui.label(
-            RichText::new(texts.get("settings_active_user"))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-        );
-        columns_select(
-            ui,
-            theme,
-            focus,
-            &mut state.security_user_popup,
-            "settings-security-user",
-            &mut index,
-            &labels,
-        );
-        selected_user = state.users.get(index).map(|user| user.id);
-
-        let role = selected_user
-            .and_then(|id| state.users.iter().find(|user| user.id == id))
-            .map(|user| user_role_name(user, &state.roles, texts))
-            .unwrap_or_default();
-        ui.label(
-            RichText::new(format!("{}: {role}", texts.get("settings_security_role")))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-        );
-        ui.add_space(6.0);
-        ui.columns(2, |columns| {
-            text_field(
-                &mut columns[0],
+            let role = selected_user
+                .and_then(|id| state.users.iter().find(|user| user.id == id))
+                .map(|user| user_role_name(user, &state.roles, texts))
+                .unwrap_or_default();
+            ui.label(
+                RichText::new(format!("{}: {role}", texts.get("settings_security_role")))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            ui.add_space(6.0);
+            ui.columns(2, |columns| {
+                text_field(
+                    &mut columns[0],
+                    theme,
+                    focus,
+                    &mut state.security_password,
+                    texts.get("settings_new_password"),
+                    texts.get("settings_password_hint"),
+                    None,
+                );
+                text_field(
+                    &mut columns[1],
+                    theme,
+                    focus,
+                    &mut state.security_confirm,
+                    texts.get("settings_password_confirm"),
+                    texts.get("settings_password_hint"),
+                    None,
+                );
+            });
+            ui.add_space(8.0);
+            if button(
+                ui,
                 theme,
                 focus,
-                &mut state.security_password,
-                texts.get("settings_new_password"),
-                texts.get("settings_password_hint"),
-                None,
-            );
-            text_field(
-                &mut columns[1],
+                texts.get("settings_password_save"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                save_password = true;
+            }
+            ui.add_space(8.0);
+            if button(
+                ui,
                 theme,
                 focus,
-                &mut state.security_confirm,
-                texts.get("settings_password_confirm"),
-                texts.get("settings_password_hint"),
-                None,
-            );
-        });
-        ui.add_space(8.0);
-        if button(
-            ui,
-            theme,
-            focus,
-            texts.get("settings_password_save"),
-            ButtonVariant::Primary,
-        )
-        .activated
-        {
-            save_password = true;
-        }
-        ui.add_space(8.0);
-        if button(
-            ui,
-            theme,
-            focus,
-            texts.get("settings_sessions_revoke"),
-            ButtonVariant::Secondary,
-        )
-        .activated
-        {
-            revoke = true;
-        }
-    });
+                texts.get("settings_sessions_revoke"),
+                ButtonVariant::Secondary,
+            )
+            .activated
+            {
+                revoke = true;
+            }
+        },
+    );
 
     ui.add_space(12.0);
     let minutes = LOCKOUT_MS / 60_000;
@@ -4855,79 +4867,84 @@ fn backup_tab(
     let mut create = false;
     let mut verify = None;
     let mut refresh_storage = false;
-    card(ui, theme, |ui| {
-        ui.label(RichText::new(texts.get("settings_storage_title")).strong());
-        ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(format!(
-                "{}: {}",
-                texts.get("settings_storage_size"),
-                format_bytes(state.storage_size_bytes)
-            ));
-            ui.label(format!(
-                "{}: {}",
-                texts.get("settings_storage_schema"),
-                state.storage_schema_version
-            ));
-            ui.label(format!(
-                "{}: {}",
-                texts.get("settings_storage_total_rows"),
-                state
-                    .storage_counts
-                    .iter()
-                    .fold(0_i64, |total, (_, rows)| total.saturating_add(*rows))
-            ));
-        });
-        ui.add_space(4.0);
-        egui::Grid::new("socdof-settings-storage-inspector")
-            .num_columns(2)
-            .spacing(Vec2::new(14.0, 5.0))
-            .show(ui, |ui| {
-                for (key, rows) in &state.storage_counts {
-                    ui.label(texts.get(key));
-                    ui.label(rows.to_string());
-                    ui.end_row();
-                }
+    section_card(
+        ui,
+        theme,
+        Icon::Database,
+        texts.get("settings_backup_card_title"),
+        texts.get("settings_backup_card_desc"),
+        |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(format!(
+                    "{}: {}",
+                    texts.get("settings_storage_size"),
+                    format_bytes(state.storage_size_bytes)
+                ));
+                ui.label(format!(
+                    "{}: {}",
+                    texts.get("settings_storage_schema"),
+                    state.storage_schema_version
+                ));
+                ui.label(format!(
+                    "{}: {}",
+                    texts.get("settings_storage_total_rows"),
+                    state
+                        .storage_counts
+                        .iter()
+                        .fold(0_i64, |total, (_, rows)| total.saturating_add(*rows))
+                ));
             });
-        ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("settings_storage_refresh"),
-                ButtonVariant::Secondary,
-            )
-            .activated
-            {
-                refresh_storage = true;
-            }
-            #[cfg(feature = "dialogs")]
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("settings_storage_export"),
-                ButtonVariant::Secondary,
-            )
-            .activated
-            {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("JSON", &["json"])
-                    .set_file_name("socdof-export.json")
-                    .save_file()
+            ui.add_space(4.0);
+            egui::Grid::new("socdof-settings-storage-inspector")
+                .num_columns(2)
+                .spacing(Vec2::new(14.0, 5.0))
+                .show(ui, |ui| {
+                    for (key, rows) in &state.storage_counts {
+                        ui.label(texts.get(key));
+                        ui.label(rows.to_string());
+                        ui.end_row();
+                    }
+                });
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("settings_storage_refresh"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
                 {
-                    match socdof_core::legacy::export(store, &path) {
-                        Ok(_) => {
-                            state.status = Some("settings_storage_exported");
-                            state.error = None;
+                    refresh_storage = true;
+                }
+                #[cfg(feature = "dialogs")]
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("settings_storage_export"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("JSON", &["json"])
+                        .set_file_name("socdof-export.json")
+                        .save_file()
+                    {
+                        match socdof_core::legacy::export(store, &path) {
+                            Ok(_) => {
+                                state.status = Some("settings_storage_exported");
+                                state.error = None;
+                            }
+                            Err(_) => state.error = Some("settings_error_storage_export"),
                         }
-                        Err(_) => state.error = Some("settings_error_storage_export"),
                     }
                 }
-            }
-        });
-    });
+            });
+        },
+    );
     if refresh_storage && state.refresh_storage_metrics(store).is_err() {
         state.error = Some("settings_error_load");
     }
@@ -5183,93 +5200,36 @@ fn users_tab(
     });
     ui.add_space(8.0);
 
-    card(ui, theme, |ui| {
-        let users = state.filtered_users();
-        if users.is_empty() {
-            empty_state(
-                ui,
-                theme,
-                texts.get("settings_users_empty"),
-                texts.get("settings_users_empty_hint"),
-            );
-        } else if ui.available_width() < crate::components::FORM_STACK_WIDTH {
-            // Five columns do not fit the phone panel: each account keeps its name on the first
-            // line and username, role, status and actions below it.
-            for user in users {
-                ui.label(RichText::new(&user.display_name).strong());
-                ui.label(
-                    RichText::new(format!(
-                        "{} · {}",
-                        user.username,
-                        user_role_name(user, &state.roles, texts)
-                    ))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
+    section_card(
+        ui,
+        theme,
+        Icon::Users,
+        texts.get("settings_users_card_title"),
+        texts.get("settings_users_card_desc"),
+        |ui| {
+            let users = state.filtered_users();
+            if users.is_empty() {
+                empty_state(
+                    ui,
+                    theme,
+                    texts.get("settings_users_empty"),
+                    texts.get("settings_users_empty_hint"),
                 );
-                ui.horizontal_wrapped(|ui| {
-                    badge(
-                        ui,
-                        theme,
-                        if user.active {
-                            texts.get("settings_active")
-                        } else {
-                            texts.get("settings_inactive")
-                        },
-                        if user.active {
-                            Tone::Success
-                        } else {
-                            Tone::Neutral
-                        },
+            } else if ui.available_width() < crate::components::FORM_STACK_WIDTH {
+                // Five columns do not fit the phone panel: each account keeps its name on the first
+                // line and username, role, status and actions below it.
+                for user in users {
+                    ui.label(RichText::new(&user.display_name).strong());
+                    ui.label(
+                        RichText::new(format!(
+                            "{} · {}",
+                            user.username,
+                            user_role_name(user, &state.roles, texts)
+                        ))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
                     );
-                    if button(
-                        ui,
-                        theme,
-                        focus,
-                        texts.get("settings_edit"),
-                        ButtonVariant::Ghost,
-                    )
-                    .activated
-                    {
-                        edit = Some(user.id);
-                    }
-                    if button(
-                        ui,
-                        theme,
-                        focus,
-                        texts.get("settings_delete"),
-                        ButtonVariant::Ghost,
-                    )
-                    .activated
-                    {
-                        delete = Some(user.id);
-                    }
-                });
-                ui.add_space(6.0);
-            }
-        } else {
-            egui::Grid::new("socdof-settings-users")
-                .num_columns(5)
-                .spacing(egui::vec2(14.0, 8.0))
-                .show(ui, |ui| {
-                    for key in [
-                        "settings_users_col_name",
-                        "settings_users_col_username",
-                        "settings_users_col_role",
-                        "settings_users_col_active",
-                        "settings_users_col_action",
-                    ] {
-                        ui.label(
-                            RichText::new(texts.get(key))
-                                .size(FONT_SMALL)
-                                .strong()
-                                .color(theme.palette.text_muted),
-                        );
-                    }
-                    ui.end_row();
-                    for user in users {
-                        ui.label(&user.display_name);
-                        ui.label(&user.username);
-                        ui.label(user_role_name(user, &state.roles, texts));
+                    ui.horizontal_wrapped(|ui| {
                         badge(
                             ui,
                             theme,
@@ -5284,35 +5244,99 @@ fn users_tab(
                                 Tone::Neutral
                             },
                         );
-                        ui.horizontal(|ui| {
-                            if button(
-                                ui,
-                                theme,
-                                focus,
-                                texts.get("settings_edit"),
-                                ButtonVariant::Ghost,
-                            )
-                            .activated
-                            {
-                                edit = Some(user.id);
-                            }
-                            if button(
-                                ui,
-                                theme,
-                                focus,
-                                texts.get("settings_delete"),
-                                ButtonVariant::Ghost,
-                            )
-                            .activated
-                            {
-                                delete = Some(user.id);
-                            }
-                        });
+                        if button(
+                            ui,
+                            theme,
+                            focus,
+                            texts.get("settings_edit"),
+                            ButtonVariant::Ghost,
+                        )
+                        .activated
+                        {
+                            edit = Some(user.id);
+                        }
+                        if button(
+                            ui,
+                            theme,
+                            focus,
+                            texts.get("settings_delete"),
+                            ButtonVariant::Ghost,
+                        )
+                        .activated
+                        {
+                            delete = Some(user.id);
+                        }
+                    });
+                    ui.add_space(6.0);
+                }
+            } else {
+                egui::Grid::new("socdof-settings-users")
+                    .num_columns(5)
+                    .spacing(egui::vec2(14.0, 8.0))
+                    .show(ui, |ui| {
+                        for key in [
+                            "settings_users_col_name",
+                            "settings_users_col_username",
+                            "settings_users_col_role",
+                            "settings_users_col_active",
+                            "settings_users_col_action",
+                        ] {
+                            ui.label(
+                                RichText::new(texts.get(key))
+                                    .size(FONT_SMALL)
+                                    .strong()
+                                    .color(theme.palette.text_muted),
+                            );
+                        }
                         ui.end_row();
-                    }
-                });
-        }
-    });
+                        for user in users {
+                            ui.label(&user.display_name);
+                            ui.label(&user.username);
+                            ui.label(user_role_name(user, &state.roles, texts));
+                            badge(
+                                ui,
+                                theme,
+                                if user.active {
+                                    texts.get("settings_active")
+                                } else {
+                                    texts.get("settings_inactive")
+                                },
+                                if user.active {
+                                    Tone::Success
+                                } else {
+                                    Tone::Neutral
+                                },
+                            );
+                            ui.horizontal(|ui| {
+                                if button(
+                                    ui,
+                                    theme,
+                                    focus,
+                                    texts.get("settings_edit"),
+                                    ButtonVariant::Ghost,
+                                )
+                                .activated
+                                {
+                                    edit = Some(user.id);
+                                }
+                                if button(
+                                    ui,
+                                    theme,
+                                    focus,
+                                    texts.get("settings_delete"),
+                                    ButtonVariant::Ghost,
+                                )
+                                .activated
+                                {
+                                    delete = Some(user.id);
+                                }
+                            });
+                            ui.end_row();
+                        }
+                    });
+            }
+        },
+    );
 
     if new_user {
         state.dispatch(SettingsIntent::NewUser, store);
@@ -5534,93 +5558,32 @@ fn roles_tab(
     });
     ui.add_space(8.0);
 
-    card(ui, theme, |ui| {
-        let roles = state.filtered_roles();
-        if roles.is_empty() {
-            empty_state(
-                ui,
-                theme,
-                texts.get("settings_roles_empty"),
-                texts.get("settings_roles_empty_hint"),
-            );
-        } else if ui.available_width() < crate::components::FORM_STACK_WIDTH {
-            // Five columns do not fit the phone panel: the role name leads and description,
-            // type and actions follow on the next lines.
-            for role in roles {
-                ui.label(RichText::new(role_name(role, texts)).strong());
-                ui.label(
-                    RichText::new(&role.description)
-                        .size(FONT_SMALL)
-                        .color(theme.palette.text_muted),
+    section_card(
+        ui,
+        theme,
+        Icon::Shield,
+        texts.get("settings_roles_card_title"),
+        texts.get("settings_roles_card_desc"),
+        |ui| {
+            let roles = state.filtered_roles();
+            if roles.is_empty() {
+                empty_state(
+                    ui,
+                    theme,
+                    texts.get("settings_roles_empty"),
+                    texts.get("settings_roles_empty_hint"),
                 );
-                ui.horizontal_wrapped(|ui| {
-                    badge(
-                        ui,
-                        theme,
-                        if role.is_builtin {
-                            texts.get("settings_role_builtin")
-                        } else {
-                            texts.get("settings_role_custom")
-                        },
-                        if role.is_builtin {
-                            Tone::Neutral
-                        } else {
-                            Tone::Accent
-                        },
+            } else if ui.available_width() < crate::components::FORM_STACK_WIDTH {
+                // Five columns do not fit the phone panel: the role name leads and description,
+                // type and actions follow on the next lines.
+                for role in roles {
+                    ui.label(RichText::new(role_name(role, texts)).strong());
+                    ui.label(
+                        RichText::new(&role.description)
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
                     );
-                    if button(
-                        ui,
-                        theme,
-                        focus,
-                        if role.is_builtin {
-                            texts.get("settings_roles_view")
-                        } else {
-                            texts.get("settings_edit")
-                        },
-                        ButtonVariant::Ghost,
-                    )
-                    .activated
-                    {
-                        edit = Some(role.id);
-                    }
-                    if !role.is_builtin
-                        && button(
-                            ui,
-                            theme,
-                            focus,
-                            texts.get("settings_delete"),
-                            ButtonVariant::Ghost,
-                        )
-                        .activated
-                    {
-                        delete = Some(role.id);
-                    }
-                });
-                ui.add_space(6.0);
-            }
-        } else {
-            egui::Grid::new("socdof-settings-roles")
-                .num_columns(5)
-                .spacing(egui::vec2(14.0, 8.0))
-                .show(ui, |ui| {
-                    for key in [
-                        "settings_roles_col_name",
-                        "settings_roles_col_description",
-                        "settings_roles_col_type",
-                        "settings_roles_col_action",
-                        "settings_roles_col_delete",
-                    ] {
-                        ui.label(
-                            RichText::new(texts.get(key))
-                                .size(FONT_SMALL)
-                                .strong()
-                                .color(theme.palette.text_muted),
-                        );
-                    }
-                    ui.end_row();
-                    for role in roles {
-                        ui.label(role_name(role, texts));
-                        ui.label(&role.description);
+                    ui.horizontal_wrapped(|ui| {
                         badge(
                             ui,
                             theme,
@@ -5650,24 +5613,92 @@ fn roles_tab(
                         {
                             edit = Some(role.id);
                         }
-                        if role.is_builtin {
-                            ui.label("—");
-                        } else if button(
-                            ui,
-                            theme,
-                            focus,
-                            texts.get("settings_delete"),
-                            ButtonVariant::Ghost,
-                        )
-                        .activated
+                        if !role.is_builtin
+                            && button(
+                                ui,
+                                theme,
+                                focus,
+                                texts.get("settings_delete"),
+                                ButtonVariant::Ghost,
+                            )
+                            .activated
                         {
                             delete = Some(role.id);
                         }
+                    });
+                    ui.add_space(6.0);
+                }
+            } else {
+                egui::Grid::new("socdof-settings-roles")
+                    .num_columns(5)
+                    .spacing(egui::vec2(14.0, 8.0))
+                    .show(ui, |ui| {
+                        for key in [
+                            "settings_roles_col_name",
+                            "settings_roles_col_description",
+                            "settings_roles_col_type",
+                            "settings_roles_col_action",
+                            "settings_roles_col_delete",
+                        ] {
+                            ui.label(
+                                RichText::new(texts.get(key))
+                                    .size(FONT_SMALL)
+                                    .strong()
+                                    .color(theme.palette.text_muted),
+                            );
+                        }
                         ui.end_row();
-                    }
-                });
-        }
-    });
+                        for role in roles {
+                            ui.label(role_name(role, texts));
+                            ui.label(&role.description);
+                            badge(
+                                ui,
+                                theme,
+                                if role.is_builtin {
+                                    texts.get("settings_role_builtin")
+                                } else {
+                                    texts.get("settings_role_custom")
+                                },
+                                if role.is_builtin {
+                                    Tone::Neutral
+                                } else {
+                                    Tone::Accent
+                                },
+                            );
+                            if button(
+                                ui,
+                                theme,
+                                focus,
+                                if role.is_builtin {
+                                    texts.get("settings_roles_view")
+                                } else {
+                                    texts.get("settings_edit")
+                                },
+                                ButtonVariant::Ghost,
+                            )
+                            .activated
+                            {
+                                edit = Some(role.id);
+                            }
+                            if role.is_builtin {
+                                ui.label("—");
+                            } else if button(
+                                ui,
+                                theme,
+                                focus,
+                                texts.get("settings_delete"),
+                                ButtonVariant::Ghost,
+                            )
+                            .activated
+                            {
+                                delete = Some(role.id);
+                            }
+                            ui.end_row();
+                        }
+                    });
+            }
+        },
+    );
 
     if new_role {
         state.dispatch(SettingsIntent::NewRole, store);
@@ -5860,75 +5891,80 @@ fn updates_tab(
 ) {
     let schema = store.schema_version().unwrap_or_default();
     let mut save = false;
-    card(ui, theme, |ui| {
-        ui.label(RichText::new(texts.get("settings_updates_title")).strong());
-        ui.add_space(6.0);
-        ui.label(format!(
-            "{}: {}",
-            texts.get("settings_installed_version"),
-            env!("CARGO_PKG_VERSION")
-        ));
-        ui.label(format!(
-            "{}: v{schema}",
-            texts.get("settings_schema_version")
-        ));
-        ui.add_space(8.0);
-        let channels = [
-            texts.get("settings_channel_stable"),
-            texts.get("settings_channel_beta"),
-        ];
-        ui.label(
-            RichText::new(texts.get("settings_update_channel"))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-        );
-        let mut channel = match state.update_settings.channel {
-            UpdateChannel::Stable => 0,
-            UpdateChannel::Beta => 1,
-        };
-        if select(
-            ui,
-            theme,
-            focus,
-            &mut state.update_channel_popup,
-            "settings-update-channel",
-            &mut channel,
-            &channels,
-        ) {
-            state.update_settings.channel = if channel == 0 {
-                UpdateChannel::Stable
-            } else {
-                UpdateChannel::Beta
+    section_card(
+        ui,
+        theme,
+        Icon::Download,
+        texts.get("settings_updates_card_title"),
+        texts.get("settings_updates_card_desc"),
+        |ui| {
+            ui.label(format!(
+                "{}: {}",
+                texts.get("settings_installed_version"),
+                env!("CARGO_PKG_VERSION")
+            ));
+            ui.label(format!(
+                "{}: v{schema}",
+                texts.get("settings_schema_version")
+            ));
+            ui.add_space(8.0);
+            let channels = [
+                texts.get("settings_channel_stable"),
+                texts.get("settings_channel_beta"),
+            ];
+            ui.label(
+                RichText::new(texts.get("settings_update_channel"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            let mut channel = match state.update_settings.channel {
+                UpdateChannel::Stable => 0,
+                UpdateChannel::Beta => 1,
             };
-        }
-        ui.add_space(6.0);
-        switch(
-            ui,
-            theme,
-            focus,
-            &mut state.update_settings.check_on_start,
-            texts.get("settings_check_on_start"),
-        );
-        switch(
-            ui,
-            theme,
-            focus,
-            &mut state.update_settings.automatic_download,
-            texts.get("settings_auto_download"),
-        );
-        ui.add_space(8.0);
-        if button(
-            ui,
-            theme,
-            focus,
-            texts.get("settings_save"),
-            ButtonVariant::Primary,
-        )
-        .activated
-        {
-            save = true;
-        }
-    });
+            if select(
+                ui,
+                theme,
+                focus,
+                &mut state.update_channel_popup,
+                "settings-update-channel",
+                &mut channel,
+                &channels,
+            ) {
+                state.update_settings.channel = if channel == 0 {
+                    UpdateChannel::Stable
+                } else {
+                    UpdateChannel::Beta
+                };
+            }
+            ui.add_space(6.0);
+            switch(
+                ui,
+                theme,
+                focus,
+                &mut state.update_settings.check_on_start,
+                texts.get("settings_check_on_start"),
+            );
+            switch(
+                ui,
+                theme,
+                focus,
+                &mut state.update_settings.automatic_download,
+                texts.get("settings_auto_download"),
+            );
+            ui.add_space(8.0);
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("settings_save"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                save = true;
+            }
+        },
+    );
     if save {
         state.save_update_settings(store);
     }
@@ -5943,44 +5979,43 @@ fn portable_tab(
     store: &Store,
 ) {
     let mut save = false;
-    card(ui, theme, |ui| {
-        ui.label(RichText::new(texts.get("settings_portable_title")).strong());
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(texts.get("settings_portable_hint"))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-        );
-        ui.add_space(6.0);
-        switch(
-            ui,
-            theme,
-            focus,
-            &mut state.portable_settings.enabled,
-            texts.get("settings_portable_enabled"),
-        );
-        text_field(
-            ui,
-            theme,
-            focus,
-            &mut state.portable_settings.data_folder,
-            texts.get("settings_portable_folder"),
-            texts.get("settings_portable_folder_hint"),
-            None,
-        );
-        ui.add_space(8.0);
-        if button(
-            ui,
-            theme,
-            focus,
-            texts.get("settings_save"),
-            ButtonVariant::Primary,
-        )
-        .activated
-        {
-            save = true;
-        }
-    });
+    section_card(
+        ui,
+        theme,
+        Icon::HardDrive,
+        texts.get("settings_portable_card_title"),
+        texts.get("settings_portable_hint"),
+        |ui| {
+            switch(
+                ui,
+                theme,
+                focus,
+                &mut state.portable_settings.enabled,
+                texts.get("settings_portable_enabled"),
+            );
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut state.portable_settings.data_folder,
+                texts.get("settings_portable_folder"),
+                texts.get("settings_portable_folder_hint"),
+                None,
+            );
+            ui.add_space(8.0);
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("settings_save"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                save = true;
+            }
+        },
+    );
     if save {
         state.save_portable_settings(store);
     }

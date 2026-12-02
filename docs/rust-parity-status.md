@@ -39,6 +39,11 @@ Sie ergänzt die Detaildokumente:
 Anzeige, Allgemein, Zahlungen & Bankverbindung, Briefkopf, Sprache, Personalisierung, **Sound &
 Lautstärke**, Sicherheit, Sicherung, Benutzer, Rollen, Updates, Portable, Tastenkombinationen.
 
+- **Alle 15 Sektionen im Referenz-Kartenkopf** (2026-12-02): Jede Sektion beginnt mit Kachel,
+  Titel, Beschreibung und Haarlinie wie `SettingsModule.tsx`; die Seitenkopfkarte über der
+  Sektion ist entfernt. Text- und Auswahlfelder sind 34 Punkte hoch (Referenz `px-3 py-2
+  text-xs`), die Suche in Benutzer/Rollen ebenso; im Telefonpanel stapeln die Feldpaare der
+  Sektion Allgemein. Belege `settings-section-*-{desktop-light,desktop-dark,phone-light}.png`.
 - **Sound & Lautstärke** (neu, 2026-11-27): Stummschalter, Master-Lautstärke mit Prozent-Pille,
   0 %/100 %-Enden, Schnellwahl 15/35/60/85/100 %, sofortiges Speichern, Telefon-Layout — `rust-41`.
 - Anzeige-Skalierung (75–200 %) wird validiert, gespeichert und auf egui angewendet; Nachtlicht ist
