@@ -1838,6 +1838,10 @@ fn header(
     state: &mut SettingsState,
 ) {
     let tab = state.tab;
+    // The reference toolbar wraps below `sm` (`flex-wrap sm:flex-nowrap`): the search input takes
+    // its own full-width line and the “Einstellungen /” prefix disappears (`hidden sm:inline`), so
+    // the section label can never run under the search field.
+    let stack = ui.available_width() < SETTINGS_FIELD_STACK;
     card(ui, theme, |ui| {
         ui.horizontal(|ui| {
             let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
@@ -1850,41 +1854,67 @@ fn header(
                 1.7,
             );
             ui.add_space(SETTINGS_ROW_GAP);
-            ui.label(
-                RichText::new(texts.get("settings_title"))
-                    .size(FONT_SMALL)
-                    .family(crate::theme::semibold())
-                    .color(theme.palette.text_muted),
-            );
-            ui.label(
-                RichText::new("/")
-                    .size(FONT_SMALL)
-                    .color(theme.palette.border),
-            );
-            ui.label(
-                RichText::new(texts.get(tab.label_key()))
-                    .size(FONT_SMALL)
-                    .family(crate::theme::semibold())
-                    .color(theme.palette.text),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.allocate_ui_with_layout(
-                    Vec2::new(SETTINGS_SEARCH_WIDTH, 30.0),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        let field = search_field_reserved(
-                            ui,
-                            theme,
-                            focus,
-                            &mut state.section_search,
-                            texts.get("settings_search_placeholder"),
-                            0.0,
-                        );
-                        crate::parity::record("settings-search", "query", field.response.rect);
-                    },
+            if stack {
+                // `truncate` on the reference breadcrumb: the label is cut with an ellipsis rather
+                // than painted over the card edge.
+                let galley = settings_fitted_label(
+                    ui.painter(),
+                    texts.get(tab.label_key()),
+                    egui::FontId::new(FONT_SMALL, crate::theme::semibold()),
+                    theme.palette.text,
+                    (ui.available_width() - SETTINGS_ROW_GAP).max(40.0),
                 );
-            });
+                let (rect, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
+                ui.painter().galley(rect.min, galley, theme.palette.text);
+            } else {
+                ui.label(
+                    RichText::new(texts.get("settings_title"))
+                        .size(FONT_SMALL)
+                        .family(crate::theme::semibold())
+                        .color(theme.palette.text_muted),
+                );
+                ui.label(
+                    RichText::new("/")
+                        .size(FONT_SMALL)
+                        .color(theme.palette.border),
+                );
+                ui.label(
+                    RichText::new(texts.get(tab.label_key()))
+                        .size(FONT_SMALL)
+                        .family(crate::theme::semibold())
+                        .color(theme.palette.text),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(SETTINGS_SEARCH_WIDTH, 30.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            let field = search_field_reserved(
+                                ui,
+                                theme,
+                                focus,
+                                &mut state.section_search,
+                                texts.get("settings_search_placeholder"),
+                                0.0,
+                            );
+                            crate::parity::record("settings-search", "query", field.response.rect);
+                        },
+                    );
+                });
+            }
         });
+        if stack {
+            ui.add_space(SETTINGS_ROW_GAP);
+            let field = search_field_reserved(
+                ui,
+                theme,
+                focus,
+                &mut state.section_search,
+                texts.get("settings_search_placeholder"),
+                0.0,
+            );
+            crate::parity::record("settings-search", "query", field.response.rect);
+        }
         let query = state.section_search.trim().to_lowercase();
         if query.is_empty() {
             return;

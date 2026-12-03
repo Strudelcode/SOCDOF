@@ -919,3 +919,74 @@ Sammelformulars; die übrigen Sektionen bleiben unverändert.
   die Referenz hat dort nur die Werkzeugleiste und beginnt direkt mit der Sektionskarte; die
   Sektionskarten der übrigen dreizehn Bereiche tragen noch keinen eigenen Kartenkopf. Beides ist der
   nächste Schritt, ebenso die pixelgenaue Vermessung der Formularabstände.
+
+## Runde 77 · Alle fünfzehn Einstellungssektionen mit dem Referenz-Kartenkopf (2026-12-02)
+
+Jede Sektion beginnt jetzt mit genau einer Karte wie `SettingsModule.tsx`: 40-Punkte-Icon-Kachel,
+Titel, Beschreibungszeile, Haarlinie, darunter die Felder. Der Seitenkopf über der Karte ist weg;
+über der Sektion steht nur noch die Werkzeugleiste.
+
+- **Struktur**: `settings.rs` bekommt `section_card` (Karte + `settings_card_header` + 12 Punkte +
+  `settings_divider` + 12 Punkte) und führt alle fünfzehn Körper hindurch (Startseite, Bildschirme,
+  Allgemein, Zahlungen, Briefkopf, Personalisierung, Sprache, Tastenkombinationen, Sound, Benutzer,
+  Rollen, Sicherheit, Updates, Sicherung, Portable). `settings_section_heading` und seine zwei
+  Aufrufer sind gelöscht, doppelte Titel entfallen; die Audio-Sektion verliert ihre eigene
+  Icon-/Titelzeile, die der Kartenkopf jetzt liefert.
+- **Felder**: Text- und Auswahlfelder sind 34 Punkte hoch (`px-3 py-2 text-xs` = 8 + 16 + 8),
+  Knöpfe behalten 40; die Sektionssuche in Benutzer und Rollen nutzt dieselbe Höhe.
+- **Behoben**: Der Hinweis der Bildschirm-Sektion lag über dem Erkennen-Knopf, weil
+  `horizontal_wrapped` umgebrochene Zeilen am Zeilenanfang neu startete — Knopf und Hinweis stehen
+  jetzt in eigenen Zeilen. Die acht Tastenkürzel-Beschriftungen waren Rohschlüssel und sind in
+  de/en/fr/es übersetzt (Katalog 2 937).
+- **Abgesichert**: `crates/ui/tests/settings_parity.rs` prüft für alle fünfzehn Sektionen Titel und
+  Beschreibung in hell und dunkel, die Feldbeschriftungen in Referenzreihenfolge und dass keine
+  Sektion die Beschreibung des gelöschten Seitenkopfs druckt (6 Tests).
+- **Geprüft**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+  `--lib settings` (44), `--lib gallery` (59), `--test phone` (17), `--test settings_parity` (6),
+  `--test visual` (2, 88 Goldens bewusst neu wegen Feldhöhe 40→34), `trunk build --release`.
+- **Belege**: `settings-section-<sektion>-desktop-{light,dark}.png` und
+  `settings-section-<sektion>-phone-light.png`, Release-WASM, 896×961 bzw. 432×961, DPR 2, ohne
+  Konsolenfehler.
+
+## Runde 78 · Formularabstände, Werkzeugleiste und Long-Seed (2026-12-02)
+
+Die Abstände der Sektionen sind jetzt gemessene Tokens statt lokaler Zahlen, die Werkzeugleiste
+bricht wie die Referenz um, und ein Long-Seed belegt die Telefonaufnahmen mit realistisch langen
+Werten.
+
+- **Tokens**: `tokens.rs` führt `SETTINGS_CARD_PADDING` 24 (`p-4 sm:p-6`), `SETTINGS_HEADER_GAP` 24
+  (Kopf→Feldgruppe), `SETTINGS_GROUP_GAP` 16 (Gruppe→Gruppe), `SETTINGS_ROW_GAP` 16 (Zeile),
+  `SETTINGS_COLUMN_GAP` 16 (Spalte), `SETTINGS_LABEL_GAP` 4 (Label→Feld), `SETTINGS_HELP_GAP` 4
+  (Feld→Hilfetext), `SETTINGS_FIELD_STACK` 640 (`sm`) und `SETTINGS_SECTION_GAP` 24; jede Herleitung
+  steht am Token. `FIELD_PADDING` wächst auf 12/8 (`px-3`), `components.rs` bekommt `card_padded`,
+  `FORM_STACK_WIDTH` folgt `SETTINGS_FIELD_STACK`.
+- **Gemeinsame Helfer**: `section_card` polstert mit 24, `settings_divider`/`settings_block_heading`
+  nutzen die Gaps, `controls.rs` setzt Label- und Hilfetext-Gap. Fünf `ui.columns`-Blöcke sind auf
+  `field_row` umgestellt: 16 Punkte Spalte, unter 640 Punkten gestapelt; kein Abschnitt patcht mehr
+  lokal. (Der generische Ein-Spalten-Trick wurde verworfen, weil er mit einem Index-Fehler paniked.)
+- **Werkzeugleiste**: unter 640 Punkten folgt `header()` dem `flex-wrap sm:flex-nowrap` der
+  Referenz — Breadcrumb-Präfix `hidden sm:inline`, Sektionslabel mit Ellipse, Suchfeld in eigener
+  voller Zeile. Vorher lag das Suchfeld bei 432 Punkten über „Einstellungen / <Sektion>“.
+- **Long-Seed**: `seed_sheet --long-values` benennt den Administrator um („Maximiliane Konstanze
+  Schmidt-Langenscheidt“) statt einen zweiten Benutzer anzulegen; ein zweiter Benutzer hätte den
+  Ein-Konto-Auto-Login abgeschaltet und alle Aufnahmen auf dem Anmeldebildschirm landen lassen.
+  Firmenname, Rechtsform, Adresse, E-Mail, Telefon, Steuer-ID, Bank, IBAN/BIC, SMTP, Terminal, SdI,
+  Backup-Pfad, Portable-Ordner und Rolle tragen lange Werte (`target/seed-long.snapshot`, 626 688
+  Bytes).
+- **Beschriftungen**: Desktop-Kacheln kürzen einzeilig mit „…“ und zeigen den vollen App-Namen beim
+  Überfahren; Startmenü-Zeilen und Taskbar-/Fensterknöpfe tragen denselben Tooltip.
+- **Goldens**: 88 Dateien neu erzeugt; die Diffs sind ausschließlich Feldinhalt x 34→36
+  (`FIELD_PADDING`) und die Folgen +4 (`light-de-drawer.txt`: Clip 33/34→35/36, „Pflichtfeld“
+  428→432). Kein unerwarteter Szene-Diff.
+- **Abgesichert**: `settings_parity` prüft zusätzlich die Tokens, die Stapelbreite und die
+  Spaltenaufteilung (9 Tests).
+- **Geprüft**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+  `--lib settings` (44), `--lib gallery` (59), `--test phone` (17), `--test settings_parity` (9),
+  `--test visual` (2), `trunk build --release` (1m 27s).
+- **Belege**: 30 × `settings-section-<sektion>-desktop-{light,dark}.png` (896×961) und 15 ×
+  `settings-section-<sektion>-phone-long.png` (432×961) aus dem Release-WASM, DPR 2, je 0
+  Konsolenfehler; alle fünfzehn Telefonbilder gesichtet (keine Überlappung, Kopfzeile zweizeilig,
+  lange Werte in den Feldern, Nav-Chips mit „…“).
+- **Offen**: Die funktionalen Lücken der Sektion bleiben (Werksreset, Monitor-Layout schreiben,
+  Briefkopf in allen Renderern, echtes Nachtlicht); die Systemstatus-Karte der Referenz-Seitenleiste
+  fehlt bewusst (kein Netzaufruf).

@@ -1559,7 +1559,10 @@ fn start_menu_panel(
                 Vec2::new(cell_width, cell_height),
             );
             let id = Id::new(("socdof-start-tile", icon.app().as_str()));
-            let response = ui.interact(cell, id, Sense::click());
+            // The tile caption is shortened; hover shows the full app name.
+            let response = ui
+                .interact(cell, id, Sense::click())
+                .on_hover_text(icon.label());
             let focused = focus.register(id);
             if response.hovered() || focused {
                 painter.rect_filled(
@@ -1678,6 +1681,8 @@ fn shell_row(
     let focused = focus.register(id);
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
+    // A long row label is shortened; hover shows it in full.
+    let response = response.on_hover_text(label);
     if response.clicked() {
         focus.set_focus(Some(id));
     }

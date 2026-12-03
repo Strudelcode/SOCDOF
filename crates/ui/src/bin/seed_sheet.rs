@@ -18,9 +18,7 @@ use socdof_core::domain::permission::Role;
 use socdof_core::domain::product::Product;
 use socdof_core::domain::purchase::{PurchaseOrder, PurchaseOrderLine, PurchaseOrderStatus};
 use socdof_core::domain::settings::{CompanyProfile, ThemeMode};
-use socdof_core::domain::user::{User, UserRole};
 use socdof_core::money::Money;
-use socdof_core::security::hash_password;
 use socdof_core::settings_service::{self, PortableSettings};
 use socdof_core::store::Store;
 use socdof_ui::auth::seed_auth_user;
@@ -114,20 +112,16 @@ fn seed_long_values(store: &Store) -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
-    let assistant = User {
-        id: uuid::Uuid::new_v4(),
-        username: "maximiliane.konstanze.schmidt-langenscheidt".to_string(),
-        display_name: "Maximiliane Konstanze Schmidt-Langenscheidt".to_string(),
-        role: UserRole::User,
-        role_id: None,
-        active: true,
-        password_hash: hash_password("Socdof2026!")?,
-        must_change_password: false,
-        passwordless: false,
-        created_at: NOW,
-        updated_at: NOW,
-    };
-    store.insert_user(&assistant)?;
+    // The long name replaces the administrator instead of adding a second account: the seeded
+    // workspace auto-signs in only while exactly one user exists, and a second account would leave
+    // every capture on the account picker.
+    let mut admin = store
+        .find_user_by_username("admin")?
+        .ok_or("the seeded administrator is missing")?;
+    admin.username = "maximiliane.konstanze.schmidt-langenscheidt".to_string();
+    admin.display_name = "Maximiliane Konstanze Schmidt-Langenscheidt".to_string();
+    admin.updated_at = NOW;
+    store.update_user(&admin)?;
 
     let role = Role {
         id: uuid::Uuid::new_v4(),

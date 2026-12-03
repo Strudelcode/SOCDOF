@@ -3983,3 +3983,43 @@ reference build itself, measured through the browser DOM.
   settings pin.
 - **Open**: pixel-exact field measurement against the TS reference; the remaining sections keep their
   column split in the phone panel (their values are short enough not to clip).
+
+### Round 78 · The form spacing of the reference as measured tokens
+
+- **Reference**: `SOCDOF - TS/src/components/apps/SettingsModule.tsx` — section cards use
+  `p-4 sm:p-6` (24 pt), 24 pt from the card header to the first field group, 16 pt between groups,
+  16 pt between rows and columns, 4 pt from a label to its field and from a field to its help text;
+  the toolbar is `flex-wrap sm:flex-nowrap` and the shared stack breakpoint is `sm` (640 pt).
+- **Tokens**: `crates/ui/src/tokens.rs` adds `SETTINGS_CARD_PADDING` 24, `SETTINGS_HEADER_GAP` 24,
+  `SETTINGS_GROUP_GAP` 16, `SETTINGS_ROW_GAP` 16, `SETTINGS_COLUMN_GAP` 16, `SETTINGS_LABEL_GAP` 4,
+  `SETTINGS_HELP_GAP` 4, `SETTINGS_FIELD_STACK` 640 and `SETTINGS_SECTION_GAP` 24, each with its
+  derivation at the definition. `FIELD_PADDING` grows from 10/8 to 12/8 (`px-3`).
+- **Shared helpers**: `components.rs` gains `card_padded` and points `FORM_STACK_WIDTH` at
+  `SETTINGS_FIELD_STACK`; `settings.rs` pads `section_card` with 24 and routes every local gap
+  through the tokens; `controls.rs` applies the label and help gaps. Five `ui.columns` blocks became
+  `field_row` (16 pt column, stacked below 640 pt), so no section patches its spacing locally. The
+  generic one-column trick was dropped after it panicked with `index out of bounds`.
+- **Toolbar**: below 640 pt `header()` follows the reference wrap: the `Einstellungen /` prefix is
+  hidden, the section label is cut with an ellipsis and the search field takes its own full line.
+  Before, the search field covered the breadcrumb at 432 pt.
+- **Long seed**: `seed_sheet --long-values` renames the administrator to "Maximiliane Konstanze
+  Schmidt-Langenscheidt" instead of inserting a second user (a second account disables the
+  single-user auto login, so every capture stayed on the sign-in screen). Company name, legal form,
+  address, e-mail, phone, tax id, bank, IBAN/BIC, SMTP, terminal, SdI, backup path, portable folder
+  and role carry long values (`target/seed-long.snapshot`, 626 688 bytes).
+- **Labels**: desktop captions clamp to one line with an ellipsis and show the full app name on
+  hover; start menu rows and taskbar/window buttons carry the same tooltip.
+- **Goldens**: 88 files regenerated. Every diff is field content at x 34→36 (`FIELD_PADDING`) and its
+  +4 followers (`light-de-drawer.txt`: clip 33/34→35/36, "Pflichtfeld" 428→432); no unexpected scene
+  diff.
+- **Tests**: `settings_parity` additionally checks the tokens, the stack width and the column split
+  (9 tests); `--lib settings` 44, `--lib gallery` 59, `--test phone` 17, `--test visual` 2,
+  `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings` and
+  `trunk build --release` are green.
+- **Evidence**: 30 × `settings-section-<section>-desktop-{light,dark}.png` (896×961) and 15 ×
+  `settings-section-<section>-phone-long.png` (432×961) from the release WASM at DPR 2, zero console
+  errors; all fifteen phone images were reviewed (no overlap, two-line toolbar, long values inside
+  their fields, nav chips with an ellipsis).
+- **Open**: the section's functional gaps remain (factory reset, writing the monitor layout,
+  letterhead in every renderer, a real night light); the reference sidebar's system-status card
+  stays out deliberately (no network call).

@@ -3039,7 +3039,11 @@ fn desktop_impl(
                 let id = Id::new(("socdof-desktop-icon", icon.app().as_str()));
                 crate::parity::record("tile", icon.app().as_str(), rect);
                 let focused = focus.register(id);
-                let response = ui.interact(rect, id, Sense::click_and_drag());
+                // The caption is clamped to one line with an ellipsis; the full name is shown on
+                // hover, so a shortened label never hides which app it is.
+                let response = ui
+                    .interact(rect, id, Sense::click_and_drag())
+                    .on_hover_text(icon.label());
                 if !blocked && response.clicked() {
                     icons.select(grid_index);
                     focus.set_focus(Some(id));
@@ -5470,7 +5474,8 @@ fn taskbar_button(
         active,
     } = button;
     let focused = focus.register(id);
-    let response = ui.interact(rect, id, Sense::click());
+    // Icon-only buttons explain themselves on hover, like the reference's `title` attributes.
+    let response = ui.interact(rect, id, Sense::click()).on_hover_text(label);
     if response.clicked() {
         focus.set_focus(Some(id));
     }
@@ -5527,7 +5532,7 @@ fn chrome_button(
     label: &str,
 ) -> bool {
     let focused = focus.register(id);
-    let response = ui.interact(rect, id, Sense::click());
+    let response = ui.interact(rect, id, Sense::click()).on_hover_text(label);
     if response.clicked() {
         focus.set_focus(Some(id));
     }
