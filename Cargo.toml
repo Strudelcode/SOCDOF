@@ -33,8 +33,16 @@ wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = [
+    "AudioContext",
+    "AudioContextState",
+    "AudioDestinationNode",
+    "AudioNode",
+    "AudioParam",
     "Blob",
     "BlobPropertyBag",
+    "File",
+    "FileList",
+    "HtmlInputElement",
     "HtmlAnchorElement",
     "HtmlCanvasElement",
     "HtmlElement",
@@ -51,9 +59,14 @@ web-sys = { version = "0.3", features = [
     "IdbRequest",
     "IdbTransaction",
     "IdbTransactionMode",
+    "GainNode",
     "KeyboardEvent",
     "MediaQueryList",
     "Navigator",
+    "OscillatorNode",
+    "OscillatorType",
+    "ResizeObserver",
+    "Storage",
     "Window",
 ] }
 console_error_panic_hook = "0.1"

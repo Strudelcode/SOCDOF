@@ -77,6 +77,7 @@ fn journal_input(amount_cents: i64, channel: &str) -> JournalInput {
         counter_account: "8400 Erlöse".to_string(),
         amount_cents,
         tax_rate_bp: 1_900,
+        discount_bp: 0,
         kind: "income".to_string(),
         channel: channel.to_string(),
         reference: "RE-1".to_string(),
@@ -145,6 +146,7 @@ fn purchase_orders_validate_references_and_receive_stock() {
             quantity_milli: 1_000,
             unit_cost_cents: 500,
             tax_rate_bp: 1_900,
+            discount_bp: 0,
         }],
     };
     let order = state.save_purchase_order(&input).expect("order is stored");

@@ -32,6 +32,8 @@ pub enum ButtonVariant {
     Ghost,
     /// Filled with the destructive color.
     Danger,
+    /// Filled with the warning color, for the secondary high emphasis action of a module.
+    Warning,
 }
 
 /// Semantic color of a badge or toast.
@@ -92,6 +94,7 @@ pub fn button(
     let (fill, stroke, text) = match variant {
         ButtonVariant::Primary => (theme.accent.base, Stroke::NONE, theme.palette.accent_on),
         ButtonVariant::Danger => (theme.palette.danger, Stroke::NONE, theme.palette.accent_on),
+        ButtonVariant::Warning => (theme.palette.warning, Stroke::NONE, theme.palette.accent_on),
         ButtonVariant::Secondary => (
             theme.palette.surface,
             Stroke::new(1.0_f32, theme.palette.border),
@@ -117,6 +120,7 @@ pub fn button(
         match variant {
             ButtonVariant::Primary => (theme.accent.hover, stroke),
             ButtonVariant::Danger => (adjust(theme.palette.danger, -20), stroke),
+            ButtonVariant::Warning => (adjust(theme.palette.warning, -20), stroke),
             ButtonVariant::Secondary => {
                 (theme.accent.light, Stroke::new(1.0_f32, theme.accent.base))
             }
@@ -126,6 +130,7 @@ pub fn button(
         match variant {
             ButtonVariant::Primary => (theme.accent.hover, stroke),
             ButtonVariant::Danger => (adjust(theme.palette.danger, -20), stroke),
+            ButtonVariant::Warning => (theme.palette.warning, stroke),
             ButtonVariant::Secondary => (
                 theme.accent.light,
                 Stroke::new(1.0_f32, theme.accent.border),

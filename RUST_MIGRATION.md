@@ -4023,3 +4023,739 @@ reference build itself, measured through the browser DOM.
 - **Open**: the section's functional gaps remain (factory reset, writing the monitor layout,
   letterhead in every renderer, a real night light); the reference sidebar's system-status card
   stays out deliberately (no network call).
+
+### Round 79 · Invoices list on the shared compact toolbar
+
+- **Reference**: `SOCDOF - TS/src/components/sales/InvoicesModule.tsx` — status tab group, live search, templates and create action, then the journal table with seven columns and the empty-state button.
+- **Change**: the module hero is gone from the list. `chrome::compact_toolbar` now provides the 12-point card shell for both Settings and Invoices. The invoice toolbar draws segmented status tabs with counts, a compact search field and icon buttons; the journal card adds the reference caption, seven columns (number, customer, issued, due, status, gross, actions) and the centred "Neue Rechnung" empty state. `invoices_status_sent` now reads "Offen" as in the reference. Six new catalogue keys and the templates short label in de/en/fr/es.
+- **Verification**: `cargo fmt --check`, clippy `-p socdof-ui --all-targets -D warnings`, `--lib invoices` 14, `--lib i18n` 12, `--test settings_parity` 9, `--test phone` 17, `--test visual` 2 (only the eight `*-invoices.txt` goldens were regenerated for the intended list layout), button round 45/45, `trunk build --release`. Evidence `20-invoices.png`, `21-invoices-list.png`, `22-invoice-detail.png`, `24-invoices-side-by-side.png` at 896 × 961, DPR 2, 0 console errors.
+- **Open**: XML/FatturaPA import and the incomplete-company banner are not implemented; the invoice form line row overflows at 896.
+
+### Round 80 · Purchases list rebuilt on the reference layout
+
+- **Reference**: `SOCDOF - TS/src/components/purchases/PurchasesModule.tsx` — hero card with cart tile, title,
+  subtitle and the two stacked actions (orange reorder, violet create), a 2×2 KPI grid with icon tiles and
+  coloured values, one card with search and status chips, then the seven-column journal with an actions cell
+  and a cart empty state.
+- **Change**: `purchases.rs` replaces the module header/`kpi_cards`/toolbar trio on the list with `hero`,
+  `kpi_grid`/`stat_card`, `filter_chip` and a `table_cell`-based journal. The list gains a status filter
+  (`PurchasesState::status_filter`, `filter_status`, counts on `PurchasesKpi::draft`), per-row edit and delete
+  icon actions, the actions column and the cart empty state inside the table card. The subtitles, search hint
+  and the create label now read like the reference; new keys `purchases_col_actions`, `purchases_empty_filter`,
+  `purchases_filter_all`, `purchases_reorder`, `purchases_reorder_unavailable` in de/en/fr/es (catalogue 2977).
+  `ButtonVariant::Warning` carries the orange reorder button; it reports that the Amazon channel is not
+  connected instead of inventing an order.
+- **Verification**: `cargo fmt --all -- --check`, clippy `-p socdof-ui --all-targets -D warnings`, `--lib
+  purchases` 17, `--lib invoices` 14, `--lib i18n` 12, `--test phone` 17, `--test settings_parity` 9,
+  `--test forms` 8, `--test visual` 2 (only the eight `*-purchases.txt` goldens regenerated),
+  `trunk build --release`; evidence `30-purchases.png`, `31-purchases-filter-empty.png`,
+  `32-purchases-side-by-side.png` and `25-invoice-form-side-by-side.png` at 896 × 961, DPR 2, zero console
+  errors.
+- **Open**: the "Nachbestellen (Amazon)" button has no marketplace channel, the reference supplier filter is
+  not in the Rust toolbar, and the invoice form still lacks the reference date, subject, discount and SdI
+  fields because the Rust draft model does not carry them.
+
+### Round 81 · Invoice form and purchases on the reference layout, side by side
+
+- **Reference**: `SOCDOF - TS/src/components/sales/InvoicesModule.tsx` (form header, customer block, date
+  row, subject line, positions table with the discount column, SdI card, sticky action bar) and
+  `PurchasesModule.tsx` (hero without a card, stacked actions, 2×2 KPI tiles, search plus chips, seven-column
+  journal).
+- **Change**: the invoice form is no longer a centred dialog over a dimmed page; it fills the invoices
+  window like the reference page, with a 30-point icon tile in the header, the scrollable body and the action
+  bar at the bottom. The body now carries the reference order: customer, date row (`TT.MM.JJJJ`, ISO accepted
+  on save), subject line, positions with the discount column, the Italian e-invoice block, note and totals.
+  On phone widths the position header stacks, the totals stay right-aligned and SdI, note and totals are
+  rendered instead of being skipped. Purchases loses the hero card: a 24-point app icon sits left of the
+  20-point title, the subtitle follows on the page and the two actions stay stacked at every width. KPI cards
+  use 18-point values and 34-point icon tiles tinted with their own semantic colour. The journal headings now
+  read like the reference (`Bestell-Nr.`, `Bestelldatum`, `Liefertermin`, `Gesamt (Brutto)`, `Lieferant` /
+  `Order No.`, …) in de/en/fr/es.
+- **Verification**: `cargo fmt --all -- --check`, clippy `-p socdof-ui --all-targets -D warnings`, `--lib`
+  484, `--test forms` 8, `--test settings_parity` 9, `--test visual` 2 with 24 intentionally refreshed goldens
+  (purchases, invoices and the dashboard dump that was still stale), `trunk build --release`; evidence
+  `docs/artifacts/gui-parity/r82-{purchases,invoice-form}-{896,432}-{light,dark}.png` (TS left, Rust right,
+  0 console errors).
+- **Open**: the reference footer has a third action ("Rechnung freigeben & Buchen (Post)") that needs a
+  posting step in the core; the reference uses a native date picker where Rust keeps a text field; the
+  reference shows the incomplete-company banner where the seeded Rust profile is complete.
+
+### Round 82 · Dashboard and contacts on the reference layout, date picker, master-data banner
+
+- **Reference**: `SOCDOF - TS/src/components/shell/Dashboard.tsx` (five KPI cards, six period tabs including
+  `Benutzerdefiniert`, warn centre above the invoice card, four quick actions), `contacts/ContactsModule.tsx`
+  (header card with accent tile and entry count, category pills with counters, search on the right, card grid)
+  and the `InvoicesModule.tsx` banner condition (`company.complete_details_*`, line 684).
+- **Change**: the dashboard rebuilds `page_header` (subtitle without the company name, chips in one scrolling
+  row), replaces the "Überfällig" tile with the POS revenue card fed by the new `DashboardCounts::pos_sales` /
+  `pos_count`, adds the `Benutzerdefiniert` period with two real date fields, tints the cash and stock icon tiles
+  amber, gives every KPI caption the reference arrow, turns the reorder block into the full amber warn centre
+  (`Warn-Center: Niedriger Bestand`, per-item row with quantity badge, minimum and reorder action) and swaps the
+  fourth quick action to "Lagerbuchung" (`DashboardAction::OpenStock`) which opens the real stock journal.
+  Contacts is no longer a table: header card with accent tile, counted pills (Alle/Kunden/Gästebuch/Lieferanten),
+  search beside or below them and the reference card grid (`contact_card`, initials tile, category badge, mail,
+  phone, city). Both use the new `controls::date_field` for custom ranges; the invoice form uses the same control
+  in its date row, so the German `TT.MM.JJJJ` text field opens the calendar popup instead of being a plain input.
+  The master-data banner now follows the reference condition (street AND postal town AND (tax id OR IBAN)),
+  appears in list and form, and its button opens the settings screen; `InvoicesState::refresh` recomputes it.
+- **Verification**: `cargo fmt --all -- --check`, clippy `-p socdof-ui -p socdof-core --all-targets -D warnings`,
+  `--lib` 486, `--test visual` 2 with 24 intentionally refreshed goldens (dashboard, invoices, purchases × four
+  languages × light/dark), `--test forms` 8, `--test settings_parity` 9, `--test phone` 17,
+  `trunk build --release`. Evidence `docs/artifacts/gui-parity/r83-dashboard-{896,432}-{light,dark}.png` and
+  `r83-contacts-{896,432}-{light,dark}.png` (TS left, Rust right, 896 × 961 / 432 × 961, DPR 2, zero console
+  errors).
+- **Open**: the reference's second dashboard column ("Letzte Lagerbuchungen") has no data source in
+  `DashboardData` (the store only hands invoices and low stock to the dashboard); the KPI captions carry the
+  arrow but not the reference's small status icons; the contacts bulk-import/export dialogs are unchanged in
+  behaviour, only their entry point moved into the header card.
+
+### Round 83 · Sign-in hand-over, browser canvas and the wizard's preferences
+
+- **Reference**: `SOCDOF - TS/src/components/auth/*` — the gate only fades its content in
+  (`animate-fade-in`); there is no second "preparing the desktop" screen between the loading state and
+  the workspace.
+- **Change**: the 900 ms overlay with its own card, progress bar and title is gone. `crates/ui/src/auth.rs`
+  keeps `DESKTOP_TRANSITION_MS = 260` and `desktop_fade` paints a short cross-fade of the gate over the
+  first frames of the desktop; `crates/ui/src/gallery.rs` and the web host
+  (`render_desktop_transition`, constant now 260 ms) call it, the preview scene `AuthTransition`, the
+  `transition_preview` field and the two `chrome-transition-*` goldens are removed. The browser host keeps
+  the canvas on the panel: `sync_canvas_size` puts the CSS box back on the viewport (`100%`) because eframe
+  pins it to the size of the last frame it sized, so a panel resize left the app painting in the top-left
+  corner, and the backing store follows at `ctx.pixels_per_point()` (display scale included) instead of the
+  bare device ratio. Settings applies the zoom factor only when it differs from the wanted value. The setup
+  wizard now saves the chosen language, accent and appearance as the new account's preferences; until now
+  they only reached the company profile, so the workspace opened in German after the sign-in that follows
+  the wizard.
+- **Verification**: `cargo fmt --all`, clippy `-p socdof-ui -p socdof-web --all-targets -D warnings`,
+  `--lib` 486, `--test desktop_chrome` 7 (with `the_sign_in_fades_into_the_desktop`), catalogue 3.020 keys,
+  `trunk build --release` with the zig `CC`/`AR` wrappers of `target/final-checks.sh`; live run in the
+  browser at 1440 × 900 / DPR 1.5: setup → account → sign-in → desktop fills the panel, start menu, search
+  (`kont` → Kontakte) and the contacts app work. Evidence `docs/artifacts/gui-parity/r84-*.png`.
+- **Open**: the sign-out entry of the start-menu power flyout did not react to the driven mouse clicks in
+  the preview tab (hover and every other footer control did), so the sign-out path is only covered by the
+  unit/gallery tests, not live; the wizard preferences fix was made after that run and is not rebuilt into
+  the served bundle yet.
+
+## 17.1 Desktop search as the reference spotlight (2026-12-05)
+
+- **Reference**: `SOCDOF - TS/src/components/shell/CommandPaletteModal.tsx` — the taskbar pill and
+  `Ctrl+K` open a 672 point card 80 points below the top edge: a header row with a search glyph, a
+  frameless input and a shortcut chip, then rows of a coloured 32 point tile, title, description and
+  chip, one accent-filled selection, and a footer “↑↓ Navigieren · Enter Auswählen · Esc Schließen” with
+  “SOCDOF Spotlight” on the right. Records join the list from two characters on.
+- **Change**: `crates/ui/src/shell.rs` rebuilt the palette on that layout. `PaletteItem` now carries the
+  tile tint and a badge; `palette_app_results` walks the icon grid in reading order, takes icon, tint and
+  title from `chrome::app_chrome` and the description from the existing `app_store_desc_<slug>` keys (the
+  hyphenated `app-store` slug is mapped to its underscore key), and skips the apps that already own a
+  fixed command so no app appears twice. `palette_command_results` adds the category label under every
+  shell command (Arbeit, Darstellung, Hilfe, System), `palette_quick_action_results` labels the create
+  actions with “Neu anlegen”, and `palette_record_results` returns nothing below two characters and at
+  most five contacts, products and invoices, each with its app tint and the invoice state chip
+  (`invoices::status_key` is now `pub(crate)`). New helpers `palette_search_row`, `palette_row`,
+  `palette_empty_state` and `palette_footer` paint the card; the footer is painted rather than laid out
+  so the three-language hint line truncates on a narrow host instead of widening the card, and the list
+  height follows `screen − 80 − 190` so the card never grows past the bottom edge. The empty state names
+  the query. Eleven new keys (`palette_close`, `palette_navigate`, `palette_no_results`, `palette_select`,
+  `palette_shortcut_chip`, `palette_spotlight`, five `palette_category_*`) plus four app descriptions
+  (`app_store_desc_{app_store,calculator,stock,widgets}`) exist in de/en/fr/es; the placeholder now reads
+  like the reference. Catalogue 3.035 keys.
+- **Verification**: `cargo fmt --all`; `cargo clippy -p socdof-ui --all-targets -D warnings`;
+  `cargo test -p socdof-ui --lib` 485 passed / 1 failed on the first full run — the phone sweep caught the
+  palette reaching 378 px on a 360 px host, which the painted footer and the capped list height fixed —
+  then the targeted reruns: `shell::` + `i18n::` 33, `phone_sweep::every_screen_fits_the_phone_panel` 1 test
+  over 1480 cases at 360/390/412/432 px in both appearances, `--test desktop_chrome` 7; catalogue rebuilt;
+  `trunk build --release` with the zig wrappers and the preview bundle copied. Scene renders
+  `light-de-palette` / `dark-de-palette` from `socdof-ui-preview palette` and the live browser run
+  (search `kont` → Kontakte, Enter opens the app) are the evidence: `docs/artifacts/gui-parity/r85-spotlight-{light,dark,search}.png`.
+- **Open**: the reference also shows a category group heading above each block (“Apps”, “Aktionen”,
+  “Daten”); the Rust list is ordered the same way but without the headings. The invoice chip is the only
+  badge, because contacts and products have no state to show.
+
+## Data folder and portable mode end to end (2026-12-05)
+
+- **Reference**: the TS settings' portable card picks a folder, moves the database there and the next
+  start reads from it; an unusable folder reports a message and keeps the old data in charge.
+- **Core**: `crates/core/src/data_folder.rs` is new. `validate_path_text` rejects an empty path, a
+  relative one, the folder that is already active (`FolderProblem::Relative`, `Empty`, `Same`) — checked
+  as text with `looks_absolute`, because the wasm build runs the wasm `std::path` where `/Portable/SOCDOF`
+  is not absolute — and `check_target` proves writability by creating and removing a probe file.
+  `migrate` copies every file of the current folder into `.socdof-part-<name>` staging names, compares the
+  byte counts, renames into place and only then writes the pointer; any failure removes what it created
+  and returns the `FolderProblem`, so a half-migrated folder never becomes active. The pointer lives in
+  `location.json` inside the default folder (`%APPDATA%\SOCDOF`) so the start knows the folder before the
+  database is opened; `read_location`/`write_location`/`clear_location` own it. `DataPaths` gained
+  `portable` and resolves the pointer only when `SOCDOF.db` really exists there.
+- **UI**: `crates/ui/src/settings.rs` shows the active folder with the `Portable`/`Standard` badge, a folder
+  field, `Ordner wählen …` (`rfd` on the desktop), `Daten dorthin verschieben` and `Speichern`, plus busy,
+  error and success rows. `start_data_folder_move` calls `data_folder::migrate` natively and hands a
+  `DataFolderRequest` to the host in the browser; `finish_data_folder_move` flips the portable switch on and
+  stores the folder once the move succeeded. 19 `settings_folder_*` keys exist in de/en/fr/es (the file
+  count has its own singular key), catalogue 3.054.
+- **Web**: `crates/web/src/storage.rs` stores one snapshot per folder (`folder:<path>` in IndexedDB), keeps
+  the pre-folder `sqlite` key as a fallback and writes the selected folder to `localStorage`
+  (`socdof.data-folder`). `switch_folder` validates, copies the snapshot into the new key and moves the
+  pointer only after IndexedDB confirmed the write; failures report the catalogue key of the reason.
+- **Verification**: `cargo fmt --all --check`, `cargo clippy -p socdof-ui -p socdof-core --all-targets
+  -D warnings`, `cargo test -p socdof-core --lib` (17 `data_folder`/`data_paths` cases plus the full core
+  suite), `cargo test -p socdof-ui --lib` 489, `cargo test -p socdof-ui --test settings_parity` 9,
+  catalogue rebuilt (3.054 keys), `trunk build --release`. Live in the browser
+  (1440 × 900): settings → Portable shows `/SOCDOF` as the standard folder, `/Portable/SOCDOF` moves the
+  data ("Daten kopiert · 1 Datei"), the badge switches to Portable and after a reload and a new sign-in the
+  same folder and the same records are there; a relative path and an unwritable folder both report their
+  message and leave the active folder untouched. `localStorage['socdof.data-folder']` reads
+  `/Portable/SOCDOF-Daten` after the reload and IndexedDB holds `folder:/SOCDOF`,
+  `folder:/Portable/SOCDOF` and `folder:/Portable/SOCDOF-Daten` with 1 212 416 B each, so the start really
+  reads the snapshot of the folder the pointer names. Evidence
+  `docs/artifacts/gui-parity/r86-portable-{active,moved,error}.png`.
+- **Open**: the snapshot of the browser build is written per folder, so two folders double the IndexedDB
+  footprint; the old copy is kept on purpose as a backup. The native picker cannot be exercised in the
+  preview (no window server), it is covered by the core tests and the `rfd` path only.
+
+## 2026-12-05 — Settings round 87: display effects, real audio and the canvas fix (web host)
+
+**Reference:** `SOCDOF - TS/src/components/apps/SettingsModule.tsx` (sections `display`, `sound`) and
+`sounds.ts` (`playClick`, `sound_enabled` + `sound_volume_percent`).
+
+**Display (`Bildschirme & Skalierung`).** The section writes the scale and the night light into the
+settings table as `native_display_settings_v1`, but only the native preview host applied them, and in
+the browser they were visible only while the tab was open. `SettingsState::load_display_effects`
+reads them with the session, and `WebApp::apply_display_effects` sets `ctx.set_zoom_factor` and paints
+the night-light layer (`LayerId("socdof-web-night-light")`) at the end of every frame, so the login
+screen, the desktop and the settings all come up in the stored scale and tint.
+
+**Canvas size (`crates/web/src/lib.rs`).** Verifying the scale exposed a real bug: the backing store
+was sized from `ctx.pixels_per_point()`, which already contains the zoom, so at 125 % the app painted
+80 % of an oversized canvas in the top-left corner. `sync_canvas_size` now takes
+`window.devicePixelRatio()`; points × pixels-per-point equals client × device ratio for every zoom
+level, and the scale fills the panel again.
+
+**Sound (`crates/web/src/audio.rs`, new).** A real Web Audio engine: one lazily created
+`AudioContext` (resumed on the next sound when the browser suspended it), an 880 Hz oscillator with a
+70 ms fade to zero, volume from `sound_volume_percent`, nothing at all when `sound_enabled` is off.
+The host plays it when an app opens and when the Sound tab's `Probehören` asks for it
+(`SettingsState::take_sound_test`). The test button is only enabled in the browser; natively it stays
+disabled with `settings_audio_no_backend`, and that hint is now shown natively only — it claimed "no
+audio backend" in the browser while the tone was working. `window.__socdofSoundClicks` counts started
+tones so the preview can prove them.
+
+**Dead control removed.** The `Seitenleiste eingeklappt` switch had no counterpart in the reference
+(`sidebar_collapsed` does not exist there) and did nothing; the switch, its i18n key and the four
+locale entries are gone (catalogue 3,053 keys). `Preferences::sidebar_collapsed` stays readable so
+existing databases keep loading, and is still passed through.
+
+**Tests.** `the_audio_test_tone_is_handed_to_the_host_once`,
+`display_effects_survive_a_reload_and_report_scale_and_night_light` (`crates/ui/src/settings.rs`),
+`stored_policies_are_loaded_and_painted_after_a_reload` (`crates/ui/tests/settings_parity.rs`, checks the
+beta channel, the portable folder badge with `D:\SOCDOF-Daten` and the painted scale 125 after a reload).
+
+**Verification.** `cargo fmt --all --check`; Clippy `-p socdof-ui -p socdof-core --all-targets -D
+warnings`; Clippy `-p socdof-web --target wasm32-unknown-unknown -D warnings`; `--lib` UI 491, Core 456;
+`--test settings_parity` 10; catalogue 3,053; `trunk build --release` green.
+
+**Live in the browser** (1440 × 900, DPR 1.5, `/rust/`): scale 100 → 125 and night light on, saved,
+page reloaded — lock screen, desktop and settings all come back at 125 % with the warm tint, volume
+80 % and `Aktiviert` are still stored, `Probehören` starts a tone, `Ctrl+K` opens the spotlight card.
+Screenshots `docs/artifacts/gui-parity/r87-settings-{display-saved,shortcuts,audio-after-reload,after-reload-login}.png`,
+`r87-after-reload-desktop.png`, `r87-shortcut-ctrl-k.png`.
+
+**Still open.** The reference's personalization sub-tabs (wallpaper effects, start-menu style, font
+size), factory reset, writing the monitor layout, and the native folder dialog are not part of this
+round and stay in `docs/feature-status.md`.
+
+---
+
+## 2026-12-06 — Personalization, factory reset and the sign-in hand-over
+
+**Reference:** `SettingsModule.tsx` (personalization effects, the reset section) and `AuthGate.tsx`,
+which goes from the sign-in straight into the workspace.
+
+**Change.** `SettingsTab::Reset` and the personalization row (`native_personalization_settings_v1`)
+now carry wallpaper blur 0–30 px, start-menu blur 0–20 px, taskbar tint
+default/accent/glass/dark and font size 90–150 %. The font size scales the text styles
+(`theme::apply_text_scale`, absolute sizes from a base captured once), not the zoom: a zoom also
+shrinks the point space, which pushed the taskbar and the windows out of the browser canvas. The
+factory reset writes the TypeScript defaults back (theme, scale, night light, search, shortcuts, tray,
+sound, personalization) and leaves the portable folder and `location.json` untouched. The dimmed
+"Connections" and "Calendar" rows are gone (`NavEntry::Unavailable`/`unavailable_row` deleted,
+16 sections).
+
+**Sign-in hand-over.** After a sign-in the account card "Angemeldet · Aktiv" stayed on screen instead
+of the desktop. `auth()` read the view of the frame *after* `tick_sign_in`, so the very frame that
+completed the login switched to `Unlocked` and painted the card; the desktop came only in the next
+frame, which nobody requested (the native window repaints every 15 s by default). The view is now
+taken before the sign-in completes (the frame theme follows it), `gallery()` skips the card for a
+signed-in account (`takes_over_desktop`), falls through into the desktop branch of the same frame and
+requests a repaint. The web host resets a restored state without an account to the sign-in form
+instead of painting a nameless card.
+
+**Verification.** `cargo fmt --all --check`; Clippy `-p socdof-ui -p socdof-web --all-targets -D
+warnings`; UI `--lib` 497 (new `a_signed_in_session_paints_the_desktop_instead_of_the_account_card` and
+`a_sign_in_that_finishes_in_the_frame_does_not_paint_the_account_card`);
+`--test desktop_chrome` 7; `--test visual` 2 (goldens unchanged); `--test settings_parity` 12;
+`trunk build --release`. Live in the browser: the sign-in now lands on the desktop in the same gesture
+(`docs/artifacts/gui-parity/r89-{login-before-signin,before-fix-signin-card,after-signin-desktop}.png`).
+
+**Canvas size and device scaling.** At 1440 × 900 with a device pixel ratio of 2 the desktop could
+freeze into a stretched picture after the preview panel changed size: eight icons in a single column
+instead of 2 × 6, and the taskbar outside the visible area. The layout was not at fault; the host was.
+The canvas is a CSS box of `100 % × 100 %`, so the browser re-lays it out by itself whenever the panel,
+a split view or docked devtools changes the viewport — and no window `resize` event follows, so nothing
+asked eframe for a frame. The bitmap of the old size stayed stretched over the new box while
+`ctx.screen_rect()` still described the old area. `observe_canvas_size` now watches the box with a
+`ResizeObserver` and turns every change into `ctx.request_repaint()`; `sync_canvas_size` reports whether
+the backing store had to follow and the host requests a frame for that too, so box
+(`client × devicePixelRatio`), points and device pixels agree within one frame. There is no special case
+for one resolution: every box change, panel and scale takes the same path. `publish_view` additionally
+publishes `screen`, `pixelsPerPoint`, `zoom`, `canvas`, `client` and `dpr` on `window.socdofView`,
+because a screenshot of the preview panel is scaled to the panel and cannot serve as a measurement.
+Measured in the page at 1440 × 900 DPR 2: screen 1440 × 900, ppp 2, canvas 2880 × 1800; at 1280 × 800
+and 720 × 520 the same relation holds.
+
+**Verification.** `cargo fmt --all --check`; Clippy `-p socdof-ui -p socdof-web --all-targets -D
+warnings`; UI `--lib` 497; `--test desktop_chrome` 7; `--test visual` 2 (goldens unchanged);
+`--test settings_parity` 12; `trunk build --release`. Live proof
+`docs/artifacts/gui-parity/r90-{1440x900-dpr2,1280x800-dpr2,720x520-dpr2}-desktop.png` and
+`r90-1440x900-dpr2-login.png` (the page is scaled to 70 % for the 1440 × 900 captures only because the
+preview panel shows 1280 × 720 CSS pixels; the app still lays out for 1440 × 900).
+
+**Still open.** The native window was not exercised (it has no canvas resize, only real window sizes).
+
+
+**Sign-in lands on the desktop in one frame (web host).** The finished sign-in painted one more frame of
+the cleared form before the desktop: `auth()` completes a started sign-in inside the sign-in branch, so
+the host had already decided that the frame paints the gate. `WebApp::update` now calls `tick_sign_in`
+before `signed_in()` chooses the screen, so the frame that finishes the login is the desktop; the
+gallery path of the native window is unchanged.
+
+**Verification.** Live click-through in the browser at a real 1440 × 900 box (no CSS transform): the
+password was typed, submitted, the loading screen painted, and the next painted frame was the desktop —
+`socdof_parity()` reports `signedIn: true` with 22 regions, the tile grid in two columns (x = 24 and
+x = 128) and the taskbar at y = 859–891 inside the 900-point screen. `window.socdofView` reported
+`screen 1440 × 900` with `canvas = client × devicePixelRatio`. Proof
+`docs/artifacts/gui-parity/r90-1440x900-login-to-desktop.png`. The host's device scale factor moved
+between 2.0, 1.5 and 1.0 during the session (the preview window follows its monitor); the app followed
+every value, which is the same code path the DPR-2 captures came from.
+
+**Still open.** The native window was not exercised, and the device pixel ratio cannot be pinned from
+the page — it belongs to the host window, so the capture above carries the ratio that window reported.
+
+**Desktop context menu and tray: dead ends removed (2026-12-06).** Three controls on the desktop did
+nothing, which read as "the right click and the taskbar are broken".
+
+1. The tray language chip set `open_language_modal`, the host turned it into
+   `shell.language_modal`, but `draw_language_modal` was called *inside* the loop over open windows, so
+   on an empty desktop the picker never painted. The call moved behind the loop; `Escape` now closes the
+   card like every other overlay.
+2. The wallpaper menu (`Folders::menu`) stayed open on top of the start menu, the palette, the task
+   view and the language picker, because it draws in `Order::Tooltip` and only a wallpaper click or a
+   picked entry closed it. It swallowed the tray and start clicks underneath. A right click on the
+   wallpaper now closes the shell overlays before it opens the menu (`close_all_context_menus` in the
+   reference), and any open overlay closes the desktop menus, so two menus never stack.
+3. The tray speaker was drawn as `SoundUnavailable` for every host, although the browser edition has
+   audio (`crates/web/src/audio.rs`). `DesktopAppearance` now carries `sound_available` and
+   `sound_enabled`; the web host passes `true` and the stored preference, the native shell keeps `false`
+   because it has no audio output yet. With audio the icon shows `Speaker`/`SpeakerOff` in the state it
+   is in, a click reports `DesktopOutcome::toggle_sound`, and the host flips and stores
+   `preferences.sound_enabled` (the settings section reads the same record).
+
+`TrayState` bundles the clock edge, the fullscreen flag and the appearance for `tray_cluster`, so the
+function stays within Clippy's argument limit.
+
+**Verification.** `cargo fmt --all -- --check`; Clippy `-p socdof-ui -p socdof-web --all-targets -D
+warnings`; UI `--lib` 497; `--test desktop_chrome` 7; `--test visual` 2 (goldens unchanged);
+`--test settings_parity` 12; `trunk build --release`; `socdof-ui-catalogue` (3 077 keys). Live in the
+browser (Playwright, 1440 × 900, DPR 2, real mouse and keyboard): the language chip opens the picker on
+an empty desktop, `Escape` closes it, the wallpaper menu disappears as soon as the start menu opens, and
+the tray speaker switches between `SpeakerOff` and the green `Speaker` on click. Evidence
+`docs/artifacts/gui-parity/r91-{desktop-menu-light,desktop-menu-dark,language-picker}.png`.
+
+**Still open.** The native shell still has no audio output, so its speaker stays a status button. The
+"Web-Vorschau" pill of the tray is a label in the reference as well and remains one.
+
+## 2026-12-06 — Right-click menus of the desktop and the taskbar are hit-testable again
+
+Three defects kept the right-click surfaces of the desktop and the taskbar from doing their job.
+
+1. The taskbar had no window menu at all. `taskbar_app_menu` now opens directly above the bar (its
+   bottom edge at `bar_top - 6`, so it never covers the buttons it belongs to) with the entries of
+   `taskbar_menu_entries`: a running window offers restore/focus, minimize and close, an app without a
+   window only `desktop_open_app` and nothing dead. Each entry goes through `activate_pin` or
+   `WindowManager`, so it really focuses, hides or closes the window.
+2. The menus were drawn in `Order::Tooltip`, and a tooltip-layer area is not hit-testable: the rows were
+   painted, `hovered` never became true and the click fell through to the layers below. That is why the
+   new taskbar menu and the wallpaper/folder menus looked alive but did nothing. The taskbar menu, the
+   wallpaper menu, the folder menu, the folder modal with its backdrop and the task view now draw in
+   `Order::Foreground`.
+3. The bar cleared `shell.taskbar_menu` on every primary click, including the click on an entry of the
+   menu floating above it, so the entry was gone before it could be released. Only a click that lands
+   inside the bar itself dismisses the menu now.
+
+Menu rows record their rectangle in the parity hook (`menu-entry`), so the automated runs can click a row
+by its label instead of guessing coordinates.
+
+**Verification.** `cargo fmt --all`; Clippy `-p socdof-ui -p socdof-web --all-targets -D warnings`; UI
+`--lib` 497; `--test desktop_chrome` 9; `--test visual` 2; `--test settings_parity`; the new
+`--test taskbar_menu` 4, which drives real egui pointer events (right click on the pin, then every entry
+once, then reads the window state: minimized, focused again, closed, reopened; the wallpaper entry opens
+the app; Escape, a wallpaper click and the start menu each close the menu); `socdof-ui-catalogue`
+(3 078 keys); `trunk build --release`. Live in the browser (Playwright, 1440 × 900, DPR 2, real mouse): a
+right click on a pin opens `App öffnen`, Escape closes it, the start button replaces it instead of
+stacking, a right click on the wallpaper lists all ten entries and picking `Widgets` opens the app.
+Evidence `docs/artifacts/gui-parity/r95-{taskbar-menu,desktop-menu}-{light,dark}.png` and
+`r95-desktop-menu-entry.png`.
+
+**Still open.** The browser host draws every module full screen and resets the `WindowManager` after each
+frame, so a window that stays open — and with it restore/minimize/close in a pin menu — can only be
+covered by the headless test, not live in the browser. The native shell has to be checked by hand for
+that. The first frame of an opening menu is still laid out one pass late (egui learns the area size in
+the pass it appears in), which is invisible at pointer speed but not fixed.
+
+## 2026-12-06 — The browser host runs real windows, and the taskbar menu of a running app works
+
+The web host painted every app as a full-screen surface and reset its `WindowManager` after each frame.
+A module started from the taskbar therefore never existed as a window in the browser, and the window
+entries of the taskbar menu had nothing to act on. `crates/web/src/lib.rs` now calls
+`desktop_with_content` with the module `*_window` renderers, exactly like the native shell: the desktop
+owns the windows, `self.open` follows `windows.active()`, and minimize, restore and close change a state
+that survives the frame. `publish_parity_state` adds `windows: [{app, title, minimized, active}]` to the
+hook, so the automated runs can read the window state after a real mouse click.
+
+Three defects on the way:
+
+1. A running taskbar button offered only minimize and close. `taskbar_menu_entries` now lists
+   focus → minimize → close for a visible window (a new `TaskbarMenuAction::Focus` calls
+   `WindowManager::focus`) and restore → close for a minimized one, so all three actions exist and each
+   one changes the state.
+2. The menu was placed by its bottom edge with `.pivot(LEFT_BOTTOM)`, but an egui area learns its size
+   only in the pass that paints it: the menu appeared one pass too low and jumped up. Its height is now
+   known up front (fixed row height, `TASKBAR_MENU_ROW`/`TASKBAR_MENU_CHROME`) and the area is placed by
+   its top edge, so the first visible frame is already final. The card records its rectangle
+   (`taskbar-menu-card`) and a widget test asserts that the first visible frame equals the settled one.
+3. `Escape` closed the menu *and* the active module window: the menu cleared the key while painting, the
+   desktop afterwards read the same key as "leave the desktop", and the module window read it as "back".
+   The frame now consumes the key when the menu is open (`taskbar_menu_was_open`, `consume_key`), before
+   any window sees it.
+
+**Verification.** `cargo fmt --all`; Clippy `-p socdof-ui --all-targets -D warnings`; Clippy
+`-p socdof-web --target wasm32-unknown-unknown -D warnings`; UI `--lib` 497; `--test taskbar_menu` 6
+(minimize/restore, close and reopen, focus of a second window, Escape and the wallpaper click, start
+menu replaces the menu, first-frame placement); `--test desktop_chrome`; `trunk build --release`.
+Live in the release build (`/rust/`, 1440 × 900, DPR 2, real mouse): dashboard and contacts started from
+the taskbar as windows (`dashboard+*`, then `contacts+* dashboard+`), right click on the running button →
+`Fokussieren | Minimieren | Schließen`, focus → `dashboard+*`, minimize → `dashboard-`, right click again →
+`Wiederherstellen | Schließen`, restore → `dashboard+*`, Escape leaves the window untouched, a wallpaper
+click closes the menu, the start menu and the task view push the menu away, a right click on the second
+button replaces the menu without changing a window, close removes the window and the button falls back to
+`App öffnen`. Dark theme repeats the window and the minimized state. Evidence:
+`docs/artifacts/gui-parity/r96-taskbar-window-{light,dark}.png`,
+`r96-taskbar-running-menu-{light,dark}.png`, `r96-taskbar-minimized-{light,dark}.png`.
+
+## Round 97 (2026-12-07) — right click on tiles, and fullscreen in the browser
+
+The user reported that right clicks on the desktop and on the taskbar still hit features that do
+nothing. The taskbar window menu was fixed in round 96; three surfaces were still dead.
+
+1. **Right click on a desktop tile did nothing.** The tile now opens the same app menu as a taskbar
+   button (`shell.taskbar_menu`, painted by `taskbar_app_menu`), so a closed app offers *App öffnen*,
+   a minimized window offers restore and close, a visible one offers focus, minimize and close. The
+   card is placed by its top edge at the pointer and clamped above the bar (`min(pos.y, bar_top − 6 −
+   height)`), so a tile menu appears under the cursor instead of jumping to the taskbar.
+2. **Right click on a start-menu tile did nothing.** `start_menu`/`start_menu_panel` take the menu
+   slot as an argument, open the same card for the tile and record `start-tile` in the parity hook so
+   tests and probes can right-click the real cell. The start menu stays open behind the card (like
+   the reference overlay); running an entry closes it. The app menu is drawn while only the start
+   menu is open (`start_menu_only`), every other overlay still replaces it.
+3. **Fullscreen did nothing in the browser.** The desktop sends `ViewportCommand::Fullscreen`, which
+   the native window honours and the eframe web runner ignores; all four places (tray, wallpaper
+   menu, start menu, top-right controls) now set `DesktopOutcome::toggle_fullscreen`, and the web
+   host runs the browser Fullscreen API (`toggle_browser_fullscreen`). Measured in the release
+   build: `document.fullscreenElement` false → true → false.
+
+Verification. `cargo fmt --all`; Clippy `-p socdof-ui --all-targets` and `-p socdof-web --target
+wasm32-unknown-unknown` with `-D warnings`; `--test taskbar_menu` 9 (three new: tile menu of a
+running app minimizes, tile menu of a closed app starts it, start tile opens the card and closes the
+start menu); `--test desktop_chrome` 9; `--test visual` 2; `trunk build --release`. Live against the
+release build (1440 × 900, DPR 2, real mouse): closed dashboard tile → `App öffnen`, entry starts
+`dashboard+*`; taskbar minimize → minimized tile menu `Wiederherstellen | Schließen`, restore →
+`dashboard+*`; start tile settings → `App öffnen`, entry opens `settings+*` and closes the start
+menu; fullscreen false → true → false; dark theme repeats the card. The round-96 probe still passes
+on the same build (focus, minimize, restore, close, Escape, task view, second button, dark).
+Evidence: `docs/artifacts/gui-parity/r97-tile-menu-{light,dark}.png` and
+`r97-start-tile-menu-light.png`.
+
+Open: the reference's pin and "remove from desktop" entries stay out, because the pin table is fixed
+(`PINNED_TASKBAR`) and no hidden-icon list is persisted; the wallpaper menu's upload entry and the
+desktop layout (icon positions, folders, files, window geometry) are still not persisted by the web
+host — that is the next gap for desktop right-click work, not a menu wiring problem.
+
+## Round 98 (2026-12-07) — pin, remove-from-desktop and wallpaper upload in the web build
+
+`PINNED_TASKBAR` is now only the starting table: `ShellState.taskbar_pins` carries the bar, the
+taskbar draws from it, and pinning appends / unpinning removes. The app menu of a bar button, a
+desktop tile and a start-menu tile gained the matching entries (pin/unpin, and — from a tile —
+remove from desktop or add it back), separated by a hairline from the window entries. Hidden tiles
+live in a set on `IconGrid`; the desktop loop filters them, the start menu keeps listing the app so
+the tile can come back.
+
+The web host stores both lists in `DesktopLayout.taskbar_pins` (an `Option<Vec<String>>`, so an empty
+bar stays empty and `None` means "use the default table") and `DesktopLayout.hidden_icons`, loaded
+after the module grid is rebuilt. `crates/web/src/upload.rs` adds the browser half of the wallpaper
+menu entry: a hidden `<input type="file">` with `image/*`, files read through `array_buffer()`, the
+bytes decoded with `settings_service::decode_image_rgba` and saved through `save_wallpaper`. A
+dismissed dialog fires no `change`, so the previous background stays; a request only counts once the
+picker reported a selection, otherwise the same frame would consume it empty.
+
+While wiring this, the host turned out to never call `apply_user_session` on a normal sign-in: because
+`tick_sign_in` completes the login before the branch, the desktop branch skips the form and with it the
+call — so preferences, wallpaper and layout were never loaded after signing in. `begin_session` now
+starts the session on the `signed_in && !was_signed_in` transition and runs once per login; a restored
+stored session marks itself as started during load.
+
+Verified in the release build with real mouse input and reload rounds (probe `target/probe-r98.mjs`):
+pin → button appears → reload → still there; unpin → gone → reload → still gone; remove → tile gone →
+reload → still gone, restored from the start-menu tile; upload → blue background visible → reload →
+still there, a cancelled dialog leaves it untouched. Every taskbar button (start, task view, theme,
+sound, fullscreen), the language chip and every entry of the wallpaper menu (widgets, sticky note,
+task view, new folder, arrange, snap, fullscreen, App Store, settings) measurably change something.
+Evidence: `docs/artifacts/gui-parity/r98-tile-menu-{light,dark}.png`.
+
+## Round 99 (2026-12-07) — folders, hidden folders and icon cells in the web host
+
+Folders created from the wallpaper menu now live in the account layout: the web host restores
+`DesktopLayout.folders` at session start (and with it every file whose `folder_id` points at one),
+and writes the list back through the existing `folders_changed` flag. A folder tile gained its own
+"Vom Desktop entfernen" entry; hidden ids go to `DesktopLayout.hidden_folders` and the desktop loop
+skips those tiles. Because a hidden folder needs a way back, the wallpaper menu shows "Verborgene
+Ordner einblenden" only while one is hidden. Drag and arrange now persist `icon_positions`; a
+dragged tile returns to its cell after the reload. Window geometry stays session-only on purpose:
+a browser reload starts a fresh desktop with no open windows, so nothing on screen promises that a
+window survives, and the visible window affordances keep their immediate effect. The native shell
+saves and loads the same hidden-folder list.
+
+Parity records were added for folder tiles (`folder`), folder tabs (`folder-tab`), storage rows
+(`asset`) and modal icon buttons (`modal-button`), so the probes can address them like any other
+click target instead of guessing coordinates.
+
+Verified in the release build with the real mouse and reload rounds (`target/probe-r99.mjs`):
+create a folder → tile appears → reload → folder is there; upload a file into it → file tab lists it
+→ reload → the same file is still in that folder; "Vom Desktop entfernen" on the folder → tile gone
+→ reload → still hidden; the wallpaper entry shows it again; a dragged tile keeps its cell. The
+round-98 probe (pin/unpin, remove from desktop, wallpaper upload incl. cancel, all taskbar buttons
+and wallpaper entries) still passes on the same build. Evidence:
+`docs/artifacts/gui-parity/r99-folder-{created,file,file-reloaded}.png`.
+
+## Round 100 (2026-12-07) — a plain reload keeps the signed-in tab
+
+Until now the browser host had no way back into a session: every visit began at the sign-in form, so
+a reload looked like every desktop setting had been forgotten unless the probes signed in again.
+The host now writes the session token of a signed-in tab to `sessionStorage` and resumes it through
+`AuthState::resume` (active token, active account, `touch_session`) before the first frame. A locked
+or signed-out tab has no token, an expired or revoked one is dropped, and locking or signing out
+clears the stored token — so only a genuinely signed-in tab comes back without a password, and only
+in that tab. `Store::find_user` (by id) backs the lookup.
+
+With that in place the folder cases hold on a pure reload: a folder made with "+ Neuer Ordner" and the
+file uploaded into it are on the desktop again, a folder removed with "Vom Desktop entfernen" stays
+hidden, and after dissolving every folder the stored empty list is loaded as empty — no start state
+and no default folder comes back, and the wallpaper menu offers no folder entry while there is no
+folder.
+
+The desktop control cluster in the top right was audited with the real mouse: minimize minimizes the
+active window, fullscreen enters the browser fullscreen and leaves it again, and the X ends the app
+on its shutdown screen; a reload then starts the app again and lands straight on the desktop of the
+same session. Window size and position stay session-only, and nothing in the menus offers to keep
+them: the desktop opens no windows after a reload, so there is no visible promise to break.
+
+Verified with `target/probe-r99.mjs` (pure reloads, no password anywhere) and `target/probe-r98.mjs`
+(pins, remove from desktop, wallpaper upload incl. cancel, every taskbar button and wallpaper entry).
+
+## Round 101 (2026-12-07) — the app windows themselves, the manual content and the launcher
+
+The desktop and the search bar had been audited button by button, but the individual module windows
+still opened as cramped 680 x 460 cards. The reference `openWindow`
+(`SOCDOF - TS/src/components/shell/DesktopWindowWorkspace.tsx:2137-2180`) gives a module
+`1140 x 750` (at most `screenW - 60` / `screenH - 90`, at least `680 x 480`), centres it with a
+twenty-five point cascade, and gives the calculator `380 x 560`. `desktop.rs` now uses exactly that:
+`default_window_rect` keeps the generic geometry for scenes and tests, and `app_window_rect` adds the
+compact calculator case; `activate_app`, the web host and the gallery preview open their windows
+through it. App Store, Settings, Dashboard, Contacts and Calendar now render their real two-column
+layouts instead of a truncated column; the Dashboard title and the six period chips are no longer
+cut off, and the settings navigation fits beside its section.
+
+Two further defects showed up in the screenshots and were fixed:
+
+- Selecting an app from the start menu left the launcher open in front of the new window, although
+  the reference closes it. `StartMenuChoice::App` now closes the start menu before activating the
+  app.
+- A module taller than its window painted its last cards over the desktop below the frame. The
+  window body is clipped to its content rectangle now (`set_clip_rect` around the module render), so
+  the documentation cards no longer bleed over the taskbar in every other app's screenshot.
+
+The Handbuch showed raw catalogue keys (`docs_sec_contacts_title`, `docs_cat_finance`, ...) for all
+ten module chapters and the five category chips: the keys were referenced in `documentation.rs` but
+never added to `UI_KEYS` or the four locale files. 35 keys in de/en/fr/es were written (chapter
+title, summary and body for contacts, invoices, products, purchases, POS, accounting, calendar,
+therapy, support and operations, plus the five categories), the catalogue regenerated (3 119 keys)
+and a regression test (`every_manual_key_is_translated_in_all_four_languages`) walks every chapter
+and category in all four languages, so a missing key fails the suite instead of appearing in the UI.
+
+Verified in the release build with `target/probe-r101.mjs`, which opens all eight start-menu tiles
+with the real mouse, screenshots every window and collects console errors (none): every app opens,
+the larger window fits the 1440 x 900 work area, the start menu closes on selection, and the manual
+shows real German text with "Grundlagen"/"Finanzen" badges. `target/probe-r99.mjs` still passes on
+the same build (folders, hidden folders, icon cells, empty folder list, pure reloads, control
+cluster). Evidence: `docs/artifacts/gui-parity/r101-app-store-window-light.png`,
+`r101-settings-window-light.png`, `r101-documentation-manual-light.png`.
+
+## Round 102 (2026-12-07) — app screens: localised date cards and a calendar that opens on today
+
+Round 101's window geometry left the visual suite red on one golden
+(`light-de-desktopcalculator.txt`): the calculator scene draws the app shadow from the new window
+rectangle, so the shadow rings and the window offset moved. The snapshot run that was interrupted
+had already written the whole set; a clean `--test visual` now passes on it (2 tests, 88 goldens).
+
+Looking at the eight app screenshots of round 101 showed two more reference differences:
+
+- The calendar module opened on **November 2026** although the workstation clock said 7 December.
+  `AppointmentsState::default` took its month from the fixed demo seed (`SAMPLE_NOW_MS`,
+  2026-11-07); the reference opens on today. It now reads `socdof_core::now_millis()`. The seed
+  itself stays deterministic, so `seeded()` in the tests and `capture_calendar` in the snapshot
+  harness pin the sample month explicitly.
+- The `Tageskalender & Agenda` card in the Widgets module printed `Monday` and `DEC` inside the
+  German UI. The legacy card formats with `toLocaleDateString(lang, { weekday: 'long' })`
+  (`SOCDOF - TS/src/components/shell/WidgetsModule.tsx:419`); `WidgetLabels` now carries the long
+  weekday names and the short month names for all four languages and `weekday_long`/`month_short`
+  read them. New test `the_calendar_card_names_the_day_in_the_ui_language` (Samstag/Saturday/
+  samedi/sábado).
+
+Goldens that changed on purpose: `light|dark-de-calendar.txt` (the title line is back on the pinned
+November sample with 5 Termine) and `light|dark-de-desktopwidgets.txt` (`Thursday` → `Donnerstag`).
+
+Checks: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+`--lib` 500 passed, `--test visual` 2 passed.
+
+Evidence: `docs/artifacts/gui-parity/r102-calendar-today.png` (module opens on Dezember 2026 with
+the 7th selected) and `r102-widgets-calendar-card.png` (`DEZ 07`, `Montag`), both rendered from
+`cargo run -p socdof-ui --bin socdof-ui-preview -- calendar` / `-- widgets`. The browser bundle was
+not rebuilt in this round: this machine no longer has a wasm C compiler (`clang`), which
+`sqlite-wasm-rs` requires, so `trunk build --release` stops in that build script; `target/preview-tree/rust`
+therefore still serves the round 101 bundle.
+
+## Round 103 (2026-12-07) — the nine apps, one by one, against the reference
+
+Round 102 fixed the calendar and the widget date card; this round walked the remaining apps the
+mission names — invoices, products, POS, purchases, accounting, projects, reports, App Store and
+settings — as native renders (`./target/debug/socdof-ui-preview.exe <scene>`) and compared each one
+with its TypeScript module. The text layer of each render was dumped once for wording and number
+formats (the downscaled PNG preview fakes missing spaces; the signature dump does not), then the
+image was compared for layout and columns.
+
+Found and repaired at the root:
+
+- **Products** listed five of the reference's columns. `ProductsModule.tsx:673-690` has ten
+  (image, article, SKU/ASIN, category, cost, sale, margin, stock, handed to customers, actions).
+  The Rust list now spans the full window with the eight columns it can fill from the record —
+  Name, SKU, Kategorie, Einkaufspreis, Verkaufspreis, Marge, Bestand, Status — built with
+  `table_columns`/`table_cell` instead of `egui::Grid` (a grid shrinks to its content).
+  Cost, sale and margin are right-aligned like the reference (`text-right`). The currency comes
+  from the company profile (`ProductsState.currency_symbol`, refreshed from
+  `store.company_profile()`) instead of a hard-coded `€`. Three catalogue keys
+  (`products_col_category`, `products_col_margin`, `products_col_sale`) in de/en/fr/es, catalogue
+  regenerated to 3 122 keys; the new assertion in `renders_the_list_the_detail_and_the_form`
+  checks the four new headers and the margin amount.
+- **Accounting** journal was a grid in the left half of the window; it is now a full-width six
+  column table like the invoice journal.
+- **Reports** printed `0.00 h` in German: `format_hours` now follows the interface language
+  (`0,00 h` in de/fr/es, `0.00 h` in en), and the invoice table of the period is a full-width
+  five-column table with a right-aligned gross instead of a narrow grid.
+- **Reports in the running app** always showed zero invoices, although the store had three. Two
+  causes: the module reloads with the frame clock, so a demo date set in the seed falls out of the
+  default 30-day window as soon as the workstation clock moves on, and the preview scene did not
+  seed invoices at all. `ReportsState.pinned_now` pins the clock for deterministic renders (the
+  scene sets the sample date); the preview's reports scene seeds through
+  `invoices::seed_invoices`. The render now shows the three seeded invoices with 410,25 € gross
+  and 1,50 h of tracked time.
+- **Projects** formatted money and hours with `{:.2}`/`{:.1}`, so the German screen read
+  `0.00 €` and `0.0 h`. Both use `Money::format_localized` and a language-aware hour format now;
+  new test `formats_budget_and_hours_in_the_interface_language`. The same money helper was copied
+  in **Fleet** and **Restaurant** (`{: .2} {}`) and is fixed there too.
+- The preview binary had no project scene, so the app could not be rendered; `Scene::Projects`
+  renders the portfolio module.
+
+Unchanged and matching the reference on inspection: invoices (compact toolbar, status chips with
+counts, seven-column journal with German dates and amounts), POS (product tiles, cart, German
+totals), purchases (seven columns, KPI cards, `1 Bestellungen` is what the reference writes for a
+single order as well), settings (sidebar groups, section card, Italian e-invoice block, all labels
+German), App Store (module cards with activation state). The App Store keeps a structural gap:
+`AppStoreModule.tsx` opens with a gradient hero carrying three metric tiles and an
+`Alle Apps`/`App-Pakete` tab switch with a bundle catalogue; the Rust app shows the module list
+without the hero, the tabs and the bundles. That is recorded as the remaining App Store gap rather
+than claimed as parity.
+
+Goldens that changed on purpose: `light|dark-{de,en,fr,es}-reports.txt` (full-width table, gross
+right-aligned, `0,00 h` in de/fr/es).
+
+Checks: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+`cargo test -p socdof-ui --lib` (501 passed), `cargo test -p socdof-ui --test visual` (update run
+and verify run, 2 passed each).
+
+Evidence (light + dark, rendered natively): `docs/artifacts/gui-parity/r103-{invoices,products,pos,purchases,accounting,reports,app-store,settings-general,projects}-{light,dark}.png`.
+The browser bundle stays on the round 101 build: this machine has no wasm C compiler (`clang`) for
+`sqlite-wasm-rs`, so parity is proven by the tests and the native renders.
+
+## Round 104 (2026-12-07) — App Store hero and bundles, product table thumbnail and actions
+
+The two gaps of round 103 are closed.
+
+**App Store** (`crates/ui/src/app_store.rs`, `crates/core/src/app_store.rs`):
+
+- The store opens with the coloured header of `AppStoreModule.tsx:587-625`: a dark indigo panel
+  (the middle tone of the reference ramp slate-950 → indigo-950 → slate-900; a gradient mesh left a
+  visible seam in the rasterizer) with the title, the description and the three metric tiles `Apps`,
+  `Aktiv` and `Pakete`. The numbers are read from the loaded catalogue (`state.modules.len()`,
+  `state.active_count()`) and from the bundle catalogue, never hard-coded.
+- Below it the tab switcher `Alle Apps (20)` / `App-Pakete (4)` mirrors the `apps`/`bundles` tab of
+  the reference. The tab is part of the module state (`AppStoreTab`) and decides which list is drawn;
+  the search field filters both lists, and each list has its own empty state.
+- The four bundles of the reference (`school`, `business`, `gastro`, `office`) live in the core as
+  `app_store::BUNDLES` with translated title, tagline, description and badge keys, an accent and the
+  modules they switch on. `bundle_active_count` and `install_bundle` resolve membership from the
+  persisted activation state; `install_bundle` activates every inactive, licensed module through
+  `set_active`, so the button changes real state and the desktop/dashboard picks it up through the
+  existing `changed` flag. Locked or required modules are skipped instead of failing the bundle.
+- Module badges of a bundle show the live state (`Kalender · Aktiv`, `Schnellkasse · Inaktiv`) and the
+  card prints `3 / 5` next to the action; a fully installed bundle shows `Alle Apps aktiv` instead of
+  the button.
+- 28 new catalogue keys in de/en/fr/es (hero, tabs, metrics, four bundles, empty states), catalogue
+  3 154 keys. The education and hospitality bundles map the legacy calculator/widgets/`ios_billing`
+  modules onto the Rust catalogue (spreadsheet, documentation, quick billing), which is documented at
+  the constant.
+
+**Products** (`crates/ui/src/products.rs`):
+
+- The catalogue table now mirrors the ten columns of `ProductsModule.tsx:673-690`: thumbnail, name,
+  SKU, category, cost, sale, margin, stock, `An Kunden vergeben` and actions. The thumbnail paints the
+  stored `image_emoji` in a rounded tile exactly where the reference falls back to its emoji.
+- `An Kunden vergeben` sums the units of the completed counter sales per product
+  (`ProductsState.sold`, rebuilt from `pos_orders_between` whenever the order count changes). The
+  reference counts invoice lines; the Rust invoice line has no product link yet, so the counter sale
+  is the real source instead of a separate demo number.
+- The action column carries the icon buttons of the reference: edit, stock booking (opens the detail
+  view with the booking field), duplicate as a copy and delete, drawn with the app's icon set and
+  tooltips. They are applied after the row loop, so the table can borrow the product list while it
+  draws.
+- Money stays right-aligned and localised; the stock pill now carries quantity and unit as in the
+  reference (`12 kg`).
+
+**Determinism**: the preview scene `app-store-bundles` renders the bundle tab, and `products` renders
+the new table. Both apps are semantic scenes in the visual suite (their old golden files are unused
+leftovers of an earlier layout), so the suite compares them through its semantic assertions: the App
+Store check follows the new layout and asserts the localised `Alle Apps (20)` tab; no golden files
+changed in this round.
+
+Checks: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+`cargo test -p socdof-ui --lib` (504 passed, incl. the new bundle and allocation tests) and
+`cargo test -p socdof-ui --test visual` (update and verify run, 2 passed each).
+
+Evidence: `docs/artifacts/gui-parity/r104-{products,app-store,app-store-bundles}-{light,dark}.png`.
+The browser bundle stays out of scope (no wasm C compiler for `sqlite-wasm-rs` on this machine).

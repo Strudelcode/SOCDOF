@@ -1,0 +1,1446 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Status</title>
+<style>
+  :root {
+    --bg: #0e1014;
+    --card: #161a21;
+    --card-soft: #1c212b;
+    --line: #252b37;
+    --text: #e8ebf1;
+    --muted: #98a1b3;
+    --accent: #6d8dff;
+    --green: #35c26a;
+    --orange: #f5a524;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 18px 16px 24px;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background:
+      radial-gradient(90% 60% at 50% -10%, #1c2740 0%, transparent 60%),
+      var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  header { display: flex; flex-direction: column; align-items: center; gap: 3px; margin-bottom: 14px; text-align: center; }
+  h1 { font-size: 18px; margin: 0; letter-spacing: 0.3px; }
+  .updated { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  }
+  .hero {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(150deg, #1b2334 0%, var(--card) 60%);
+    border-color: #2c3550;
+  }
+  .hero::after {
+    content: "";
+    position: absolute; inset: 0;
+    background: radial-gradient(60% 90% at 100% 0%, rgba(109, 141, 255, 0.18), transparent 70%);
+    pointer-events: none;
+  }
+  .label {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 11px; text-transform: uppercase; letter-spacing: 1px;
+    color: var(--muted); margin-bottom: 8px; font-weight: 700;
+  }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--orange);
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(245, 165, 36, 0.55); }
+    50% { opacity: 0.5; box-shadow: 0 0 0 6px rgba(245, 165, 36, 0); }
+  }
+  .topic { position: relative; z-index: 1; font-size: 19px; font-weight: 700; line-height: 1.3; margin: 0 0 4px; }
+  .flash { font-size: 13.5px; line-height: 1.55; }
+  .subtasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+  .subtasks li { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.45; }
+  .subtasks .mark { width: 15px; flex: 0 0 15px; text-align: center; color: var(--muted); }
+  .subtasks li.doing { font-weight: 650; }
+  .subtasks li.doing .mark { color: var(--orange); }
+  .subtasks li.done { color: #7c8597; }
+  .progress { height: 8px; background: var(--card-soft); border-radius: 999px; overflow: hidden; margin: 2px 0 8px; }
+  .progress span {
+    display: block; height: 100%; width: 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #2fb765, var(--green));
+    transition: width 700ms ease;
+    position: relative; overflow: hidden;
+  }
+  .progress span::after {
+    content: "";
+    position: absolute; inset: 0;
+    background: linear-gradient(100deg, transparent 20%, rgba(255,255,255,0.35) 50%, transparent 80%);
+    animation: sweep 2.2s linear infinite;
+  }
+  @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+  .count { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+  .group { color: #7f8aa0; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; margin: 8px 0 4px; }
+  ul.tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  ul.tasks li { font-size: 13.5px; line-height: 1.45; display: flex; gap: 8px; align-items: flex-start; }
+  ul.tasks .mark { width: 16px; flex: 0 0 16px; text-align: center; }
+  ul.tasks li.done { color: #7b8496; text-decoration: line-through; }
+  ul.tasks li.doing { font-weight: 700; }
+  ul.tasks li.doing .mark { color: var(--orange); }
+  ul.tasks li.todo .mark { color: var(--muted); }
+  .empty { color: var(--muted); font-size: 13px; }
+  .stand { font-size: 13.5px; line-height: 1.6; white-space: pre-line; }
+  .history { display: grid; gap: 7px; }
+  .entry { font-size: 12.5px; line-height: 1.45; color: var(--muted); padding-left: 12px; text-indent: -12px; }
+  .entry::before { content: "•"; color: #4a5568; margin-right: 8px; }
+  footer { color: #667085; font-size: 11px; text-align: center; margin-top: 6px; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <header>
+    <h1 id="title">Status</h1>
+    <span class="updated" id="updated"></span>
+  </header>
+
+  <section class="card hero">
+    <div class="label">Hauptthema</div>
+    <div class="topic" id="topic"></div>
+  </section>
+
+  <section class="card">
+    <div class="label"><span class="dot"></span>Gerade dran</div>
+    <div class="flash" id="flash"></div>
+  </section>
+
+  <section class="card">
+    <div class="label">Unterpunkte</div>
+    <ul class="subtasks" id="subtasks"></ul>
+  </section>
+
+  <section class="card">
+    <div class="label">Aufgaben</div>
+    <div class="progress"><span id="bar"></span></div>
+    <div class="count" id="count"></div>
+    <div id="tasks"></div>
+  </section>
+
+  <section class="card">
+    <div class="label">Stand</div>
+    <div class="stand" id="stand"></div>
+  </section>
+
+  <section class="card">
+    <div class="label">Verlauf</div>
+    <div class="history" id="history"></div>
+  </section>
+
+  <footer>Die Aufgaben stehen auch in TODO.md.<br>Zum Aktualisieren: „Status neu einlesen“ ausführen.</footer>
+
+  <script>window.STATUS = {
+  "title": "SOCDOF",
+  "mainTopic": "Desktop, Suche und die einzelnen Apps sollen rund laufen — und alles mindestens so gut aussehen und arbeiten wie in der alten Version",
+  "flash": "Der App Store sieht jetzt aus wie in der alten Version: oben das farbige Kopffeld mit den drei Kennzahlen Apps, Aktiv und Pakete, darunter der Umschalter „Alle Apps“ / „App-Pakete“ — und die vier Pakete (Schule, Handel, Gastronomie, Office) lassen sich wirklich installieren, mit Fortschritt „3 / 5“ und den echten Zuständen der enthaltenen Apps. Die Artikelliste hat jetzt alle zehn Spalten der Vorlage: Bild, Name, Artikelnummer, Kategorie, Einkaufs- und Verkaufspreis, Marge, Bestand, „An Kunden vergeben“ (aus den echten Kassenverkäufen) und eine Spalte mit Bearbeiten, Buchen, Kopieren und Löschen. Alles in hell und dunkel als Bild abgelegt. Vorher: Ich habe die neun Einzel-Apps nacheinander selbst geöffnet und mit der alten Version verglichen: Rechnungen, Artikel, Kasse, Einkauf, Buchhaltung, Projekte, Berichte, App Store und Einstellungen. Jede zeigt jetzt ihre richtigen Spalten und deutschen Zahlen. Dabei fielen vier echte Fehler auf und sind behoben: die Artikelliste zeigte nur fünf ihrer Spalten (jetzt acht über die volle Breite, Beträge rechts wie in der alten Version, Währung aus dem Firmenprofil), das Buchhaltungs-Journal stand in einer schmalen Spalte, die Berichte schrieben „0.00 h“ statt „0,00 h“ und zeigten trotz drei Rechnungen nur Nullen, und in Projekten, Flotte und Restaurant standen Beträge wie „0.00 €“ und „0.0 h“. Der App Store ist der einzige, der noch anders aussieht als die Vorlage: dort fehlen oben das farbige Kopffeld mit den drei Kennzahlen und der Umschalter auf App-Pakete. Vorher: Ich habe mir die Apps selbst angesehen, nicht nur den Desktop: App Store, Einstellungen, Dashboard, Kontakte, Kalender, Handbuch und die kleinen Fenster. Sie öffnen jetzt so groß wie in der alten Version und zeigen ihre richtigen zweispaltigen Seiten statt einer abgeschnittenen Spalte. Zwei Dinge, die erst die Bilder zeigten, sind auch weg: der Kalender stand beim Öffnen auf November statt auf dem heutigen Monat, und die Kalenderkarte im Widgets-Modul schrieb „Monday“ und „DEC“ mitten in die deutsche Oberfläche — beides jetzt wie in der alten Version. Außerdem bleibt kein Fensterinhalt mehr außerhalb des Fensters stehen, das Startmenü schließt beim Öffnen einer App, und im Handbuch stehen wieder echte Sätze statt interner Kürzel. Vorher: Der Rechtsklick tut jetzt auch auf den Kacheln etwas. Vorher kam das Fenstermenü nur auf einem Knopf in der Leiste; auf einer Kachel auf dem Desktop und im Startmenü passierte gar nichts. Jetzt bietet es dort dasselbe: Eine geschlossene App lässt sich öffnen, ein minimiertes Fenster wiederherstellen oder schließen, ein sichtbares fokussieren, minimieren oder schließen. Das Menü sitzt am Mauszeiger statt über der Leiste. Außerdem schaltet Vollbild (unten rechts und im Wandpapier-Menü) den Browser wirklich in den Vollbildmodus. Alles mit der echten Maus durchgeklickt, in hell und dunkel.",
+  "stand": "Der Desktop startet, die Taskleiste und das Startmenü funktionieren, und die Suche öffnet sich über die Suchpille und über Strg+K als Spotlight-Karte: Module, Befehle und Neu-Aktionen stehen sofort da, Kunden, Artikel und Rechnungen ab zwei Buchstaben, Enter öffnet den Treffer. Die Portable-Datenverwaltung ist benutzbar: Ordner wählen bzw. eintippen, Daten verschieben, Fehlermeldung bei ungültigem oder nicht beschreibbarem Pfad, und der nächste Start liest aus dem neuen Ordner. Die Einstellungen sind im Browser durchgespielt: Skalierung 125 % und Nachtlicht werden gespeichert und nach einem Neuladen beim Anmeldebildschirm und im Desktop angewandt, Lautstärke und Stummschaltung wirken auf den echten Klickton, Strg+K öffnet die Suche, und der Portable-Ordner bleibt nach dem Neuladen aktiv. Die Personalisierung wirkt jetzt sofort und überlebt das Neuladen: Hintergrundbild-Unschärfe, Startmenü-Unschärfe, Taskbar-Tönung und Schriftgröße (echte Textskalierung, kein Zoom) schreiben in `native_personalization_settings_v1`, der Werksreset setzt nach Rückfrage alle Einstellungen auf die TS-Defaults zurück und lässt den Portable-Ordner stehen, und der Theme-Wechsel ist mit Neuladen belegt. Der Übergang nach der Anmeldung und nach dem Entsperren ist repariert: der Desktop wird im selben Bild gezeichnet, in dem die Anmeldung fertig wird, statt erst nach der Konto-Karte „Angemeldet“. Im Browser haben Apps jetzt echte Fenster: ein Klick in der Leiste öffnet eines, und der Rechtsklick auf einen laufenden Knopf fokussiert, minimiert, holt zurück oder schließt es. Dasselbe Menü kommt jetzt auch beim Rechtsklick auf eine Kachel auf dem Desktop und im Startmenü und sitzt dabei am Mauszeiger. Vollbild schaltet den Browser wirklich in den Vollbildmodus. Anheften und Ablösen an der Taskleiste wirken jetzt und überleben ein Neuladen, „Vom Desktop entfernen“ blendet die Kachel reload-fest aus (das Startmenü holt sie zurück), und der Upload-Eintrag des Wandpapier-Menüs setzt ein gewähltes Bild als Hintergrund, der ein Neuladen überlebt, während ein Abbruch nichts ändert. Dabei kam heraus, dass eine normale Anmeldung die Kontovorlieben nie lud; das ist behoben. Auch ein Ordner, den man auf dem Desktop anlegt, ist nach einem Neuladen noch da, eine hineingelegte Datei liegt weiterhin in diesem Ordner, ein ausgeblendeter Ordner bleibt weg (und lässt sich über das Desktop-Menü zurückholen), und eine verschobene Kachel sitzt nach dem Neuladen wieder an derselben Stelle. Alles mit der echten Maus in hell und dunkel geprüft. Offen sind die Gruppenüberschriften in der Suche, das Monitor-Layout, der Briefkopf in allen Renderern, Google/iCal-Verbindungen und die Windows-App; bei 150 % Schriftgröße wird der Speichern-Knopf der Sektion knapp. Jetzt sind auch die Apps selbst dran: Sie öffnen in der Größe der alten Version, ihr Inhalt bleibt im Fenster, das Startmenü schließt beim Öffnen, und das Handbuch ist in allen vier Sprachen vollständig. Als Nächstes gehe ich die übrigen Apps einzeln durch und vergleiche sie mit der alten Version.",
+  "subtasks": [
+    {
+      "state": "x",
+      "text": "Apps öffnen in der Fenstergröße der alten Version (auch der Taschenrechner klein)"
+    },
+    {
+      "state": "x",
+      "text": "Kein App-Inhalt läuft mehr unter dem Fensterrand über den Desktop"
+    },
+    {
+      "state": "x",
+      "text": "Startmenü schließt sich, sobald eine App geöffnet wird"
+    },
+    {
+      "state": "x",
+      "text": "Handbuch-Kapitel und Kategorien in allen vier Sprachen statt interner Kürzel"
+    },
+    {
+      "state": "x",
+      "text": "App Store, Einstellungen, Dashboard, Kontakte, Kalender und Handbuch im Browser geöffnet und als Bild geprüft"
+    },
+    {
+      "state": "x",
+      "text": "Kalender öffnet den heutigen Monat statt des Monats der Beispieldaten"
+    },
+    {
+      "state": "x",
+      "text": "Widgets-Karte „Tageskalender & Agenda“ nennt Wochentag und Monat in der Sprache der Oberfläche"
+    },
+    {
+      "state": "x",
+      "text": "Alle 88 Bildvergleiche wieder grün (Fenstergröße der letzten Runde nachgezogen)"
+    },
+    {
+      "state": "x",
+      "text": "Die neun Einzel-Apps einzeln durchgehen (Rechnungen, Artikel, Kasse, Einkauf, Buchhaltung, Projekte, Berichte, App Store, Einstellungen)"
+    },
+    {
+      "state": "x",
+      "text": "Artikelliste mit acht Spalten über die volle Breite, Beträge rechtsbündig, Währung aus dem Firmenprofil"
+    },
+    {
+      "state": "x",
+      "text": "Buchhaltungs-Journal über die volle Fensterbreite"
+    },
+    {
+      "state": "x",
+      "text": "Berichte: Stunden im deutschen Format, Rechnungstabelle in voller Breite, und die drei Beispielrechnungen erscheinen wieder (410,25 € Brutto, 1,50 h)"
+    },
+    {
+      "state": "x",
+      "text": "Projekte, Flotte und Restaurant: Beträge und Stunden mit Komma statt Punkt"
+    },
+    {
+      "state": "x",
+      "text": "App Store: farbiges Kopffeld mit drei Kennzahlen (Apps, Aktiv, Pakete) aus dem echten Katalog"
+    },
+    {
+      "state": "x",
+      "text": "App Store: Umschalter „Alle Apps“ / „App-Pakete“ mit vier installierbaren Paketen, Fortschritt und Leerzustand"
+    },
+    {
+      "state": "x",
+      "text": "Artikelliste: Bild, Spalte „An Kunden vergeben“ und die Aktionsknöpfe der Vorlage"
+    },
+    {
+      "state": " ",
+      "text": "App Store: „Öffnen“/„Anheften“ je App und „Ordner aus Paket anlegen“"
+    },
+    {
+      "state": " ",
+      "text": "Artikelliste: echtes Produktbild statt Emoji"
+    },
+    {
+      "state": "x",
+      "text": "Suchkarte so breit und so hoch wie in der alten Version"
+    },
+    {
+      "state": "x",
+      "text": "Kopfzeile nur mit Lupe, Suchfeld und Tastenkürzel"
+    },
+    {
+      "state": "x",
+      "text": "Jede Zeile mit farbigem Symbol, Namen und Beschreibung"
+    },
+    {
+      "state": "x",
+      "text": "Status-Chip bei Rechnungen, nur eine Zeile ist hervorgehoben"
+    },
+    {
+      "state": "x",
+      "text": "Fußzeile mit Hinweisen und „SOCDOF Spotlight“"
+    },
+    {
+      "state": "x",
+      "text": "Kunden, Artikel und Rechnungen erst ab zwei Buchstaben"
+    },
+    {
+      "state": "x",
+      "text": "Leerer Zustand nennt den Suchbegriff"
+    },
+    {
+      "state": " ",
+      "text": "Gruppenüberschriften „Apps“, „Aktionen“, „Daten“ wie in der Vorlage"
+    },
+    {
+      "state": "x",
+      "text": "Einstellungen: Portable-Abschnitt mit aktivem Datenordner und Portable-Markierung"
+    },
+    {
+      "state": "x",
+      "text": "Portable-Version: Datenordner wirklich verschieben und beim Start von dort lesen"
+    },
+    {
+      "state": "x",
+      "text": "Einstellungen Abschnitt für Abschnitt live durchgehen"
+    },
+    {
+      "state": "x",
+      "text": "Anzeige (Skalierung, Nachtlicht) wirkt beim Start und überlebt das Neuladen"
+    },
+    {
+      "state": "x",
+      "text": "Ton: echte Klangwiedergabe im Browser, Probehören und Klick beim App-Öffnen"
+    },
+    {
+      "state": "x",
+      "text": "Tote Bedienelemente entfernt (Schalter „Seitenleiste“, falscher Hinweis „kein Ton“)"
+    },
+    {
+      "state": "x",
+      "text": "Nach Anmelden und Entsperren sofort im Desktop, keine hängen bleibende Konto-Karte"
+    },
+    {
+      "state": "x",
+      "text": "Leinwand zeichnet nach jeder Größenänderung neu, statt das alte Bild zu strecken"
+    },
+    {
+      "state": "x",
+      "text": "Desktop bei 1440 × 900 mit Skalierung 2, 1280 × 800 und 720 × 520 vollständig im Bild"
+    },
+    {
+      "state": "x",
+      "text": "Anmeldung im Browser selbst durchgeklickt: nach dem Laden sofort der Desktop"
+    },
+    {
+      "state": "x",
+      "text": "Rechtsklick auf dem Desktop und die Knöpfe unten in der Leiste tun wieder, was sie sollen"
+    },
+    {
+      "state": "x",
+      "text": "Sprachwahl unten rechts öffnet sich auch auf einem leeren Desktop"
+    },
+    {
+      "state": "x",
+      "text": "Lautsprecher unten rechts schaltet den Ton im Browser ein und aus"
+    },
+    {
+      "state": "x",
+      "text": "Rechtsklick auf einen App-Knopf in der Leiste: Fenstermenü mit Wiederherstellen, Minimieren, Schließen (geschlossene App: „App öffnen“)"
+    },
+    {
+      "state": "x",
+      "text": "Rechtsklick auf einen Knopf einer **laufenden** App: Fokussieren, Minimieren, Wiederherstellen, Schließen wirken wirklich"
+    },
+    {
+      "state": "x",
+      "text": "Im Browser gibt es echte Fenster: Apps, die man in der Leiste anklickt, liegen als Fenster auf dem Desktop"
+    },
+    {
+      "state": "x",
+      "text": "Das Menü erscheint sofort an der richtigen Stelle und springt nicht mehr"
+    },
+    {
+      "state": "x",
+      "text": "Escape schließt nur das Menü und lässt das Fenster offen"
+    },
+    {
+      "state": "x",
+      "text": "Rechtsklick auf eine Kachel auf dem Desktop: Öffnen, Wiederherstellen, Fokussieren, Minimieren, Schließen"
+    },
+    {
+      "state": "x",
+      "text": "Rechtsklick auf eine Kachel im Startmenü: dasselbe Menü, beim Ausführen schließt das Startmenü"
+    },
+    {
+      "state": "x",
+      "text": "Vollbild unten rechts und im Wandpapier-Menü schaltet den Browser wirklich in den Vollbildmodus"
+    },
+    {
+      "state": "x",
+      "text": "Wandpapier-, Ordner- und Task-Ansicht-Menü nehmen ihre Klicks wieder an"
+    },
+    {
+      "state": "x",
+      "text": "Dasselbe bei fest eingestellter Skalierung 2 nachgemessen: 1440 × 900 Punkte, Leinwand 2880 × 1800, Desktop einen Frame nach dem Ladebild"
+    }
+  ],
+  "tasks": [
+    {
+      "state": "x",
+      "text": "Alle acht App-Kacheln im Startmenü mit der echten Maus geöffnet, jeder Bildschirm als Bild abgelegt, keine Fehlermeldung im Browser",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Handbuch: 35 fehlende Texte in allen vier Sprachen ergänzt und eine Prüfung ergänzt, die fehlende Texte sofort meldet",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Fenstergröße und Fensterbeschnitt an die alte Version angeglichen",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Suchkarte auf 672 Punkte Breite und 80 Punkte Abstand von oben gebracht",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "App-Zeilen mit Farbe, Symbol und Beschreibung aus dem App-Store-Text",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Befehle mit Kategorie (Arbeit, Darstellung, Hilfe, System), Neu-Aktionen mit „Neu anlegen“",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Rechnungen zeigen ihren Status als Chip",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Fußzeile und Listenhöhe so begrenzt, dass nichts über den Rand läuft",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Elf neue Texte plus vier App-Beschreibungen in allen vier Sprachen",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Prüfläufe: Formatierung, Clippy, Unit-Tests, Telefon-Sweep, Desktop-Tests, Web-Build",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Belege in hell und dunkel abgelegt",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Datenordner-Modul im Core: Pfadprüfung, Schreibprobe, Kopieren mit Größenvergleich und Rücknahme",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Ordner-Dialog (nativer Dialog im Desktop, Ordnerauswahl im Browser) und „Daten dorthin verschieben“",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Start liest den Datenordner aus dem Zeiger (`location.json` bzw. IndexedDB-Pfad) statt aus einer festen Vorgabe",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Fehlerfall zeigt die Meldung des Core (relativer Pfad, gleicher Ordner, nicht beschreibbar) ohne Datenverlust",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "19 neue Texte in de/en/fr/es, Katalog 3.054 Keys (nach der Personalisierung 3.076)",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Personalisierung wirkt sofort: Hintergrundbild-Unschärfe 0–30 px (Presets 0/6/14/24), Startmenü-Unschärfe 0–20 px, Taskbar-Tönung (Standard/Akzent/Glas/Dunkel), Schriftgröße 90–150 % als echte Textskalierung",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Personalisierung landet in `native_personalization_settings_v1` und wird nach dem Neuladen angewandt (Desktop-Wandbild, Startmenü-Rahmen, Taskbar, Schrift)",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Werksreset ist eine echte Sektion mit Rückfrage und schreibt die TS-Defaults zurück (Theme, Skalierung, Nachtlicht, Suche, Kürzel, Tray, Ton, Personalisierung, Portable unangetastet)",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Gedimmte Attrappen „Verbindungen“ und „Kalender“ entfernt, keine nicht klickbaren Zeilen mehr",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Theme-Wechsel Hell/Dunkel mit Neuladen belegt",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Live im Browser belegt: Ordner wechseln, Daten kopiert, Fehlermeldung bei relativem Pfad, nach Neuladen weiter aus dem neuen Ordner",
+      "group": ""
+    },
+    {
+      "state": "~",
+      "text": "Leichten Modus der Seite als Bild ablegen (dunkel belegt, hell fehlt noch)",
+      "group": ""
+    },
+    {
+      "state": " ",
+      "text": "Gruppenüberschriften in der Suche",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Einstellungen Abschnitt für Abschnitt prüfen (Anzeige, Ton, Tastenkürzel, Portable im Browser durchgespielt)",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Skalierung im Browser: das Bild füllt bei 125 % wieder das ganze Fenster (vorher malte die App in eine Ecke)",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Ton-Einstellungen wirklich verdrahtet (Stumm, Lautstärke, Probehören, Klick beim Öffnen)",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Drei neue Prüfungen: Tonweitergabe, Anzeige nach Neuladen, gespeicherte Werte sichtbar",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Anmeldung und Entsperren: der Desktop wird im selben Bild gemalt (Konto-Karte „Angemeldet“ wird für ein angemeldetes Konto nicht mehr gezeichnet, danach ein sofortiges Neuzeichnen)",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Ein neuer Test prüft, dass ein angemeldetes Konto den Desktop malt und nicht die Konto-Karte",
+      "group": ""
+    },
+    {
+      "state": " ",
+      "text": "Energie-Menü „Abmelden“ im Browser gegenprüfen",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Modulfenster in der Referenzgröße (`app_window_rect`: 1140 × 750, mindestens 680 × 480,",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Fensterrumpf auf sein Inhaltsrechteck beschnitten: ein höheres Modul malt seine letzten Karten",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Startmenü schließt beim Öffnen einer App (`StartMenuChoice::App`), wie in der Vorlage",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Handbuch: 35 fehlende Katalogschlüssel (`docs_sec_*`, `docs_cat_*`) in de/en/fr/es ergänzt,",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Alle acht Startmenü-Kacheln mit echter Maus geöffnet, jeder Bildschirm als Bild, 0 Konsolenfehler",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": " ",
+      "text": "Übrige Apps einzeln durchgehen und mit `SOCDOF - TS/` vergleichen (Rechnungen, Artikel, Kasse,",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Kein eingefrorenes, verzerrtes Bild mehr nach einer Größenänderung der Leinwand: die Leinwand ist",
+      "group": "Anzeige: Leinwand und Skalierung"
+    },
+    {
+      "state": "x",
+      "text": "Messbar von innen statt über Bildpunkte: `window.socdofView` veröffentlicht pro geändertem Frame",
+      "group": "Anzeige: Leinwand und Skalierung"
+    },
+    {
+      "state": "x",
+      "text": "Live geprüft (Browser, `/rust/`, Konto yYuri): Desktop bei 1440 × 900 mit DPR 2 (Raster 2 Spalten ×",
+      "group": "Anzeige: Leinwand und Skalierung"
+    },
+    {
+      "state": "x",
+      "text": "Anmeldung landet weiterhin im selben Bild auf dem Desktop (Tests aus Runde 89 unverändert grün)",
+      "group": "Anzeige: Leinwand und Skalierung"
+    },
+    {
+      "state": "x",
+      "text": "Anmeldung im Browser selbst durchgeklickt (echte 1440 × 900, ohne CSS-Transformation): nach dem",
+      "group": "Anzeige: Leinwand und Skalierung"
+    },
+    {
+      "state": "x",
+      "text": "Derselbe Übergang bei **erzwungener** Geräteskalierung 2: eigener Mess-Harness",
+      "group": "Anzeige: Leinwand und Skalierung"
+    },
+    {
+      "state": "x",
+      "text": "Rechtsklick auf dem Desktop: das Menü öffnet sich und verdrängt Startmenü, Suche und",
+      "group": "Desktop: Rechtsklick und Taskleiste"
+    },
+    {
+      "state": "x",
+      "text": "Rechtsklick auf eine Kachel: dasselbe Fenstermenü wie in der Leiste (Öffnen, Wiederherstellen,",
+      "group": "Desktop: Rechtsklick und Taskleiste"
+    },
+    {
+      "state": "x",
+      "text": "Rechtsklick auf eine Kachel im Startmenü öffnet dasselbe Menü; das Startmenü bleibt dahinter",
+      "group": "Desktop: Rechtsklick und Taskleiste"
+    },
+    {
+      "state": "x",
+      "text": "Vollbild unten rechts und im Wandpapier-Menü schaltet den Browser wirklich in den Vollbildmodus",
+      "group": "Desktop: Rechtsklick und Taskleiste"
+    },
+    {
+      "state": "x",
+      "text": "Sprachwahl unten rechts öffnet die Karte auch auf einem leeren Desktop (vorher wurde sie nur",
+      "group": "Desktop: Rechtsklick und Taskleiste"
+    },
+    {
+      "state": "x",
+      "text": "Lautsprecher unten rechts schaltet im Browser den Ton ein und aus und zeigt den Zustand;",
+      "group": "Desktop: Rechtsklick und Taskleiste"
+    },
+    {
+      "state": "x",
+      "text": "Anmelden und Entsperren landen im Desktop, statt auf der Konto-Karte „Angemeldet“:",
+      "group": "Anmeldung und Sperren"
+    },
+    {
+      "state": "x",
+      "text": "Web-Host zeichnet die Konto-Karte nicht mehr ohne Konto: ein wiederhergestellter oder abgelaufener",
+      "group": "Anmeldung und Sperren"
+    },
+    {
+      "state": "x",
+      "text": "Tests `a_signed_in_session_paints_the_desktop_instead_of_the_account_card` und",
+      "group": "Anmeldung und Sperren"
+    },
+    {
+      "state": "x",
+      "text": "Anzeige: Skalierung und Nachtlicht wendet der Browser beim Start und in jedem Frame an",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": "x",
+      "text": "Anzeige: die Leinwand bekommt ihre Gerätegröße aus `devicePixelRatio` statt aus dem Zoom;",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": "x",
+      "text": "Ton: echte Klangwiedergabe im Browser (`crates/web/src/audio.rs`), Klick beim Öffnen einer App,",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": "x",
+      "text": "Anzeige-Tab: toter Schalter „Seitenleiste eingeklappt“ entfernt (die Vorlage kennt ihn nicht),",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": "x",
+      "text": "Konto-Vorlieben (Sprache, Akzent, Darstellung, Ton) gehen beim Speichern an den Host zurück und",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": "x",
+      "text": "Nachweis nach Neuladen: 125 % und Nachtlicht stehen schon am Anmeldebildschirm, im Desktop und in",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": "x",
+      "text": "Personalisierung wie `SettingsModule.tsx`: Hintergrundbild-Unschärfe 0–30 px (Presets 0/6/14/24),",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": "x",
+      "text": "Schriftgröße skaliert die Textstile (`theme::apply_text_scale`), nicht mehr den Zoom: ein Zoom",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": "x",
+      "text": "Werksreset (`SettingsTab::Reset`) mit Rückfrage: Theme, Skalierung, Nachtlicht, Suche, Kürzel, Tray,",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": "x",
+      "text": "Gedimmte Attrappen entfernt: „Verbindungen“ und „Kalender“ gibt es nicht mehr als Navigationszeile",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": "x",
+      "text": "Theme-Wechsel Hell/Dunkel mit Neuladen belegt (`r88-theme-*-after-reload.png`)",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": " ",
+      "text": "Monitor-Layout schreiben, Briefkopf in allen Renderern",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": " ",
+      "text": "Google-/iCal-Verbindungen und die Windows-App bleiben zu bauen (keine Zeile mehr dafür in der App)",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": " ",
+      "text": "Bei 150 % Schriftgröße schneidet der „Speichern“-Knopf am Fensterrand an (Sektion scrollt, Knopf liegt knapp darunter)",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": "x",
+      "text": "Karte auf den Aufbau der Vorlage umgebaut: 672 Punkte breit, 80 Punkte unter dem Rand,",
+      "group": "Suche im Desktop (Spotlight)"
+    },
+    {
+      "state": "x",
+      "text": "Zeilen mit farbiger Kachel, Titel, Beschreibung, Status-Chip; genau eine Akzentauswahl",
+      "group": "Suche im Desktop (Spotlight)"
+    },
+    {
+      "state": "x",
+      "text": "Module aus der App-Leiste mit `app_store_desc_<slug>`, Befehle mit Kategorie, Neu-Aktionen",
+      "group": "Suche im Desktop (Spotlight)"
+    },
+    {
+      "state": "x",
+      "text": "Fußzeile „↑↓ Navigieren · Enter Auswählen · Esc Schließen“ mit „SOCDOF Spotlight“,",
+      "group": "Suche im Desktop (Spotlight)"
+    },
+    {
+      "state": "x",
+      "text": "Elf neue Texte plus vier App-Beschreibungen in de/en/fr/es, Katalog 3.035 Keys",
+      "group": "Suche im Desktop (Spotlight)"
+    },
+    {
+      "state": " ",
+      "text": "Gruppenüberschriften „Apps“, „Aktionen“, „Daten“ über den Blöcken",
+      "group": "Suche im Desktop (Spotlight)"
+    },
+    {
+      "state": " ",
+      "text": "Hervorhebung des Treffers im Titel wie in der Vorlage",
+      "group": "Suche im Desktop (Spotlight)"
+    },
+    {
+      "state": "x",
+      "text": "Portable-Modus: Datenordner auswählen (Ordner-Dialog im Desktop, Ordnerauswahl im Browser)",
+      "group": "Datenverwaltung und Portable-Version"
+    },
+    {
+      "state": "x",
+      "text": "Portable-Modus: „Daten dorthin verschieben“ kopiert Datenbank und Sicherungen, vergleicht die",
+      "group": "Datenverwaltung und Portable-Version"
+    },
+    {
+      "state": "x",
+      "text": "Portable-Modus: beim Start den Datenordner aus den Einstellungen verwenden (`DataPaths.portable`,",
+      "group": "Datenverwaltung und Portable-Version"
+    },
+    {
+      "state": "x",
+      "text": "Fehlerfälle mit klarer Meldung: relativer Pfad, gleicher Ordner, nicht beschreibbarer Ordner,",
+      "group": "Datenverwaltung und Portable-Version"
+    },
+    {
+      "state": "x",
+      "text": "Formular als Seite wie `InvoicesModule.tsx`: Datumszeile `TT.MM.JJJJ`, Betreff, Rabattspalte,",
+      "group": "Rechnungsformular und Einkauf"
+    },
+    {
+      "state": "x",
+      "text": "Einkauf wie `PurchasesModule.tsx`: Icon + Titel ohne Karte, gestapelte Aktionen, KPI 18/34,",
+      "group": "Rechnungsformular und Einkauf"
+    },
+    {
+      "state": " ",
+      "text": "Dritter Fußknopf „Rechnung freigeben & Buchen (Post)“ (braucht Buchungsschritt im Core)",
+      "group": "Rechnungsformular und Einkauf"
+    },
+    {
+      "state": "x",
+      "text": "Datumswähler statt Textfeld (`controls::date_field` in Rechnungsformular und",
+      "group": "Rechnungsformular und Einkauf"
+    },
+    {
+      "state": "x",
+      "text": "Dashboard wie `Dashboard.tsx`: fünf KPIs inkl. Kassenumsatz, sechs Zeiträume mit Datumsfeldern,",
+      "group": "Rechnungsformular und Einkauf"
+    },
+    {
+      "state": "x",
+      "text": "Kontakte wie `ContactsModule.tsx`: Kopfkarte, Filter-Pillen mit Zählern, Suche, Karten-Grid",
+      "group": "Rechnungsformular und Einkauf"
+    },
+    {
+      "state": " ",
+      "text": "Dashboard: Spalte „Letzte Lagerbuchungen“ (braucht Lagerbewegungen in `DashboardData`)",
+      "group": "Rechnungsformular und Einkauf"
+    },
+    {
+      "state": " ",
+      "text": "Dashboard: kleine Status-Icons in den KPI-Fußzeilen (Pfeil ist vorhanden)",
+      "group": "Rechnungsformular und Einkauf"
+    },
+    {
+      "state": "x",
+      "text": "Anmelden mit Ladebildschirm, Übergang und Desktop",
+      "group": "Belegte Abläufe (frischer Vorschau-Build)"
+    },
+    {
+      "state": "x",
+      "text": "Schutz-Hinweis am X, danach echtes Beenden mit Endbildschirm",
+      "group": "Belegte Abläufe (frischer Vorschau-Build)"
+    },
+    {
+      "state": "x",
+      "text": "Sperrbildschirm mit X oben rechts, Rückfrage und Beenden",
+      "group": "Belegte Abläufe (frischer Vorschau-Build)"
+    },
+    {
+      "state": "x",
+      "text": "`crates/web/src/lib.rs` — Endbildschirm mit „Neu starten“ und Beenden über das X",
+      "group": "Dabei geänderte Dateien"
+    },
+    {
+      "state": "x",
+      "text": "`crates/ui/src/desktop.rs` — Desktop-X schließt direkt, Schutz nur in der Schutzzeit",
+      "group": "Dabei geänderte Dateien"
+    },
+    {
+      "state": "x",
+      "text": "`crates/ui/src/auth.rs` — Schutz-Abfrage und ausblendender Übergang",
+      "group": "Dabei geänderte Dateien"
+    },
+    {
+      "state": "x",
+      "text": "`crates/ui/src/auth_screens.rs` — Beenden-Flag und Prüfregion am Sperrbildschirm-X",
+      "group": "Dabei geänderte Dateien"
+    },
+    {
+      "state": "x",
+      "text": "`crates/ui/src/auth_kit.rs` — Prüfregion für die Bestätigungsknöpfe",
+      "group": "Dabei geänderte Dateien"
+    },
+    {
+      "state": "x",
+      "text": "`crates/ui/src/shell.rs` — Prüfregionen für Energie-Menü und Startleiste",
+      "group": "Dabei geänderte Dateien"
+    },
+    {
+      "state": "x",
+      "text": "`crates/ui/src/i18n.rs` + 4 Sprachdateien + Katalog — Texte für den Endbildschirm",
+      "group": "Dabei geänderte Dateien"
+    },
+    {
+      "state": "x",
+      "text": "Einstellungen-App mit eigenem Gesicht (`target/auth-final/05-settings.png`)",
+      "group": "Erhalten"
+    },
+    {
+      "state": "x",
+      "text": "„…“-Kürzung langer App-Namen (`target/auth-final/10-start.png`, Desktop)",
+      "group": "Erhalten"
+    },
+    {
+      "state": "x",
+      "text": "Blauer Fokusrahmen direkt am Feld (`target/auth-final/06-settings-focus.png`)",
+      "group": "Erhalten"
+    },
+    {
+      "state": "x",
+      "text": "Formatierung, Stilprüfung, `--lib settings` 44, `settings_parity` 9, `phone` 17",
+      "group": "Prüfungen"
+    },
+    {
+      "state": "x",
+      "text": "Knopf-Runde (45/45, 0 Konsolenfehler) nach dem Umbau",
+      "group": "Prüfungen"
+    },
+    {
+      "state": "x",
+      "text": "Visuelle Golden-Suite (2/2, keine Golden-Datei geändert)",
+      "group": "Prüfungen"
+    },
+    {
+      "state": "x",
+      "text": "`trunk build --release` grün, Vorschau kopiert",
+      "group": "Prüfungen"
+    },
+    {
+      "state": "x",
+      "text": "Werkzeugleiste so kompakt wie die Vorlage (`05-settings.png`, `15-settings-home.png`)",
+      "group": "Abgleich mit der Vorlage"
+    },
+    {
+      "state": "x",
+      "text": "Eigene violette App-Kachel statt dunklem Streifen",
+      "group": "Abgleich mit der Vorlage"
+    },
+    {
+      "state": "x",
+      "text": "Startseite mit Hero „Übersicht & Schnelleinstieg“ und Karte „Zuletzt gesucht & Schnelleinstieg“",
+      "group": "Abgleich mit der Vorlage"
+    },
+    {
+      "state": "x",
+      "text": "Text und Knopf überlappen nicht mehr (`Profil anpassen` bleibt rechts)",
+      "group": "Abgleich mit der Vorlage"
+    },
+    {
+      "state": "x",
+      "text": "Geändert: `crates/ui/src/settings.rs`, vier Sprachdateien, Katalog, `crates/ui/src/i18n.rs`",
+      "group": "Abgleich mit der Vorlage"
+    },
+    {
+      "state": " ",
+      "text": "Rechnungen wie die Vorlage",
+      "group": "Danach"
+    },
+    {
+      "state": " ",
+      "text": "Übrige Apps wie die Vorlage",
+      "group": "Danach"
+    },
+    {
+      "state": "x",
+      "text": "Liste ohne Modul-Hero, gemeinsame kompakte Werkzeugleiste",
+      "group": "Rechnungen (2026-12-03)"
+    },
+    {
+      "state": "x",
+      "text": "Statusfilter mit Zählern, Suche, Vorlagen, Neue Rechnung mit Icons",
+      "group": "Rechnungen (2026-12-03)"
+    },
+    {
+      "state": "x",
+      "text": "Journal mit sieben Spalten, Statusbadge, Fälligkeit, Öffnen, leerer Zustand",
+      "group": "Rechnungen (2026-12-03)"
+    },
+    {
+      "state": "x",
+      "text": "Status „Offen“ wie die Vorlage",
+      "group": "Rechnungen (2026-12-03)"
+    },
+    {
+      "state": "x",
+      "text": "Belege `20-invoices.png`, `21-invoices-list.png`, `22-invoice-detail.png`, `24-invoices-side-by-side.png`",
+      "group": "Rechnungen (2026-12-03)"
+    },
+    {
+      "state": " ",
+      "text": "XML-/FatturaPA-Import (kein Parser in Rust)",
+      "group": "Rechnungen (2026-12-03)"
+    },
+    {
+      "state": " ",
+      "text": "Hinweisband bei unvollständigen Stammdaten",
+      "group": "Rechnungen (2026-12-03)"
+    },
+    {
+      "state": " ",
+      "text": "Formularzeile bei 896 Punkten (Einzelpreis wird rechts abgeschnitten)",
+      "group": "Rechnungen (2026-12-03)"
+    },
+    {
+      "state": "x",
+      "text": "Hero mit Kachel, Titel, Untertitel, „Nachbestellen (Amazon)“ und „+ Neue Bestellung anlegen“",
+      "group": "Einkauf-Liste (2026-12-04)"
+    },
+    {
+      "state": "x",
+      "text": "2×2-KPI-Karten mit Icon-Kacheln und farbigen Werten",
+      "group": "Einkauf-Liste (2026-12-04)"
+    },
+    {
+      "state": "x",
+      "text": "Suche und Status-Chips mit Zählern in einer Werkzeugleiste",
+      "group": "Einkauf-Liste (2026-12-04)"
+    },
+    {
+      "state": "x",
+      "text": "Journal mit sieben Spalten, Zeilenaktionen und Warenkorb-Leerzustand",
+      "group": "Einkauf-Liste (2026-12-04)"
+    },
+    {
+      "state": "x",
+      "text": "Belege: `target/auth-final/30-purchases.png`, `31-purchases-filter-empty.png`,",
+      "group": "Einkauf-Liste (2026-12-04)"
+    },
+    {
+      "state": "x",
+      "text": "Prüfungen: `fmt`, Clippy `-D warnings`, `--lib purchases` 17, `--lib invoices` 14, `--lib i18n` 12,",
+      "group": "Einkauf-Liste (2026-12-04)"
+    },
+    {
+      "state": " ",
+      "text": "Offen: Amazon-Kanal, Lieferantenfilter der Vorlage, Formularfelder Datum/Betreff/Rabatt/SdI",
+      "group": "Einkauf-Liste (2026-12-04)"
+    },
+    {
+      "state": "x",
+      "text": "Zweiter Anmelde-Bildschirm entfernt: 260 ms Überblenden (`auth::desktop_fade`) in `gallery.rs` und",
+      "group": "Runde 83 — Anmeldung, Desktop, Leinwand"
+    },
+    {
+      "state": "x",
+      "text": "Browser-Leinwand bleibt auf dem Panel (`sync_canvas_size` setzt die CSS-Box auf `100%`, Backing über",
+      "group": "Runde 83 — Anmeldung, Desktop, Leinwand"
+    },
+    {
+      "state": "x",
+      "text": "Einrichtungs-Assistent speichert Sprache/Darstellung/Akzent als Konto-Vorlieben",
+      "group": "Runde 83 — Anmeldung, Desktop, Leinwand"
+    },
+    {
+      "state": "x",
+      "text": "Live im Browser: Assistent, Konto, Anmeldung, Desktop, Startmenü, Suche, Kontakte-App",
+      "group": "Runde 83 — Anmeldung, Desktop, Leinwand"
+    },
+    {
+      "state": "x",
+      "text": "Gates: `cargo fmt`, clippy ui+web `-D warnings`, `--lib` 486, `--test desktop_chrome` 7,",
+      "group": "Runde 83 — Anmeldung, Desktop, Leinwand"
+    },
+    {
+      "state": " ",
+      "text": "„Abmelden“ im Energie-Menü live prüfen: Klick im Vorschaufenster ohne Wirkung, Hover kam an",
+      "group": "Runde 83 — Anmeldung, Desktop, Leinwand"
+    },
+    {
+      "state": " ",
+      "text": "Einstellungen Abschnitt für Abschnitt durchklicken (Anzeige-Skalierung setzen, Speichern, Neustart)",
+      "group": "Runde 83 — Anmeldung, Desktop, Leinwand"
+    },
+    {
+      "state": " ",
+      "text": "Vorlieben-Korrektur neu bauen und im Browser mit einem frischen Konto gegenprüfen",
+      "group": "Runde 83 — Anmeldung, Desktop, Leinwand"
+    },
+    {
+      "state": "x",
+      "text": "Taskleiste: Rechtsklick auf einen angehefteten/laufenden Knopf öffnet ein Fenstermenü",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Menü über der Leiste verankert, damit es keinen Taskleisten-Knopf verdeckt; Leiste löscht es nur",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Alle Overlays von `Order::Tooltip` auf `Order::Foreground`: Tooltip-Flächen sind nicht",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Menüzeilen melden ihr Rechteck an den Parity-Hook (`menu-entry`), Tests klicken sie über die",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Neuer Test `crates/ui/tests/taskbar_menu.rs` (4): jede Aktion einmal am Fensterzustand geprüft,",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Live im Browser geprüft (Playwright, echte Maus): Pin-Menü, Escape, Startmenü verdrängt es,",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Gates: `cargo fmt`, Clippy ui+web `-D warnings`, `--lib` 497, `--test desktop_chrome` 9,",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Laufendes Fenster im Browser beobachtbar: `crates/web` zeichnet über `desktop_with_content` echte",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Sichtbares Fenster bietet im Taskleisten-Menü jetzt Fokussieren, Minimieren, Schließen",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Erstes Bild eines öffnenden Menüs sitzt richtig: Höhe vorab aus fester Zeilenhöhe, Fläche an der",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Escape verbraucht der Frame, solange das Menü offen ist — vorher schloss dieselbe Taste zusätzlich",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "`--test taskbar_menu` 6 Tests (neu: Fokussieren eines zweiten Fensters, erste Menülage, Escape",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Live im Release-Build (Playwright, echte Maus, 1440 × 900, DPR 2, hell und dunkel): Fenster über",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": " ",
+      "text": "Offen: dieselbe Kette im nativen Fenster von Hand prüfen",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Pin-Liste aus `PINNED_TASKBAR` lösen: `ShellState.taskbar_pins`, Leiste zeichnet daraus, Anheften/Ablösen im App-Menü (Leiste, Desktop-Kachel, Startmenü-Kachel) mit Trennlinie",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "„Vom Desktop entfernen“ blendet die Kachel über `IconGrid::hide` aus; das Startmenü-Menü bietet „Zum Desktop hinzufügen“",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "`DesktopLayout.taskbar_pins` (`Option<Vec<String>>`) und `hidden_icons`; Web-Host lädt sie nach dem Modulraster und speichert sie über `DesktopOutcome::taskbar_pins_changed`/`hidden_icons_changed`; das native Fenster speichert und lädt dieselben Felder",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Wandpapier-Upload im Browser: `crates/web/src/upload.rs` (verstecktes `<input type=file>`, `image/*`, `array_buffer()`,) dekodiert mit `decode_image_rgba` und speichert über `save_wallpaper`; Abbruch ändert nichts, ein noch nicht gemeldeter Dialog blockiert den nächsten Klick nicht",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Web-Host startet die Sitzung beim Anmeldeübergang (`begin_session`): vorher wurde `apply_user_session` bei einer normalen Anmeldung nie erreicht, Vorlieben/Hintergrund/Layout kamen nicht an",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Tests: `--test taskbar_menu` 11 (neu: Anheften/Ablösen am Leistenknopf mit Zustand und Flag, Entfernen/Wiederherstellen über Startmenü mit Flag), `--test desktop_chrome` 9 (Menüzeilen je Zustand, Kachel-Zeilen)",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Live im Release-Build (Playwright, echte Maus, Reload-Runden): Anheften → Knopf → Reload bleibt; Ablösen → weg → Reload bleibt weg; Entfernen → Kachel weg → Reload bleibt weg → Startmenü holt sie zurück; Upload → blaues Bild → Reload bleibt; Abbruch unverändert; alle Taskleisten-Knöpfe, Sprachchip und alle neun Wandpapier-Einträge ändern etwas",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": " ",
+      "text": "Offen: `+ Neuer Ordner` nur für die Sitzung, Icon-Positionen/Fenstergeometrie im Web-Host ungespeichert, natives Fenster von Hand prüfen",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Ordner reload-fest: Web-Host lädt/speichert `DesktopLayout.folders` (Dateien über `folder_id`), `folders_changed` schreibt die Liste, `+ Neuer Ordner` überlebt die erneute Anmeldung",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Ordnermenü „Vom Desktop entfernen“ + `DesktopLayout.hidden_folders`; die Desktop-Schleife überspringt verborgene Kacheln, das Wandpapier-Menü bietet „Verborgene Ordner einblenden“ nur bei Bedarf",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "`icon_positions` im Web-Host gespeichert (Ziehen/Anordnen), nach dem Reload wiederhergestellt; native Shell lädt/speichert dieselben Ordner- und Versteck-Felder",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Parity-Ziele für die Sonden: `folder`, `folder-tab`, `asset`, `modal-button`",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Tests: `--test taskbar_menu` 12 (neu: Ordner anlegen, Ordner verstecken, Wandpapier holt ihn zurück), `--test desktop_chrome` 9, `--test visual` 2",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Live (Playwright, echte Maus, Reload-Runden): Ordner anlegen → Reload → da; Datei in den Ordner → Reload → im selben Ordner; Ordner verstecken → Reload → weg → wieder eingeblendet; gezogene Kachel → Reload → gleiche Zelle; r98-Sonde (Anheften/Ablösen, Entfernen, Upload, Taskleisten-Knöpfe) weiter grün",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": " ",
+      "text": "Offen: natives Fenster von Hand prüfen; Fenstergeometrie im Browser bleibt absichtlich Sitzungssache",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Reiner Browser-Reload ohne Passwort: Sitzungs-Token in `sessionStorage`, `AuthState::resume` + `Store::find_user`; Sperren/Abmelden löscht das Token; Beleg in `probe-r99` (kein Login nach dem Reload)",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Leerer Ordnerbestand bleibt leer: nach „Ordner auflösen“ aller Ordner zeigt der Reload keinen Ordner, keinen Startzustand und keinen Default-Ordner; das Wandpapier-Menü bietet dann keinen Ordner-Eintrag an",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Desktop-Steuerleiste durchgeklickt: Minimieren, Vollbild, X → Shutdown-Screen; Reload startet die App in derselben Sitzung neu",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Fenstergröße/-position bleiben Sitzungssache — kein sichtbarer Eintrag verspricht ihre Fortdauer",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": " ",
+      "text": "Offen: natives Fenster von Hand prüfen; Fenstergeometrie im Browser absichtlich nicht persistiert",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Kalender öffnet beim Start den heutigen Monat: `AppointmentsState::default` liest `now_millis()` statt `SAMPLE_NOW_MS`; `seeded()` (Tests) und `capture_calendar` (Goldens) setzen den Beispielmonat ausdrücklich",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Widget-Karte „Tageskalender & Agenda“ übersetzt: `WidgetLabels` trägt lange Wochentage und kurze Monatsnamen in de/en/fr/es, Test `the_calendar_card_names_the_day_in_the_ui_language`",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Die 88 Goldens vollständig neu erzeugt und geprüft (`--test visual` 2, Update- und Prüflauf) — der in Runde 101 abgebrochene Lauf ist damit abgeschlossen",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": " ",
+      "text": "Offen: die übrigen Apps einzeln durchgehen (Rechnungen, Artikel, Kasse, Einkauf, Buchhaltung, Projekte, Berichte …)",
+      "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
+    },
+    {
+      "state": "x",
+      "text": "Jede App der Mission nativ gerendert (`socdof-ui-preview.exe <szene>`) und mit ihrem TS-Modul",
+      "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "Artikel: Liste über die volle Fensterbreite mit acht Spalten (Name, Artikelnummer, Kategorie,",
+      "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "Buchhaltung: Journal als sechsspaltige Tabelle über die volle Breite",
+      "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "Berichte: `format_hours` folgt der Sprache (`0,00 h` / `0.00 h`); Rechnungstabelle in voller",
+      "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "Berichte zeigten trotz drei Rechnungen Nullwerte: das Modul lädt mit der Frame-Uhr neu, der",
+      "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "Projekte, Flotte und Restaurant: Beträge über `Money::format_localized`, Stunden in der",
+      "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "Neue Vorschau-Szene `projects`, damit auch die Projektverwaltung ein natives Rendering hat",
+      "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "Gates: `cargo fmt --all -- --check`, Clippy `-p socdof-ui --all-targets -D warnings`,",
+      "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "Goldens bewusst neu: `light|dark-{de,en,fr,es}-reports.txt`",
+      "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "Belege `docs/artifacts/gui-parity/r103-{invoices,products,pos,purchases,accounting,reports,app-store,settings-general,projects}-{light,dark}.png`",
+      "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
+    },
+    {
+      "state": " ",
+      "text": "App Store: Farbverlaufs-Hero mit den drei Kennzahlen (Apps/Aktiv/Pakete) und der Umschalter",
+      "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
+    },
+    {
+      "state": " ",
+      "text": "Artikel: Bild, Spalte „An Kunden vergeben“ und die Aktionsknöpfe der Vorlage",
+      "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
+    },
+    {
+      "state": " ",
+      "text": "Browser-Bundle bleibt auf Runde 101 (kein wasm-C-Compiler für `sqlite-wasm-rs`)",
+      "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "App Store: Farbverlaufs-Kopffeld (Mesh aus slate-950/indigo-950/slate-900) mit Titel,",
+      "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "App Store: Umschalter `Alle Apps (20)` / `App-Pakete (4)` im Modulzustand (`AppStoreTab`),",
+      "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "App Store: vier Pakete im Core (`app_store::BUNDLES` — Schule, Handel/ERP, Gastronomie, Office)",
+      "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "App Store: Paketkarte zeigt Modulzustände (`Kalender · Aktiv`), Fortschritt `3 / 5` und",
+      "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "28 neue Keys in de/en/fr/es (Hero, Tabs, Kennzahlen, vier Pakete, Leerzustände), Katalog 3.154",
+      "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "Neue Vorschau-Szene `app-store-bundles`",
+      "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "Artikel: zehn Spalten wie `ProductsModule.tsx` — Bild (Emoji-Kachel), Name, Artikelnummer,",
+      "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "Artikel: `An Kunden vergeben` aus den echten Kassiervorgängen (`ProductsState.sold`, neu",
+      "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "Artikel: Aktionsknöpfe Bearbeiten, Bestand buchen, Duplizieren, Löschen (Icons mit Tooltip,",
+      "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "Tests: `bundles_cover_catalogue_modules_and_install_through_the_store`,",
+      "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "Belege `docs/artifacts/gui-parity/r104-{products,app-store,app-store-bundles}-{light,dark}.png`",
+      "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
+    },
+    {
+      "state": " ",
+      "text": "App Store: Kartenaktionen je Modul (Öffnen, An Desktop/Taskleiste anheften) und",
+      "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
+    },
+    {
+      "state": " ",
+      "text": "Artikel: echtes Produktbild statt Emoji; `An Kunden vergeben` aus Rechnungspositionen, sobald",
+      "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
+    }
+  ],
+  "history": [
+    "18:40 App Store mit Kopffeld, Umschalter und vier installierbaren Paketen; Artikelliste mit allen zehn Spalten, Kundenzuordnung aus echten Kassenverkäufen und Aktionsknöpfen — hell und dunkel belegt, alle Prüfläufe grün",
+    "17:20 Die neun Einzel-Apps verglichen und vier Fehler behoben: Artikelliste mit acht Spalten, Buchhaltung in voller Breite, deutsche Stunden und echte Zahlen in den Berichten, Komma-Beträge in Projekten, Flotte und Restaurant; alle Prüfläufe grün",
+    "13:45 App Store, Einstellungen, Dashboard, Kontakte, Kalender und Handbuch geöffnet: alle Fenster jetzt in der Größe der alten Version, Inhalte bleiben im Fenster, Startmenü schließt, Handbuch mit echten Texten in vier Sprachen",
+    "12:45 Ein einfaches Neuladen der Seite bleibt jetzt in derselben Anmeldung — kein Passwort mehr nötig, und der Desktop steht samt Ordner, Datei und verborgener Kachel wieder da; auch ein leerer Desktop bleibt leer",
+    "12:15 Ordner anlegen, Datei hineinlegen, Ordner ausblenden und Kachel verschieben überleben jetzt ein Neuladen",
+    "11:50 Anheften/Ablösen, „Vom Desktop entfernen“ und Wandpapier-Upload überleben Neuladen; alle Taskleisten-Knöpfe und Wandpapier-Einträge wirken, Anmelden lädt die Kontovorlieben wieder",
+    "10:55 Rechtsklick auf Kacheln und Startmenü-Kacheln öffnet das Fenstermenü am Mauszeiger, Vollbild wirkt im Browser — in hell und dunkel durchgeklickt",
+    "17:26 Rechtsklick auf laufende Apps belegt: echte Fenster im Browser, Fokussieren/Minimieren/Wiederherstellen/Schließen ändern den Zustand, Menü sitzt sofort richtig, Escape lässt das Fenster stehen",
+    "16:30 Rechtsklick-Menüs repariert: Taskleisten-Knopf zeigt sein Fenstermenü, alle Overlays nehmen Klicks an, Menüzeilen im Test abgedeckt",
+    "15:25 Rechtsklick-Menü, Sprachwahl und Lautsprecher wieder bedienbar: Menü weicht dem Startmenü, Sprachkarte öffnet auch ohne offenes Fenster, Ton lässt sich umschalten",
+    "14:25 Anmeldung im Browser durchgeklickt: Ladebild, dann direkt der Desktop; das Raster steht in zwei Spalten, die Taskbar ist ganz im Bild",
+    "07:35 Desktop bei 1440 × 900 mit Skalierung 2, 1280 × 800 und 720 × 520 abgelichtet: Raster in seinen Spalten, Taskbar ganz im Bild, Anmeldung landet weiter sofort auf dem Desktop",
+    "07:45 Anmeldung springt nicht mehr in die Konto-Karte um: das Anmeldebild zeichnet das Formular, das nächste Bild ist der Desktop; zwei neue Tests prüfen es",
+    "20:55 Personalisierung, Werksreset und Theme-Wechsel belegt; Schriftgröße von Zoom auf Textskalierung umgestellt, weil der Zoom im Browser Taskbar und Fenster aus dem Bild schob",
+    "18:30 Einstellungen im Browser durchgespielt: Anzeige, Ton und Strg+K belegt, Neuladen hält alles"
+  ],
+  "updated": "07.12., 18:31"
+};</script>
+  <script>
+    const data = window.STATUS || {};
+    document.title = data.title ? `${data.title} – Status` : 'Status';
+    document.getElementById('title').textContent = data.title || 'Mein Projekt';
+    document.getElementById('updated').textContent = data.updated ? `Stand ${data.updated}` : '';
+    document.getElementById('topic').textContent = data.mainTopic || 'Noch kein Hauptthema.';
+    document.getElementById('flash').textContent = data.flash || 'Noch keine Notiz.';
+    document.getElementById('stand').textContent = data.stand || 'Noch keine Zusammenfassung.';
+
+    const mark = (state) => {
+      if (state === 'x') return ['done', '✓'];
+      if (state === '~') return ['doing', '▶'];
+      return ['todo', '○'];
+    };
+
+    const subtasks = Array.isArray(data.subtasks) ? data.subtasks : [];
+    const sublist = document.getElementById('subtasks');
+    if (!subtasks.length) {
+      const empty = document.createElement('li');
+      empty.className = 'empty';
+      empty.textContent = 'Noch keine kleinen Schritte eingetragen.';
+      sublist.append(empty);
+    }
+    for (const task of subtasks) {
+      const item = document.createElement('li');
+      const [state, symbol] = mark(task.state);
+      item.className = state;
+      const icon = document.createElement('span');
+      icon.className = 'mark';
+      icon.textContent = symbol;
+      const text = document.createElement('span');
+      text.textContent = task.text;
+      item.append(icon, text);
+      sublist.append(item);
+    }
+
+    const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+    const done = tasks.filter((task) => task.state === 'x').length;
+    const percent = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
+    document.getElementById('count').textContent = `${done} von ${tasks.length} erledigt (${percent} %)`;
+    document.getElementById('bar').style.width = `${percent}%`;
+
+    const tasklist = document.getElementById('tasks');
+    if (!tasks.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'Noch keine Aufgaben eingetragen.';
+      tasklist.append(empty);
+    }
+    const grouped = new Map();
+    for (const task of tasks) {
+      const key = task.group || '';
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(task);
+    }
+    for (const [groupName, items] of grouped) {
+      if (groupName) {
+        const caption = document.createElement('div');
+        caption.className = 'group';
+        caption.textContent = groupName;
+        tasklist.append(caption);
+      }
+      const list = document.createElement('ul');
+      list.className = 'tasks';
+      tasklist.append(list);
+      for (const task of items) {
+        const item = document.createElement('li');
+        const [state, symbol] = mark(task.state);
+        item.className = state;
+        const icon = document.createElement('span');
+        icon.className = 'mark';
+        icon.textContent = symbol;
+        const text = document.createElement('span');
+        text.textContent = task.text;
+        item.append(icon, text);
+        list.append(item);
+      }
+    }
+
+    const history = (Array.isArray(data.history) ? data.history : []).slice(0, 15);
+    const log = document.getElementById('history');
+    if (!history.length) {
+      const empty = document.createElement('div');
+      empty.className = 'entry';
+      empty.textContent = 'Noch nichts passiert.';
+      log.append(empty);
+    }
+    for (const entry of history) {
+      const row = document.createElement('div');
+      row.className = 'entry';
+      row.textContent = entry;
+      log.append(row);
+    }
+  </script>
+</body>
+</html>

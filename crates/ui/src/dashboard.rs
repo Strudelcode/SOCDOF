@@ -6,7 +6,10 @@
 //! always agree. Every label comes from the catalogue, every control registers in the shared
 //! [`FocusState`].
 
-use egui::{Context, RichText};
+use egui::{
+    Align, Context, FontId, Layout, Pos2, Rect, RichText, Rounding, Sense, Stroke, Vec2,
+    WidgetInfo, WidgetType,
+};
 use socdof_core::date;
 use socdof_core::domain::invoice::InvoiceStatus;
 use socdof_core::domain::permission::{AppModule, ALL_MODULES};
@@ -15,11 +18,17 @@ use socdof_core::store::dashboard::{
     summarize, DashboardCounts, DashboardSummary, InvoiceOverview, LowStockRow,
 };
 
-use crate::components::{badge, button, card, empty_state, tabs, ButtonVariant, Tone};
-use crate::focus::FocusState;
+use crate::components::{badge, button, card_padded, empty_state, ButtonVariant, Tone};
+use crate::controls::{date_field, DateFieldLabels, DateFieldState};
+use crate::focus::{focus_ring, FocusState};
 use crate::i18n::UiTexts;
+use crate::icons::Icon;
 use crate::theme::Theme;
-use crate::tokens::{FONT_SMALL, FONT_TITLE};
+use crate::tokens::{
+    with_alpha, FONT_BODY, FONT_SMALL, FONT_TITLE, RADIUS_CARD, RADIUS_CONTROL,
+    SETTINGS_CARD_PADDING, SETTINGS_FIELD_STACK, SETTINGS_GROUP_GAP, SETTINGS_ROW_GAP,
+    SETTINGS_SECTION_GAP,
+};
 
 /// Fixed timestamp of the sample data, so the gallery and the golden snapshots stay deterministic.
 pub const SAMPLE_NOW_MS: i64 = 1_794_052_800_000; // 2026-11-07 12:00 UTC
@@ -33,25 +42,38 @@ pub enum Period {
     /// Every stored document.
     #[default]
     All,
+    /// The current calendar day.
+    Today,
     /// Current calendar month.
     Month,
     /// Current calendar quarter.
     Quarter,
     /// Current calendar year.
     Year,
+    /// Free range chosen with the two date fields.
+    Custom,
 }
 
 impl Period {
     /// Every period in display order.
-    pub const ALL: [Period; 4] = [Period::All, Period::Month, Period::Quarter, Period::Year];
+    pub const ALL: [Period; 6] = [
+        Period::All,
+        Period::Today,
+        Period::Month,
+        Period::Quarter,
+        Period::Year,
+        Period::Custom,
+    ];
 
     /// Position in the tab bar.
     pub fn index(self) -> usize {
         match self {
             Period::All => 0,
-            Period::Month => 1,
-            Period::Quarter => 2,
-            Period::Year => 3,
+            Period::Today => 1,
+            Period::Month => 2,
+            Period::Quarter => 3,
+            Period::Year => 4,
+            Period::Custom => 5,
         }
     }
 
@@ -64,9 +86,11 @@ impl Period {
     pub fn label_key(self) -> &'static str {
         match self {
             Period::All => "dashboard_period_all",
+            Period::Today => "dashboard_period_today",
             Period::Month => "dashboard_period_month",
             Period::Quarter => "dashboard_period_quarter",
             Period::Year => "dashboard_period_year",
+            Period::Custom => "dashboard_period_custom",
         }
     }
 
@@ -74,7 +98,13 @@ impl Period {
     pub fn range(self, now: i64) -> (i64, i64) {
         let (year, month, _) = date::civil_from_millis(now);
         match self {
-            Period::All => (i64::MIN, i64::MAX),
+            // The free range is resolved by `DashboardState::summary` from its two fields.
+            Period::All | Period::Custom => (i64::MIN, i64::MAX),
+            Period::Today => {
+                let (year, month, day) = date::civil_from_millis(now);
+                let start = date::start_of_month_ms(year, month) + (day as i64 - 1) * 86_400_000;
+                (start, start + 86_400_000)
+            }
             Period::Month => {
                 let (next_year, next_month) = if month == 12 {
                     (year + 1, 1)
@@ -121,10 +151,16 @@ pub enum DashboardAction {
     OpenAccounting,
     /// Open the purchase orders.
     OpenPurchases,
+    /// Open the stock journal with the goods-receipt booking.
+    OpenStock,
     /// Open the point of sale.
     OpenPos,
     /// Open the calendar.
     OpenCalendar,
+    /// Open the invoice list.
+    OpenInvoices,
+    /// Open the product list.
+    OpenProducts,
     /// Open the settings screen.
     OpenSettings,
     /// Open the user management screen.
@@ -139,12 +175,13 @@ pub enum DashboardAction {
 
 impl DashboardAction {
     /// Every action in display order.
-    pub const ALL: [DashboardAction; 12] = [
+    pub const ALL: [DashboardAction; 13] = [
         DashboardAction::NewContact,
         DashboardAction::NewProduct,
         DashboardAction::NewInvoice,
         DashboardAction::OpenAccounting,
         DashboardAction::OpenPurchases,
+        DashboardAction::OpenStock,
         DashboardAction::OpenPos,
         DashboardAction::OpenCalendar,
         DashboardAction::OpenSettings,
@@ -162,8 +199,11 @@ impl DashboardAction {
             DashboardAction::NewInvoice => Some(AppModule::Invoices),
             DashboardAction::OpenAccounting => Some(AppModule::Accounting),
             DashboardAction::OpenPurchases => Some(AppModule::Purchases),
+            DashboardAction::OpenStock => Some(AppModule::Products),
             DashboardAction::OpenPos => Some(AppModule::Pos),
             DashboardAction::OpenCalendar => Some(AppModule::Calendar),
+            DashboardAction::OpenInvoices => Some(AppModule::Invoices),
+            DashboardAction::OpenProducts => Some(AppModule::Products),
             DashboardAction::OpenSettings => Some(AppModule::Settings),
             DashboardAction::ManageUsers => Some(AppModule::Users),
             DashboardAction::OpenEditor => Some(AppModule::Editor),
@@ -179,8 +219,11 @@ impl DashboardAction {
             DashboardAction::NewInvoice => "dashboard_action_invoice",
             DashboardAction::OpenAccounting => "dashboard_action_accounting",
             DashboardAction::OpenPurchases => "dashboard_action_purchases",
+            DashboardAction::OpenStock => "dashboard_action_stock",
             DashboardAction::OpenPos => "dashboard_action_pos",
             DashboardAction::OpenCalendar => "dashboard_action_calendar",
+            DashboardAction::OpenInvoices => "dashboard_action_invoices",
+            DashboardAction::OpenProducts => "dashboard_action_products",
             DashboardAction::OpenSettings => "dashboard_action_settings",
             DashboardAction::ManageUsers => "dashboard_action_users",
             DashboardAction::OpenEditor => "dashboard_action_editor",
@@ -217,6 +260,11 @@ impl DashboardData {
             invoices,
             low_stock,
         }
+    }
+
+    /// Key figures of an explicit half-open range, used by the free period.
+    pub fn summary_between(&self, from: i64, to: i64, _now: i64) -> DashboardSummary {
+        summarize(&self.invoices, &self.counts, from, to)
     }
 
     /// Key figures for a period.
@@ -287,6 +335,8 @@ impl DashboardData {
                 inventory_cost: Money::from_cents(128_400),
                 inventory_retail: Money::from_cents(246_900),
                 upcoming_appointments: 3,
+                pos_sales: Money::from_cents(98_400),
+                pos_count: 4,
             },
             invoices,
             low_stock,
@@ -316,6 +366,14 @@ fn sample_invoice(
 pub struct DashboardState {
     /// Selected period of the key figures.
     pub period: Period,
+    /// Start of the free range, `TT.MM.JJJJ`; empty means open.
+    pub custom_from: String,
+    /// End of the free range, `TT.MM.JJJJ`; empty means open.
+    pub custom_to: String,
+    /// Calendar popup of the start field.
+    pub from_date: DateFieldState,
+    /// Calendar popup of the end field.
+    pub to_date: DateFieldState,
     /// Loaded data.
     pub data: DashboardData,
     /// Modules enabled in the App Store; controls which quick actions are shown.
@@ -331,6 +389,10 @@ impl DashboardState {
     pub fn new(data: DashboardData) -> Self {
         Self {
             period: Period::default(),
+            custom_from: String::new(),
+            custom_to: String::new(),
+            from_date: DateFieldState::default(),
+            to_date: DateFieldState::default(),
             data,
             active_modules: ALL_MODULES.to_vec(),
             action: None,
@@ -340,6 +402,13 @@ impl DashboardState {
 
     /// Key figures of the selected period.
     pub fn summary(&self, now: i64) -> DashboardSummary {
+        if self.period == Period::Custom {
+            let from = parse_custom_day(&self.custom_from).unwrap_or(i64::MIN);
+            let to = parse_custom_day(&self.custom_to)
+                .map(|day| day + 86_400_000)
+                .unwrap_or(i64::MAX);
+            return self.data.summary_between(from, to, now);
+        }
         self.data.summary(self.period, now)
     }
 
@@ -377,6 +446,29 @@ impl DashboardState {
     }
 }
 
+/// Reads a free-range day written `TT.MM.JJJJ` into Unix milliseconds.
+fn parse_custom_day(text: &str) -> Option<i64> {
+    let mut parts = text.trim().split('.');
+    let day: u32 = parts.next()?.parse().ok()?;
+    let month: u32 = parts.next()?.parse().ok()?;
+    let year: i64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let millis = date::days_from_civil(year, month, day) * 86_400_000;
+    (date::civil_from_millis(millis) == (year, month, day)).then_some(millis)
+}
+
+/// Translated labels of the dashboard date pickers.
+fn date_labels(texts: &UiTexts) -> DateFieldLabels<'_> {
+    DateFieldLabels {
+        weekdays: texts.weekday_names(),
+        months: texts.month_names(),
+        previous: texts.get("calendar_previous"),
+        next: texts.get("calendar_next"),
+    }
+}
+
 /// Catalogue key of an invoice status.
 fn status_key(status: InvoiceStatus) -> &'static str {
     match status {
@@ -398,30 +490,1008 @@ fn status_tone(status: InvoiceStatus) -> Tone {
     }
 }
 
-fn kpi_card(ui: &mut egui::Ui, theme: &Theme, label: &str, value: &str, hint: &str, tone: Tone) {
-    card(ui, theme, |ui| {
-        // The card fills its column; a fixed minimum width used to push the row past the window.
-        let column = ui.available_width().max(96.0);
-        ui.set_min_width(column);
+/// Inner padding of a dashboard card: the reference uses `p-4 sm:p-5` for tiles and `p-6` for the
+/// two list cards, so the compact panel stays at 16 and every wider tile at 20.
+fn tile_padding(ui: &egui::Ui) -> f32 {
+    if ui.available_width() < crate::components::FORM_STACK_WIDTH {
+        16.0
+    } else {
+        20.0
+    }
+}
+
+/// Paints the tinted icon tile the reference puts beside a card title.
+fn icon_chip(ui: &mut egui::Ui, icon: Icon, size: f32, glyph: f32, color: egui::Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    ui.painter().rect_filled(
+        rect,
+        egui::Rounding::same(size * 0.3),
+        with_alpha(color, 26),
+    );
+    icon.draw(
+        ui.painter(),
+        Rect::from_center_size(rect.center(), Vec2::splat(glyph)),
+        color,
+        1.7,
+    );
+}
+
+/// Short date of an invoice row (`03.12.2026`), the format the reference prints under the number.
+fn short_date(millis: i64) -> String {
+    let (year, month, day) = date::civil_from_millis(millis);
+    format!("{day:02}.{month:02}.{year}")
+}
+
+/// Diagonal arrow at the end of a KPI card, like the reference's `ArrowUpRight`.
+const ARROW: &str = "\u{2197}";
+
+/// One period chip of the segmented control. Returns true when it was activated.
+fn period_chip(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    texts: &UiTexts,
+    period: Period,
+    selected: bool,
+) -> bool {
+    let id = egui::Id::new(("dashboard-period", period.index()));
+    let focused = focus.register(id);
+    let color = if selected {
+        theme.accent.base
+    } else {
+        theme.palette.text_muted
+    };
+    let galley = ui.painter().layout_no_wrap(
+        texts.get(period.label_key()).to_owned(),
+        FontId::new(12.0, crate::theme::semibold()),
+        color,
+    );
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(galley.size().x + 20.0, 28.0), Sense::click());
+    if response.clicked() {
+        focus.set_focus(Some(id));
+    }
+    if selected {
+        ui.painter().rect(
+            rect,
+            egui::Rounding::same(8.0),
+            theme.palette.surface,
+            egui::Stroke::new(1.0_f32, theme.palette.border),
+        );
+    } else if response.hovered() || focused {
+        ui.painter().rect_filled(
+            rect,
+            egui::Rounding::same(8.0),
+            with_alpha(theme.palette.text, 8),
+        );
+    }
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, color);
+    if focused {
+        focus_ring(ui, theme, rect);
+    }
+    crate::parity::record("dashboard-period", &period.index().to_string(), rect);
+    let activated = response.clicked() || focus.activate(id);
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, texts.get(period.label_key())));
+    response.on_hover_text(texts.get(period.label_key()));
+    activated
+}
+
+/// Width the period chips occupy, so the desktop header can push them to the right edge without
+/// reversing their order the way a right-to-left layout would.
+fn period_chips_width(ui: &egui::Ui, texts: &UiTexts) -> f32 {
+    let font = FontId::new(12.0, crate::theme::semibold());
+    let mut width = 8.0;
+    for period in Period::ALL {
+        let galley = ui.painter().layout_no_wrap(
+            texts.get(period.label_key()).to_owned(),
+            font.clone(),
+            ui.visuals().text_color(),
+        );
+        width += galley.size().x + 20.0 + 2.0;
+    }
+    width
+}
+
+/// The segmented period control of the reference (`bg-slate-100 p-1 rounded-xl`).
+fn period_chips(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    texts: &UiTexts,
+    selected: Period,
+) -> Option<Period> {
+    let mut chosen = None;
+    egui::Frame::none()
+        .fill(theme.palette.surface_muted)
+        .rounding(egui::Rounding::same(12.0))
+        .inner_margin(egui::Margin::same(4.0))
+        .show(ui, |ui| {
+            // One row like the reference, which scrolls instead of wrapping on phone widths.
+            egui::ScrollArea::horizontal()
+                .id_source("dashboard-period-scroll")
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        for period in Period::ALL {
+                            if period_chip(ui, theme, focus, texts, period, period == selected) {
+                                chosen = Some(period);
+                            }
+                        }
+                    });
+                });
+        });
+    chosen
+}
+
+/// Title block of the reference dashboard: heading, subtitle and the period control on one row,
+/// separated from the cards by a hairline.
+fn page_header(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut DashboardState,
+) -> Option<Period> {
+    let mut chosen = None;
+    let wide = ui.available_width() >= crate::components::FORM_STACK_WIDTH;
+    let subtitle = texts.get("dashboard_subtitle").to_string();
+    if wide {
+        ui.horizontal(|ui| {
+            let width = (ui.available_width() - 320.0).max(200.0);
+            ui.vertical(|ui| {
+                ui.set_max_width(width);
+                heading(ui, theme, texts, &subtitle, true);
+            });
+            let chips = period_chips_width(ui, texts);
+            ui.add_space((ui.available_width() - chips).max(0.0));
+            if let Some(period) = period_chips(ui, theme, focus, texts, state.period) {
+                chosen = Some(period);
+            }
+        });
+    } else {
+        ui.vertical(|ui| {
+            ui.set_max_width(ui.available_width());
+            heading(ui, theme, texts, &subtitle, false);
+            ui.add_space(SETTINGS_ROW_GAP);
+            if let Some(period) = period_chips(ui, theme, focus, texts, state.period) {
+                chosen = Some(period);
+            }
+        });
+    }
+    if state.period == Period::Custom {
+        ui.add_space(SETTINGS_ROW_GAP);
+        custom_dates(ui, theme, focus, texts, state);
+    }
+    ui.add_space(SETTINGS_ROW_GAP);
+    let (rule, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+    ui.painter()
+        .rect_filled(rule, egui::Rounding::same(0.0), theme.palette.border);
+    chosen
+}
+
+/// The two custom-period date fields, stacked on phone widths like the reference.
+#[allow(clippy::too_many_arguments)]
+fn custom_dates(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    texts: &UiTexts,
+    state: &mut DashboardState,
+) {
+    let labels = date_labels(texts);
+    let from_label = texts.get("dashboard_date_start").to_string();
+    let to_label = texts.get("dashboard_date_end").to_string();
+    if ui.available_width() < 560.0 {
+        let width = ui.available_width();
+        ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(width);
+            date_field(
+                ui,
+                theme,
+                focus,
+                &mut state.from_date,
+                &mut state.custom_from,
+                &from_label,
+                "TT.MM.JJJJ",
+                &labels,
+            );
+        });
+        ui.add_space(SETTINGS_ROW_GAP);
+        ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(width);
+            date_field(
+                ui,
+                theme,
+                focus,
+                &mut state.to_date,
+                &mut state.custom_to,
+                &to_label,
+                "TT.MM.JJJJ",
+                &labels,
+            );
+        });
+        return;
+    }
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(Vec2::new(170.0, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(170.0);
+            date_field(
+                ui,
+                theme,
+                focus,
+                &mut state.from_date,
+                &mut state.custom_from,
+                &from_label,
+                "TT.MM.JJJJ",
+                &labels,
+            );
+        });
+        ui.add_space(8.0);
         ui.label(
-            RichText::new(label)
+            RichText::new(texts.get("dashboard_date_to"))
                 .size(FONT_SMALL)
                 .color(theme.palette.text_muted),
         );
-        ui.label(
-            RichText::new(value)
-                .size(FONT_TITLE)
-                .strong()
-                .color(tone.color(theme)),
-        );
-        ui.label(
-            RichText::new(hint)
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-        );
+        ui.add_space(8.0);
+        ui.allocate_ui_with_layout(Vec2::new(170.0, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(170.0);
+            date_field(
+                ui,
+                theme,
+                focus,
+                &mut state.to_date,
+                &mut state.custom_to,
+                &to_label,
+                "TT.MM.JJJJ",
+                &labels,
+            );
+        });
     });
 }
-/// Renders the dashboard into the context.
+
+/// Heading and subtitle of the page header.
+fn heading(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, subtitle: &str, truncate: bool) {
+    // The reference title wraps on a narrow page; the one-line ellipsis is only for the desktop row
+    // that shares its width with the period control.
+    ui.add(
+        egui::Label::new(
+            RichText::new(texts.get("dashboard_title"))
+                .size(20.0)
+                .family(crate::theme::semibold())
+                .color(theme.palette.text),
+        )
+        .truncate(truncate),
+    );
+    ui.add(
+        egui::Label::new(
+            RichText::new(subtitle)
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        )
+        .truncate(truncate),
+    );
+}
+
+/// Static description of one KPI card.
+struct KpiCard<'a> {
+    id: &'static str,
+    label: &'a str,
+    value: String,
+    /// Small unit printed after the value (`aktive Artikel`).
+    suffix: Option<&'a str>,
+    hint: String,
+    /// Colour of the value; `None` keeps the strong text colour like the reference, which only
+    /// paints the receivables amber.
+    value_tone: Option<Tone>,
+    hint_tone: Tone,
+    /// Small mark in front of the hint (`CheckCircle2`/`Receipt` of the reference).
+    hint_icon: Option<Icon>,
+    /// Colour of the icon tile; the reference tints the cash and stock tiles amber.
+    icon_tone: Tone,
+    icon: Icon,
+    action: DashboardAction,
+}
+
+/// Paints the small mark in front of a KPI hint: a checked circle for `Icon::Check`, the bare glyph
+/// otherwise.
+fn hint_mark(ui: &mut egui::Ui, icon: Icon, color: egui::Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+    if icon == Icon::Check {
+        ui.painter()
+            .circle_stroke(rect.center(), 5.5, egui::Stroke::new(1.2_f32, color));
+        Icon::Check.draw(
+            ui.painter(),
+            Rect::from_center_size(rect.center(), Vec2::splat(7.0)),
+            color,
+            1.7,
+        );
+    } else {
+        icon.draw(
+            ui.painter(),
+            Rect::from_center_size(rect.center(), Vec2::splat(11.0)),
+            color,
+            1.6,
+        );
+    }
+}
+
+/// One clickable KPI card: label and icon tile, value, hint. The whole card is the target, like the
+/// reference's `onClick` cards, and it says so with the pointer and a focus ring.
+fn kpi_card(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    kpi: &KpiCard<'_>,
+    action: &mut Option<DashboardAction>,
+) {
+    let padding = tile_padding(ui);
+    let inner = card_padded(ui, theme, padding, |ui| {
+        ui.horizontal(|ui| {
+            let width = (ui.available_width() - 40.0).max(40.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(width, 24.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(kpi.label)
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                        )
+                        .truncate(true),
+                    );
+                },
+            );
+            ui.add_space((ui.available_width() - 32.0).max(0.0));
+            icon_chip(ui, kpi.icon, 32.0, 16.0, kpi.icon_tone.color(theme));
+        });
+        // `mt-2.5` between the label row and the value, `mt-2` between value and hint.
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(kpi.value.as_str())
+                        .size(FONT_TITLE)
+                        .family(crate::theme::mono_bold())
+                        .color(
+                            kpi.value_tone
+                                .map_or(theme.palette.text, |tone| tone.color(theme)),
+                        ),
+                )
+                .truncate(true),
+            );
+            if let Some(suffix) = kpi.suffix {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(suffix)
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    )
+                    .truncate(true),
+                );
+            }
+        });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let hint_color = kpi.hint_tone.color(theme);
+            let mark_width = if kpi.hint_icon.is_some() { 18.0 } else { 0.0 };
+            let arrow_width = 14.0;
+            let width = (ui.available_width() - arrow_width - mark_width).max(40.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(width, 16.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    if let Some(icon) = kpi.hint_icon {
+                        hint_mark(ui, icon, hint_color);
+                        ui.add_space(4.0);
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(kpi.hint.as_str())
+                                .size(FONT_SMALL)
+                                .color(hint_color),
+                        )
+                        .truncate(true),
+                    );
+                },
+            );
+            ui.add_space((ui.available_width() - arrow_width).max(0.0));
+            ui.add(
+                egui::Label::new(
+                    RichText::new(ARROW)
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                )
+                .truncate(true),
+            );
+        });
+    });
+    let rect = inner.response.rect;
+    let id = egui::Id::new(("dashboard-kpi", kpi.id));
+    let focused = focus.register(id);
+    let response = ui.interact(rect, id, Sense::click());
+    if response.clicked() {
+        focus.set_focus(Some(id));
+    }
+    if response.hovered() || focused {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        ui.painter().rect_stroke(
+            rect.shrink(0.5),
+            egui::Rounding::same(RADIUS_CARD),
+            egui::Stroke::new(1.0_f32, theme.accent.border),
+        );
+    }
+    if focused {
+        focus_ring(ui, theme, rect);
+    }
+    crate::parity::record("dashboard-kpi", kpi.id, rect);
+    let activated = response.clicked() || focus.activate(id);
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, kpi.label));
+    response.on_hover_text(kpi.hint.clone());
+    if activated {
+        *action = Some(kpi.action);
+    }
+}
+
+/// Small text link in a card header (`Alle Rechnungen ›`), reported when activated.
+fn card_link(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    id: &'static str,
+    label: &str,
+    color: egui::Color32,
+) -> bool {
+    let widget_id = egui::Id::new(("dashboard-link", id));
+    let focused = focus.register(widget_id);
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        FontId::new(FONT_SMALL, crate::theme::semibold()),
+        color,
+    );
+    let arrow_galley = ui.painter().layout_no_wrap(
+        "›".to_owned(),
+        FontId::new(11.0, crate::theme::semibold()),
+        color,
+    );
+    let width = galley.size().x + 4.0 + arrow_galley.size().x + 16.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::click());
+    if response.clicked() {
+        focus.set_focus(Some(widget_id));
+    }
+    let text_pos = Pos2::new(rect.left() + 4.0, rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(text_pos, galley, color);
+    ui.painter().galley(
+        Pos2::new(
+            text_pos.x + width - arrow_galley.size().x - 8.0,
+            rect.center().y - arrow_galley.size().y / 2.0,
+        ),
+        arrow_galley,
+        color,
+    );
+    if response.hovered() || focused {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        let underline = Rect::from_min_size(
+            Pos2::new(text_pos.x, rect.bottom() - 6.0),
+            Vec2::new(width - 22.0, 1.0),
+        );
+        ui.painter()
+            .rect_filled(underline, egui::Rounding::same(0.5), color);
+    }
+    if focused {
+        focus_ring(ui, theme, rect);
+    }
+    crate::parity::record("dashboard-link", id, rect);
+    let activated = response.clicked() || focus.activate(widget_id);
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
+    response.on_hover_text(label);
+    activated
+}
+
+/// Header of a list card: icon tile, title and subtitle, an optional link on the right, hairline.
+fn list_header(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    icon: Icon,
+    title: &str,
+    subtitle: &str,
+    link: Option<(&'static str, &str, egui::Color32)>,
+) -> bool {
+    let mut activated = false;
+    let link_width = link
+        .as_ref()
+        .map(|(_, label, _)| label.chars().count() as f32 * 6.5 + 30.0)
+        .unwrap_or(0.0);
+    ui.horizontal(|ui| {
+        icon_chip(ui, icon, 36.0, 18.0, theme.accent.base);
+        ui.add_space(SETTINGS_ROW_GAP);
+        let width = (ui.available_width() - link_width).max(100.0);
+        ui.allocate_ui_with_layout(
+            Vec2::new(width, 36.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(title)
+                            .size(FONT_BODY)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text),
+                    )
+                    .truncate(true),
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(subtitle)
+                            .size(11.0)
+                            .color(theme.palette.text_muted),
+                    )
+                    .truncate(true),
+                );
+            },
+        );
+        if let Some((id, label, color)) = link {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                activated = card_link(ui, theme, focus, id, label, color);
+            });
+        }
+    });
+    ui.add_space(SETTINGS_ROW_GAP);
+    let (rule, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+    ui.painter()
+        .rect_filled(rule, egui::Rounding::same(0.0), theme.palette.border);
+    ui.add_space(SETTINGS_ROW_GAP);
+    activated
+}
+
+/// Full width footer action of a list card (`w-full py-2.5 rounded-xl`).
+fn footer_button(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    id: &'static str,
+    label: &str,
+) -> bool {
+    let widget_id = egui::Id::new(("dashboard-footer", id));
+    let focused = focus.register(widget_id);
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::click());
+    if response.clicked() {
+        focus.set_focus(Some(widget_id));
+    }
+    let hot = response.hovered() || focused;
+    ui.painter().rect(
+        rect,
+        egui::Rounding::same(RADIUS_CONTROL),
+        if hot {
+            theme.accent.light
+        } else {
+            theme.palette.surface_muted
+        },
+        egui::Stroke::new(1.0_f32, theme.palette.border),
+    );
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        FontId::new(FONT_SMALL, crate::theme::semibold()),
+        theme.palette.text,
+    );
+    ui.painter().galley(
+        rect.center() - galley.size() / 2.0,
+        galley,
+        theme.palette.text,
+    );
+    if hot {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if focused {
+        focus_ring(ui, theme, rect);
+    }
+    crate::parity::record("dashboard-footer", id, rect);
+    let activated = response.clicked() || focus.activate(widget_id);
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
+    response.on_hover_text(label);
+    activated
+}
+
+/// One launchpad card of the reference: icon tile, title, description and a chevron.
+#[allow(clippy::too_many_arguments)]
+fn launch_card(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    id: &'static str,
+    icon: Icon,
+    title: &str,
+    desc: &str,
+    action: DashboardAction,
+    target: &mut Option<DashboardAction>,
+) {
+    let inner = card_padded(ui, theme, 16.0, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.horizontal(|ui| {
+            // `p-2` around a 16 px glyph: a 32 px tile, like the KPI cards.
+            icon_chip(ui, icon, 32.0, 16.0, theme.accent.base);
+            ui.add_space(12.0);
+            let width = (ui.available_width() - 22.0).max(60.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(width, 32.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(title)
+                                .size(FONT_SMALL)
+                                .family(crate::theme::semibold())
+                                .color(theme.palette.text),
+                        )
+                        .truncate(true),
+                    );
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(desc)
+                                .size(11.0)
+                                .color(theme.palette.text_muted),
+                        )
+                        .truncate(true),
+                    );
+                },
+            );
+            // `ArrowRight` of the reference, in the accent with the muted rest opacity.
+            ui.painter().text(
+                Pos2::new(ui.max_rect().right() - 10.0, ui.max_rect().center().y),
+                egui::Align2::CENTER_CENTER,
+                "\u{2192}",
+                FontId::new(14.0, crate::theme::semibold()),
+                with_alpha(theme.accent.base, 140),
+            );
+        });
+    });
+    let rect = inner.response.rect;
+    let widget_id = egui::Id::new(("dashboard-launch", id));
+    let focused = focus.register(widget_id);
+    let response = ui.interact(rect, widget_id, Sense::click());
+    if response.clicked() {
+        focus.set_focus(Some(widget_id));
+    }
+    if response.hovered() || focused {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        ui.painter().rect_stroke(
+            rect.shrink(0.5),
+            egui::Rounding::same(RADIUS_CARD),
+            egui::Stroke::new(1.0_f32, theme.accent.border),
+        );
+    }
+    if focused {
+        focus_ring(ui, theme, rect);
+    }
+    crate::parity::record("dashboard-launch", id, rect);
+    let activated = response.clicked() || focus.activate(widget_id);
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, title));
+    response.on_hover_text(format!("{title} · {desc}"));
+    if activated {
+        *target = Some(action);
+    }
+}
+
+/// Draws the compact empty state of a list card.
+fn card_empty(ui: &mut egui::Ui, theme: &Theme, icon: Icon, title: &str, hint: &str) {
+    ui.vertical_centered(|ui| {
+        ui.add_space(12.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
+        icon.draw(
+            ui.painter(),
+            Rect::from_center_size(rect.center(), Vec2::splat(24.0)),
+            with_alpha(theme.palette.text_muted, 130),
+            1.6,
+        );
+        ui.add_space(6.0);
+        ui.add(
+            egui::Label::new(
+                RichText::new(title)
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            )
+            .truncate(true),
+        );
+        ui.add(
+            egui::Label::new(
+                RichText::new(hint)
+                    .size(11.0)
+                    .color(with_alpha(theme.palette.text_muted, 180)),
+            )
+            .truncate(true),
+        );
+        ui.add_space(8.0);
+    });
+}
+
+/// Recent invoices card of the reference dual grid.
+fn invoices_card(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    data: &DashboardData,
+    list_height: Option<f32>,
+) -> Option<DashboardAction> {
+    let mut action = None;
+    card_padded(ui, theme, SETTINGS_CARD_PADDING, |ui| {
+        if list_header(
+            ui,
+            theme,
+            focus,
+            Icon::Receipt,
+            texts.get("dashboard_recent_invoices"),
+            texts.get("dashboard_recent_sub"),
+            Some((
+                "all-invoices",
+                texts.get("dashboard_recent_all"),
+                theme.accent.base,
+            )),
+        ) {
+            action = Some(DashboardAction::OpenInvoices);
+        }
+        let list_top = ui.cursor().top();
+        let rows: Vec<&InvoiceOverview> = data.recent(4).collect();
+        if rows.is_empty() {
+            card_empty(
+                ui,
+                theme,
+                Icon::Receipt,
+                texts.get("dashboard_no_invoices"),
+                texts.get("dashboard_no_invoices_hint"),
+            );
+        } else {
+            for (index, invoice) in rows.iter().enumerate() {
+                if index > 0 {
+                    let (rule, _) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+                    ui.painter().rect_filled(
+                        rule,
+                        egui::Rounding::same(0.0),
+                        with_alpha(theme.palette.border, 160),
+                    );
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let width = (ui.available_width() - 96.0).max(80.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, 44.0),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&invoice.number)
+                                            .size(FONT_SMALL)
+                                            .family(crate::theme::semibold())
+                                            .color(theme.palette.text),
+                                    )
+                                    .truncate(true),
+                                );
+                                badge(
+                                    ui,
+                                    theme,
+                                    texts.get(status_key(invoice.status)),
+                                    status_tone(invoice.status),
+                                );
+                            });
+                            let contact = if invoice.contact.is_empty() {
+                                texts.get("dashboard_col_customer")
+                            } else {
+                                invoice.contact.as_str()
+                            };
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!(
+                                        "{} · {}",
+                                        contact,
+                                        short_date(invoice.issued_at)
+                                    ))
+                                    .size(11.0)
+                                    .color(theme.palette.text_muted),
+                                )
+                                .truncate(true),
+                            );
+                        },
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(
+                                    invoice.gross.format_localized(&invoice.currency_symbol),
+                                )
+                                .size(FONT_SMALL)
+                                .family(crate::theme::mono_bold())
+                                .color(theme.palette.text),
+                            )
+                            .truncate(true),
+                        );
+                    });
+                });
+            }
+        }
+        // Both cards of the desktop dual grid share one list height, so their footers line up even
+        // when one list is empty and the other has rows.
+        if let Some(height) = list_height {
+            let used = ui.cursor().top() - list_top;
+            ui.add_space((height - used).max(0.0));
+        }
+        ui.add_space(SETTINGS_ROW_GAP);
+        if footer_button(
+            ui,
+            theme,
+            focus,
+            "new-invoice",
+            texts.get("dashboard_new_invoice_btn"),
+        ) {
+            action = Some(DashboardAction::NewInvoice);
+        }
+    });
+    action
+}
+
+/// Amber warn centre of the reference: a header with icon tile and a catalogue link, then one
+/// card per product below its reorder level.
+fn warn_center(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    data: &DashboardData,
+) -> Option<DashboardAction> {
+    let mut action = None;
+    egui::Frame::none()
+        .fill(with_alpha(theme.palette.warning, 16))
+        .stroke(Stroke::new(1.0_f32, with_alpha(theme.palette.warning, 80)))
+        .rounding(Rounding::same(RADIUS_CARD))
+        .inner_margin(egui::Margin::same(SETTINGS_CARD_PADDING))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (tile, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+                ui.painter().rect(
+                    tile,
+                    Rounding::same(10.0),
+                    theme.palette.warning,
+                    Stroke::NONE,
+                );
+                Icon::Warning.draw(
+                    ui.painter(),
+                    Rect::from_center_size(tile.center(), Vec2::splat(19.0)),
+                    theme.palette.accent_on,
+                    1.8,
+                );
+                ui.add_space(10.0);
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} ({})",
+                            texts.get("dashboard_reorder_title"),
+                            data.low_stock.len()
+                        ))
+                        .size(FONT_BODY)
+                        .family(crate::theme::semibold())
+                        .color(theme.palette.text),
+                    );
+                    ui.label(
+                        RichText::new(texts.get("dashboard_reorder_sub"))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("dashboard_reorder_all"),
+                        ButtonVariant::Ghost,
+                    )
+                    .activated
+                    {
+                        action = Some(DashboardAction::OpenProducts);
+                    }
+                });
+            });
+            ui.add_space(12.0);
+            let available = ui.available_width();
+            let per_row = if available < 480.0 {
+                1
+            } else if available < 760.0 {
+                2
+            } else {
+                3
+            };
+            let mut index = 0;
+            while index < data.low_stock.len() {
+                let count = per_row.min(data.low_stock.len() - index);
+                ui.columns(count, |columns| {
+                    for (slot, row) in data.low_stock[index..index + count].iter().enumerate() {
+                        egui::Frame::none()
+                            .fill(theme.palette.surface)
+                            .stroke(Stroke::new(1.0_f32, with_alpha(theme.palette.warning, 70)))
+                            .rounding(Rounding::same(10.0))
+                            .inner_margin(egui::Margin::symmetric(12.0, 10.0))
+                            .show(&mut columns[slot], |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    let width = (ui.available_width() - 118.0).max(60.0);
+                                    ui.allocate_ui_with_layout(
+                                        Vec2::new(width, 36.0),
+                                        egui::Layout::top_down(egui::Align::Min),
+                                        |ui| {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(&row.name)
+                                                        .size(FONT_SMALL)
+                                                        .family(crate::theme::semibold())
+                                                        .color(theme.palette.text),
+                                                )
+                                                .truncate(true),
+                                            );
+                                            ui.label(
+                                                RichText::new(format!("SKU: {}", row.sku))
+                                                    .size(10.0)
+                                                    .color(theme.palette.text_muted),
+                                            );
+                                        },
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(Align::Center),
+                                        |ui| {
+                                            if crate::components::icon_button(
+                                                ui,
+                                                theme,
+                                                focus,
+                                                Icon::Package,
+                                                texts.get("dashboard_reorder_book"),
+                                            )
+                                            .activated
+                                            {
+                                                action = Some(DashboardAction::OpenProducts);
+                                            }
+                                            ui.vertical(|ui| {
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(Align::Center),
+                                                    |ui| {
+                                                        badge(
+                                                            ui,
+                                                            theme,
+                                                            &format!("{} {}", row.stock, row.unit),
+                                                            Tone::Danger,
+                                                        );
+                                                    },
+                                                );
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(Align::Center),
+                                                    |ui| {
+                                                        ui.label(
+                                                            RichText::new(format!(
+                                                                "Min.: {}",
+                                                                row.reorder_level
+                                                            ))
+                                                            .size(10.0)
+                                                            .color(theme.palette.text_muted),
+                                                        );
+                                                    },
+                                                );
+                                            });
+                                        },
+                                    );
+                                });
+                            });
+                    }
+                });
+                ui.add_space(8.0);
+                index += count;
+            }
+        });
+    action
+}
+
 /// Renders dashboard in the full application work area.
 pub fn dashboard(
     ctx: &Context,
@@ -441,6 +1511,7 @@ pub fn dashboard(
             dashboard_window(ctx, true, ui, theme, texts, focus, state, now);
         });
 }
+
 /// Renders dashboard inside one native desktop child window.
 #[allow(clippy::too_many_arguments)]
 pub fn dashboard_window(
@@ -456,40 +1527,22 @@ pub fn dashboard_window(
     let _ = active;
     let summary = state.summary(now);
     let symbol = state.data.currency().to_string();
+    let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
+    let page_padding = if narrow { 16.0 } else { 24.0 };
 
-    let subtitle = format!(
-        "{} · {}",
-        state.data.company,
-        texts.get("dashboard_subtitle")
-    );
-    crate::chrome::module_header(
-        ui,
-        theme,
-        texts,
-        focus,
-        crate::chrome::ModuleHeader {
-            app: crate::chrome::app_chrome("dashboard"),
-            title: texts.get("dashboard_title"),
-            subtitle: &subtitle,
-            status: None,
-        },
-        &mut state.back,
-    );
-    // The header stays outside the scroll area: the reference toolbar is fixed, and a
-    // header that scrolls with the content ends up under the window title bar, out of reach.
     egui::ScrollArea::vertical().show(ui, |ui| {
-        ui.add_space(12.0);
-        let labels: [&str; 4] =
-            std::array::from_fn(|index| texts.get(Period::ALL[index].label_key()));
-        let mut selected = state.period.index();
-        if tabs(ui, theme, focus, &labels, &mut selected) {
-            state.set_period(Period::from_index(selected));
+        // The reference page has no second title bar: the window chrome already names the app, so
+        // the content starts with the heading and the period control.
+        ui.add_space(page_padding * 0.5);
+        let mut pending: Option<DashboardAction> = None;
+        if let Some(period) = page_header(ui, theme, texts, focus, state) {
+            state.set_period(period);
             ctx.request_repaint();
         }
 
-        ui.add_space(12.0);
+        ui.add_space(SETTINGS_SECTION_GAP);
         if state.data.is_empty() {
-            card(ui, theme, |ui| {
+            card_padded(ui, theme, SETTINGS_CARD_PADDING, |ui| {
                 empty_state(
                     ui,
                     theme,
@@ -497,200 +1550,239 @@ pub fn dashboard_window(
                     texts.get("dashboard_empty_hint"),
                 );
             });
+            ui.add_space(SETTINGS_SECTION_GAP);
         }
 
+        let paid_hint = format!(
+            "{} {}",
+            summary.paid.format_localized(&symbol),
+            texts.get("dashboard_revenue_paid")
+        );
+        let open_hint = format!(
+            "{} {}",
+            summary.open_invoices,
+            texts.get("dashboard_open_count")
+        );
+        let pos_sales = state.data.counts.pos_sales.format_localized(&symbol);
+        let pos_hint = format!(
+            "{} {}",
+            state.data.counts.pos_count,
+            texts.get("dashboard_pos_orders")
+        );
+        let retail_hint = format!(
+            "{} {}",
+            texts.get("dashboard_inventory_retail_short"),
+            state.data.counts.inventory_retail.format_localized(&symbol)
+        );
+        let low_stock = state.data.counts.low_stock;
+        let catalog_hint = if low_stock > 0 {
+            format!("{} {}", low_stock, texts.get("dashboard_low_stock_count"))
+        } else {
+            texts.get("dashboard_stock_ok").to_string()
+        };
         let kpis = [
-            (
-                texts.get("dashboard_revenue"),
-                summary.gross.format_localized(&symbol),
-                texts.get("dashboard_revenue_hint"),
-                Tone::Accent,
-            ),
-            (
-                texts.get("dashboard_open_amount"),
-                summary.open.format_localized(&symbol),
-                texts.get("dashboard_open_hint"),
-                Tone::Warning,
-            ),
-            (
-                texts.get("dashboard_overdue"),
-                summary.overdue.format_localized(&symbol),
-                texts.get("dashboard_overdue_hint"),
-                Tone::Danger,
-            ),
-            (
-                texts.get("dashboard_inventory"),
-                summary.inventory_cost.format_localized(&symbol),
-                texts.get("dashboard_inventory_hint"),
-                Tone::Accent,
-            ),
-            (
-                texts.get("dashboard_contacts"),
-                summary.contacts.to_string(),
-                texts.get("dashboard_contacts_hint"),
-                Tone::Success,
-            ),
-            (
-                texts.get("dashboard_products"),
-                summary.products.to_string(),
-                texts.get("dashboard_products_hint"),
-                Tone::Success,
-            ),
-            (
-                texts.get("dashboard_low_stock"),
-                summary.low_stock.to_string(),
-                texts.get("dashboard_low_stock_hint"),
-                if summary.low_stock > 0 {
-                    Tone::Warning
+            KpiCard {
+                id: "revenue",
+                label: texts.get("dashboard_revenue"),
+                value: summary.gross.format_localized(&symbol),
+                suffix: None,
+                hint: paid_hint,
+                value_tone: None,
+                hint_tone: Tone::Success,
+                hint_icon: Some(Icon::Check),
+                icon: Icon::TrendingUp,
+                icon_tone: Tone::Accent,
+                action: DashboardAction::OpenAccounting,
+            },
+            KpiCard {
+                id: "open",
+                label: texts.get("dashboard_open_amount"),
+                value: summary.open.format_localized(&symbol),
+                suffix: None,
+                hint: open_hint,
+                value_tone: Some(Tone::Warning),
+                hint_tone: Tone::Neutral,
+                hint_icon: None,
+                icon: Icon::Receipt,
+                icon_tone: Tone::Accent,
+                action: DashboardAction::OpenInvoices,
+            },
+            KpiCard {
+                id: "pos",
+                label: texts.get("dashboard_pos_revenue"),
+                value: pos_sales,
+                suffix: None,
+                hint: pos_hint,
+                value_tone: None,
+                hint_tone: Tone::Accent,
+                hint_icon: Some(Icon::Receipt),
+                icon: Icon::Bag,
+                icon_tone: Tone::Warning,
+                action: DashboardAction::OpenPos,
+            },
+            KpiCard {
+                id: "inventory",
+                label: texts.get("dashboard_inventory"),
+                value: summary.inventory_cost.format_localized(&symbol),
+                suffix: None,
+                hint: retail_hint,
+                value_tone: None,
+                hint_tone: Tone::Neutral,
+                hint_icon: None,
+                icon: Icon::Layers,
+                icon_tone: Tone::Warning,
+                action: DashboardAction::OpenProducts,
+            },
+            KpiCard {
+                id: "products",
+                label: texts.get("dashboard_products"),
+                value: summary.products.to_string(),
+                suffix: Some(texts.get("dashboard_products_active")),
+                hint: catalog_hint,
+                value_tone: None,
+                hint_tone: if low_stock > 0 {
+                    Tone::Danger
                 } else {
-                    Tone::Neutral
+                    Tone::Success
                 },
+                hint_icon: if low_stock > 0 {
+                    None
+                } else {
+                    Some(Icon::Check)
+                },
+                icon: Icon::Package,
+                icon_tone: if low_stock > 0 {
+                    Tone::Danger
+                } else {
+                    Tone::Warning
+                },
+                action: DashboardAction::OpenProducts,
+            },
+        ];
+        // `repeat(auto-fit, minmax(210px, 1fr))`: as many 210 point cards as fit; the last row
+        // shares its width between the remaining cards instead of leaving holes.
+        let available = ui.available_width();
+        let per_row = if available < 424.0 {
+            1
+        } else {
+            (((available + SETTINGS_GROUP_GAP) / (210.0 + SETTINGS_GROUP_GAP)).floor() as usize)
+                .clamp(1, 5)
+        };
+        let mut action: Option<DashboardAction> = None;
+        let mut index = 0;
+        while index < kpis.len() {
+            let count = per_row.min(kpis.len() - index);
+            // Keep every row on the same column grid: the last two cards do not stretch to half
+            // the page while the first row has three columns (`repeat(auto-fit, ...)`).
+            ui.columns(per_row, |columns| {
+                for (slot, kpi) in kpis[index..index + count].iter().enumerate() {
+                    kpi_card(&mut columns[slot], theme, focus, kpi, &mut action);
+                }
+            });
+            index += count;
+            ui.add_space(SETTINGS_GROUP_GAP);
+        }
+        if action.is_some() {
+            pending = action;
+        }
+
+        ui.add_space(SETTINGS_SECTION_GAP - SETTINGS_GROUP_GAP);
+        ui.add(
+            egui::Label::new(
+                RichText::new(texts.get("dashboard_quick_actions"))
+                    .size(FONT_BODY)
+                    .family(crate::theme::semibold())
+                    .color(theme.palette.text),
+            )
+            .truncate(true),
+        );
+        ui.add(
+            egui::Label::new(
+                RichText::new(texts.get("dashboard_launch_hint"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            )
+            .truncate(true),
+        );
+        ui.add_space(12.0);
+        let launch = [
+            (
+                "invoice",
+                Icon::FileText,
+                texts.get("dashboard_action_invoice"),
+                texts.get("dashboard_launch_invoice_desc"),
+                DashboardAction::NewInvoice,
             ),
             (
-                texts.get("dashboard_upcoming"),
-                summary.upcoming_appointments.to_string(),
-                texts.get("dashboard_upcoming_hint"),
-                Tone::Neutral,
+                "pos",
+                Icon::Bag,
+                texts.get("dashboard_action_pos"),
+                texts.get("dashboard_launch_pos_desc"),
+                DashboardAction::OpenPos,
+            ),
+            (
+                "contact",
+                Icon::User,
+                texts.get("dashboard_action_contact"),
+                texts.get("dashboard_launch_contact_desc"),
+                DashboardAction::NewContact,
+            ),
+            (
+                "stock",
+                Icon::Layers,
+                texts.get("dashboard_action_stock"),
+                texts.get("dashboard_launch_stock_desc"),
+                DashboardAction::OpenStock,
             ),
         ];
-        // Four KPI cards side by side need a wide window; below that the row ran past the right
-        // edge of the window (the cards had a 150 point minimum width each). Two columns keep
-        // every card readable and inside the window; on the phone even two columns squeeze the
-        // unbreakable German labels, so each card takes a full row there.
-        let per_row = if ui.available_width() < crate::components::FORM_STACK_WIDTH {
+        let launch_columns = if available < SETTINGS_FIELD_STACK {
             1
-        } else if ui.available_width() < 700.0 {
+        } else if available < 1000.0 {
             2
         } else {
             4
         };
-        for row in kpis.chunks(per_row) {
-            ui.columns(per_row, |columns| {
-                for (index, (label, value, hint, tone)) in row.iter().enumerate() {
-                    kpi_card(&mut columns[index], theme, label, value, hint, *tone);
-                }
-            });
-            ui.add_space(8.0);
-        }
-
-        ui.add_space(12.0);
-        card(ui, theme, |ui| {
-            ui.label(RichText::new(texts.get("dashboard_quick_actions")).strong());
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                for action in DashboardAction::ALL {
-                    if !state.action_available(action) {
-                        continue;
-                    }
-                    if button(
-                        ui,
+        let mut launch_action: Option<DashboardAction> = None;
+        for chunk in launch.chunks(launch_columns) {
+            ui.columns(chunk.len(), |columns| {
+                for (slot, (id, icon, title, desc, action)) in chunk.iter().enumerate() {
+                    launch_card(
+                        &mut columns[slot],
                         theme,
                         focus,
-                        texts.get(action.label_key()),
-                        ButtonVariant::Secondary,
-                    )
-                    .activated
-                    {
-                        state.action = Some(action);
-                    }
+                        id,
+                        *icon,
+                        title,
+                        desc,
+                        *action,
+                        &mut launch_action,
+                    );
                 }
             });
-        });
+            ui.add_space(SETTINGS_GROUP_GAP);
+        }
+        if launch_action.is_some() {
+            pending = launch_action;
+        }
 
-        ui.add_space(12.0);
-        card(ui, theme, |ui| {
-            ui.label(RichText::new(texts.get("dashboard_recent_invoices")).strong());
-            ui.add_space(6.0);
-            let rows: Vec<&InvoiceOverview> = state.data.recent(5).collect();
-            if rows.is_empty() {
-                empty_state(
-                    ui,
-                    theme,
-                    texts.get("dashboard_no_invoices"),
-                    texts.get("dashboard_no_invoices_hint"),
-                );
-            } else {
-                egui::Grid::new("socdof-dashboard-invoices")
-                    .num_columns(4)
-                    .spacing(egui::vec2(16.0, 8.0))
-                    .show(ui, |ui| {
-                        for key in [
-                            "dashboard_col_number",
-                            "dashboard_col_customer",
-                            "dashboard_col_status",
-                            "dashboard_col_total",
-                        ] {
-                            ui.label(
-                                RichText::new(texts.get(key))
-                                    .size(FONT_SMALL)
-                                    .strong()
-                                    .color(theme.palette.text_muted),
-                            );
-                        }
-                        ui.end_row();
-                        for invoice in rows {
-                            let contact = if invoice.contact.is_empty() {
-                                texts.get("dashboard_col_customer")
-                            } else {
-                                invoice.contact.as_str()
-                            };
-                            ui.label(&invoice.number);
-                            ui.label(contact);
-                            badge(
-                                ui,
-                                theme,
-                                texts.get(status_key(invoice.status)),
-                                status_tone(invoice.status),
-                            );
-                            ui.label(invoice.gross.format_localized(&invoice.currency_symbol));
-                            ui.end_row();
-                        }
-                    });
+        ui.add_space(SETTINGS_SECTION_GAP - SETTINGS_GROUP_GAP);
+        // Warn-Center of the reference: an amber panel above the journal cards. The reference
+        // pairs the invoice card with a stock-move card; the dashboard data carries no move list
+        // yet, so the invoice card spans the row and that gap is recorded in the status file.
+        if !state.data.low_stock.is_empty() {
+            if let Some(action) = warn_center(ui, theme, texts, focus, &state.data) {
+                pending = Some(action);
             }
-        });
-
-        ui.add_space(12.0);
-        card(ui, theme, |ui| {
-            ui.label(RichText::new(texts.get("dashboard_reorder_title")).strong());
-            ui.add_space(6.0);
-            if state.data.low_stock.is_empty() {
-                empty_state(
-                    ui,
-                    theme,
-                    texts.get("dashboard_no_reorder"),
-                    texts.get("dashboard_no_reorder_hint"),
-                );
-            } else {
-                egui::Grid::new("socdof-dashboard-reorder")
-                    .num_columns(3)
-                    .spacing(egui::vec2(16.0, 8.0))
-                    .show(ui, |ui| {
-                        for key in [
-                            "dashboard_col_product",
-                            "dashboard_col_stock",
-                            "dashboard_col_reorder_level",
-                        ] {
-                            ui.label(
-                                RichText::new(texts.get(key))
-                                    .size(FONT_SMALL)
-                                    .strong()
-                                    .color(theme.palette.text_muted),
-                            );
-                        }
-                        ui.end_row();
-                        for row in &state.data.low_stock {
-                            if row.sku.is_empty() {
-                                ui.label(&row.name);
-                            } else {
-                                ui.label(format!("{} ({})", row.name, row.sku));
-                            }
-                            ui.label(format!("{} {}", row.stock, row.unit));
-                            ui.label(row.reorder_level.to_string());
-                            ui.end_row();
-                        }
-                    });
-            }
-        });
+            ui.add_space(SETTINGS_SECTION_GAP);
+        }
+        let list_action = invoices_card(ui, theme, texts, focus, &state.data, None);
+        if list_action.is_some() {
+            pending = list_action;
+        }
+        ui.add_space(page_padding);
+        if let Some(action) = pending {
+            state.queue_action(action);
+        }
     });
 }
 
@@ -808,10 +1900,11 @@ mod tests {
         let output = render(&mut state);
         let painted = crate::snapshot::signature(&output).join("\n");
         assert!(
-            painted.contains(state.data.company.as_str()),
-            "company missing"
+            painted.contains("Echtzeit-Aggregation"),
+            "reference subtitle missing"
         );
         assert!(painted.contains("Unternehmensüberblick"), "title missing");
+        assert!(painted.contains("Kassenumsatz"), "POS card missing");
         assert!(
             painted.contains("Letzte Rechnungen"),
             "invoice list missing"

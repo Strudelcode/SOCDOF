@@ -177,6 +177,20 @@ impl QuitGate {
         }
     }
 
+    /// The desktop X was pressed: end the app unless a window was closed a moment ago.
+    ///
+    /// The reference closes the application with that X directly and only answers a click inside
+    /// the two second cooldown with its hint. The confirm question belongs to the lock screen and
+    /// the sign-in bar, not to the desktop X.
+    pub fn request_close(&mut self, now: i64) -> bool {
+        if self.cooling(now) {
+            self.prompt = true;
+            false
+        } else {
+            true
+        }
+    }
+
     /// Whether any of the guard's dialogs is open.
     pub fn open(&self) -> bool {
         self.prompt || self.confirm
@@ -189,77 +203,28 @@ impl QuitGate {
     }
 }
 
-/// Length of the overlay that carries a finished sign-in into the desktop.
-pub const DESKTOP_TRANSITION_MS: i64 = 900;
+/// Length of the cross-fade that carries a finished sign-in into the desktop.
+pub const DESKTOP_TRANSITION_MS: i64 = 260;
 
-/// Paints the "preparing the desktop" overlay of a finished sign-in.
+/// Fades the login backdrop out over the workspace of a finished sign-in.
 ///
-/// The gate fades into the workspace in the reference; the overlay keeps that hand-over visible and
-/// bounded. `progress` runs from 0 to 1 over [`DESKTOP_TRANSITION_MS`], so the overlay empties itself
-/// on wall clock time and a slow or repeated sign-in can never leave it stuck.
-pub fn desktop_transition(
-    ctx: &egui::Context,
-    theme: &crate::theme::Theme,
-    texts: &crate::i18n::UiTexts,
-    progress: f32,
-) {
+/// The reference only fades its content in (`animate-fade-in`); an extra "preparing the desktop"
+/// card between the loading screen and the workspace made the hand-over read as two screens, so the
+/// host paints nothing but the backdrop dissolving. `progress` runs from 0 to 1 over
+/// [`DESKTOP_TRANSITION_MS`], so the veil empties itself on wall clock time.
+pub fn desktop_fade(ctx: &egui::Context, theme: &crate::theme::Theme, progress: f32) {
     let progress = progress.clamp(0.0, 1.0);
     let screen = ctx.screen_rect();
-    egui::Area::new(egui::Id::new("socdof-desktop-transition"))
+    egui::Area::new(egui::Id::new("socdof-desktop-fade"))
         .fixed_pos(screen.min)
         .order(egui::Order::Foreground)
         .interactable(false)
         .show(ctx, |ui| {
-            let painter = ui.painter();
-            painter.rect_filled(screen, egui::Rounding::ZERO, theme.palette.background);
-            let card = egui::Rect::from_center_size(screen.center(), egui::Vec2::new(320.0, 168.0));
-            painter.rect(
-                card,
-                egui::Rounding::same(20.0),
-                theme.palette.surface,
-                egui::Stroke::new(1.0_f32, theme.palette.border),
-            );
-            let tile = egui::Rect::from_center_size(
-                egui::Pos2::new(card.center().x, card.top() + 46.0),
-                egui::Vec2::splat(48.0),
-            );
-            crate::tokens::gradient_round_rect(
-                painter,
-                tile,
-                16.0,
-                &[theme.accent.base, theme.accent.hover, theme.accent.base],
-            );
-            crate::icons::Icon::Shield.draw_lucide(
-                painter,
-                egui::Rect::from_center_size(tile.center(), egui::Vec2::splat(22.0)),
-                egui::Color32::WHITE,
-            );
-            painter.text(
-                egui::Pos2::new(card.center().x, card.top() + 92.0),
-                egui::Align2::CENTER_CENTER,
-                texts.get("desktop_preparing"),
-                egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                theme.palette.text_muted,
-            );
-            // Indeterminate bar: a third of the track sweeps from left to right.
-            let track = egui::Rect::from_min_size(
-                egui::Pos2::new(card.left() + 32.0, card.bottom() - 44.0),
-                egui::Vec2::new(card.width() - 64.0, 6.0),
-            );
-            painter.rect_filled(
-                track,
-                egui::Rounding::same(3.0),
-                crate::tokens::with_alpha(theme.palette.text_muted, 36),
-            );
-            let span = track.width() * 0.36;
-            let travel = (track.width() - span) * progress;
-            painter.rect_filled(
-                egui::Rect::from_min_size(
-                    egui::Pos2::new(track.left() + travel, track.top()),
-                    egui::Vec2::new(span, track.height()),
-                ),
-                egui::Rounding::same(3.0),
-                theme.accent.base,
+            let cover = (255.0 * (1.0 - progress)).clamp(0.0, 255.0) as u8;
+            ui.painter().rect_filled(
+                screen,
+                egui::Rounding::ZERO,
+                crate::tokens::with_alpha(theme.palette.background, cover),
             );
         });
 }
@@ -414,6 +379,37 @@ impl AuthState {
             }
         }
         Ok(state)
+    }
+
+    /// Token of the active session, so a host can keep the session across a page reload.
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
+    }
+
+    /// Resumes a session from a stored token, for example after the browser reloaded the page.
+    ///
+    /// Returns whether the session was restored. An unknown, revoked or expired token, or an
+    /// inactive account, leaves the state on the sign-in screen.
+    pub fn resume(
+        &mut self,
+        store: &Store,
+        token: &str,
+        now: i64,
+    ) -> socdof_core::CoreResult<bool> {
+        let Some(session) = store.session_for_token(token, now)? else {
+            return Ok(false);
+        };
+        let Some(user) = store.find_user(session.user_id)? else {
+            return Ok(false);
+        };
+        if !user.active {
+            return Ok(false);
+        }
+        store.touch_session(session.id, now)?;
+        let account_type = stored_account_type(store, user.id);
+        self.apply_sign_in(user, session, token.to_owned(), now);
+        self.account_type = account_type;
+        Ok(true)
     }
 
     /// Applies a successful sign-in of the password, quick-switch or auto-login path.
@@ -816,6 +812,23 @@ impl AuthState {
             }
             let _ = socdof_core::settings_service::save_company_profile(store, &profile);
         }
+
+        // The wizard choices are also the account's first preferences. The sign-in that follows the
+        // wizard reads them back, so without this the workspace would open in the default language
+        // and theme even though the setup asked otherwise (the company profile alone is not read by
+        // the per-user preferences).
+        let mut preferences =
+            socdof_core::settings_service::preferences(store, user.id).unwrap_or_default();
+        if let Some(language) = self.language_choice {
+            preferences.language = language;
+        }
+        if let Some(accent) = self.accent_choice.as_ref() {
+            preferences.accent_color = accent.clone();
+        }
+        if let Some(mode) = self.theme_mode_choice {
+            preferences.theme_mode = mode;
+        }
+        let _ = socdof_core::settings_service::save_preferences(store, user.id, &preferences);
 
         // The reference ends the wizard on the sign-in screen: the new account is preselected, the
         // "account created" toast is visible and the administrator signs in with the password just
@@ -1353,16 +1366,19 @@ pub fn auth(
     }
     let submit = ctx.input(|input| input.key_pressed(Key::Enter));
 
+    // The view of this frame is taken before a started sign-in completes: a finished login belongs
+    // to the desktop, and painting the "signed in" account card for it left that card on screen
+    // wherever the host did not paint another frame right away.
+    let view = state.view;
+
     // A started sign-in runs on the next frame, so the loading screen of the legacy form is
     // actually painted instead of flashing for a single frame.
     if state.view == AuthView::Login {
         state.tick_sign_in(store, now);
     }
 
-    let screen_theme = screen_theme(theme, state.view);
+    let screen_theme = screen_theme(theme, view);
     let theme = &screen_theme;
-
-    let view = state.view;
     egui::CentralPanel::default()
         .frame(egui::Frame::none().fill(theme.palette.background))
         .show(ctx, |ui| {
@@ -2153,6 +2169,33 @@ mod tests {
         assert_eq!(state.view, AuthView::Login);
         assert!(state.user.is_none());
         assert_eq!(store.active_session_count(admin.id, NOW).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_stored_token_resumes_the_session_after_a_reload() {
+        let store = store_with_admin();
+        let mut signed = signed_in(&store);
+        let token = signed.token().expect("token").to_string();
+        let admin = signed.user.as_ref().expect("user").id;
+
+        // A fresh host state (the page reloaded) starts at the sign-in form and resumes from the
+        // token of the same tab, without a password.
+        let mut reloaded = AuthState::new(&store, NOW + 1_000).expect("state");
+        assert_eq!(reloaded.view, AuthView::Login);
+        assert!(reloaded
+            .resume(&store, &token, NOW + 1_000)
+            .expect("resume"));
+        assert_eq!(reloaded.view, AuthView::Unlocked);
+        assert_eq!(reloaded.user.as_ref().map(|user| user.id), Some(admin));
+        assert_eq!(reloaded.token(), Some(token.as_str()));
+
+        // A signed-out session cannot be resumed: the token is revoked with it.
+        signed.sign_out(&store, NOW + 2_000).expect("sign out");
+        let mut afterwards = AuthState::new(&store, NOW + 3_000).expect("state");
+        assert!(!afterwards
+            .resume(&store, &token, NOW + 3_000)
+            .expect("revoked token"));
+        assert_eq!(afterwards.view, AuthView::Login);
     }
 
     #[test]

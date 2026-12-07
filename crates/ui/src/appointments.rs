@@ -567,7 +567,8 @@ impl Default for AppointmentsState {
             invoice_events: Vec::new(),
             contacts: Vec::new(),
             view: AppointmentsView::Month,
-            calendar: CalendarState::from_millis(SAMPLE_NOW_MS),
+            // The reference opens on today, not on the month of the demo seed.
+            calendar: CalendarState::from_millis(socdof_core::now_millis()),
             status_filter: None,
             status_choice: 0,
             categories: [true; 6],
@@ -2503,6 +2504,8 @@ mod tests {
         let texts = UiTexts::embedded(Language::De).expect("catalogue");
         seed_appointments(&store, &texts).expect("seed");
         let mut state = AppointmentsState::new();
+        // The seed uses the fixed sample month; pin the view to it so the cases stay deterministic.
+        state.calendar = CalendarState::from_millis(SAMPLE_NOW_MS);
         state.refresh(&store).expect("refresh");
         (store, state, texts)
     }
@@ -2542,11 +2545,14 @@ mod tests {
             currency_symbol: "€".to_string(),
             note: None,
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Beratung".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(10_000),
                 tax_rate_bp: 1900,
+                discount_bp: 0,
             }],
         };
         store.insert_invoice(&invoice).expect("invoice");

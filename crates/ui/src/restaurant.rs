@@ -431,6 +431,8 @@ impl RestaurantState {
             currency_symbol: currency.clone(),
             note: Some(note.clone()),
             tax_total_override_cents: Some(paid.tax_total_cents),
+            subject: None,
+            sdi: Default::default(),
             lines: paid
                 .items
                 .iter()
@@ -439,6 +441,7 @@ impl RestaurantState {
                     quantity_milli: item.qty * 1_000,
                     unit_price: Money::from_cents(item.price_cents),
                     tax_rate_bp: item.tax_rate_bp,
+                    discount_bp: 0,
                 })
                 .collect(),
         };
@@ -483,7 +486,7 @@ impl RestaurantState {
 }
 
 fn money(cents: i64, currency: &str) -> String {
-    format!("{:.2} {}", cents as f64 / 100.0, currency)
+    Money::from_cents(cents).format_localized(currency)
 }
 fn status_key(status: &str) -> &'static str {
     match status {

@@ -58,7 +58,7 @@ pub mod users;
 pub mod workspace;
 
 /// Schema version written to `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 24;
+pub const SCHEMA_VERSION: i64 = 25;
 
 const SCHEMA_V10: &str = r#"
 -- Contact persons of a company ("sub-contacts" in the legacy application). They belong to exactly
@@ -790,6 +790,11 @@ impl Store {
             version = 24;
         }
 
+        if version < 25 {
+            self.conn.execute_batch(SCHEMA_V25)?;
+            version = 25;
+        }
+
         self.conn.pragma_update(None, "user_version", version)?;
 
         // The built-in roles exist in every database, including fresh ones, so permission checks
@@ -1477,6 +1482,11 @@ impl Store {
     /// Finds a user by login name, ignoring case.
     pub fn find_user_by_username(&self, username: &str) -> CoreResult<Option<User>> {
         users::find_by_username(&self.conn, username)
+    }
+
+    /// Looks up a user by id, for resuming a stored session after a reload.
+    pub fn find_user(&self, id: uuid::Uuid) -> CoreResult<Option<User>> {
+        users::find(&self.conn, id)
     }
 
     /// Lists all users ordered by display name.
@@ -2353,6 +2363,18 @@ const SCHEMA_V24: &str = r#"
 ALTER TABLE pos_orders ADD COLUMN discount_bp INTEGER NOT NULL DEFAULT 0;
 "#;
 
+/// Schema v25: invoice subject, per-position discount and the FatturaPA/SdI block.
+const SCHEMA_V25: &str = r#"
+ALTER TABLE invoices ADD COLUMN subject TEXT;
+ALTER TABLE invoices ADD COLUMN sdi_format TEXT NOT NULL DEFAULT 'FPR12';
+ALTER TABLE invoices ADD COLUMN sdi_recipient_code TEXT NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN sdi_pec TEXT NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN sdi_cig TEXT NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN sdi_cup TEXT NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN sdi_bollo_virtuale INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE invoice_lines ADD COLUMN discount_bp INTEGER NOT NULL DEFAULT 0;
+"#;
+
 /// Schema v23: colour categories and all-day ranges for calendar appointments.
 const SCHEMA_V23: &str = r#"
 ALTER TABLE appointments ADD COLUMN category TEXT NOT NULL DEFAULT 'general';
@@ -2517,11 +2539,14 @@ mod tests {
             currency_symbol: "€".to_string(),
             note: None,
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Beratung".to_string(),
                 quantity_milli: 1_000,
                 unit_price: crate::money::Money::from_cents(10_000),
                 tax_rate_bp: 1900,
+                discount_bp: 0,
             }],
         };
         store.insert_invoice(&invoice).expect("invoice");
@@ -2569,11 +2594,14 @@ mod tests {
             currency_symbol: "€".to_string(),
             note: None,
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Beratung".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(10_000),
                 tax_rate_bp: 1900,
+                discount_bp: 0,
             }],
         };
         store.insert_invoice(&invoice).expect("invoice");
@@ -2646,18 +2674,22 @@ mod tests {
             currency_symbol: "€".to_string(),
             note: Some("Danke für den Auftrag".to_string()),
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![
                 InvoiceLine {
                     description: "Beratung".to_string(),
                     quantity_milli: 1_500,
                     unit_price: Money::from_cents(8_000),
                     tax_rate_bp: 1900,
+                    discount_bp: 0,
                 },
                 InvoiceLine {
                     description: "Material".to_string(),
                     quantity_milli: 1_000,
                     unit_price: Money::from_cents(1_250),
                     tax_rate_bp: 700,
+                    discount_bp: 0,
                 },
             ],
         };
@@ -2697,6 +2729,8 @@ mod tests {
             currency_symbol: "€".to_string(),
             note: None,
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: Vec::new(),
         };
 
@@ -2882,11 +2916,14 @@ mod tests {
             currency_symbol: "€".to_string(),
             note: Some("Kassenbeleg".to_string()),
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Espresso".to_string(),
                 quantity_milli: 2_000,
                 unit_price: Money::from_cents(250),
                 tax_rate_bp: 700,
+                discount_bp: 0,
             }],
         };
 
@@ -3035,11 +3072,14 @@ mod tests {
             currency_symbol: "€".to_string(),
             note: None,
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Beratung".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(10_000),
                 tax_rate_bp: 1900,
+                discount_bp: 0,
             }],
         };
         store.insert_invoice(&invoice).expect("insert");

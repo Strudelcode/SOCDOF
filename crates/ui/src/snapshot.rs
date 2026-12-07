@@ -604,6 +604,8 @@ fn capture_calendar(language: Language, appearance: Appearance) -> Vec<String> {
     seed_appointments(&store, &texts).expect("seed appointments");
     let mut focus = FocusState::default();
     let mut state = AppointmentsState::new();
+    // The screen opens on today; pin the scene to the sample month so the lines stay stable.
+    state.calendar = CalendarState::from_millis(crate::appointments::SAMPLE_NOW_MS);
     state.refresh(&store).expect("load appointments");
 
     let mut output = None;
@@ -1155,6 +1157,7 @@ fn capture_desktop(
                 desktop_with_content(
                     ctx,
                     DesktopFrame {
+                        appearance: crate::desktop::DesktopAppearance::default(),
                         theme: &theme,
                         texts: &texts,
                         shell: &mut shell,
@@ -1205,6 +1208,7 @@ fn capture_desktop(
                 desktop(
                     ctx,
                     DesktopFrame {
+                        appearance: crate::desktop::DesktopAppearance::default(),
                         theme: &theme,
                         texts: &texts,
                         shell: &mut shell,

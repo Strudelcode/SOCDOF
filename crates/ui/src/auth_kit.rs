@@ -1273,6 +1273,7 @@ pub fn small_button(
     );
     let size = Vec2::new(galley.size().x + 46.0, 32.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    crate::parity::record("small-button", label, rect);
     if response.clicked() {
         focus.set_focus(Some(id));
     }

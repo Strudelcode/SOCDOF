@@ -257,7 +257,8 @@ fn the_invoices_screen_fits_the_phone_panel() {
     let lines = render(|ctx| {
         invoices::invoices(ctx, &theme, &texts, &mut focus, &mut state, &store, now);
     });
-    assert_inside("invoices", &lines, texts.get("invoices_title"));
+    // The create button is the stable labelled control of the list at every width.
+    assert_inside("invoices", &lines, texts.get("invoices_new"));
 }
 
 #[test]
@@ -405,10 +406,12 @@ fn every_settings_tab_fits_the_phone_panel() {
         let lines = render(|ctx| {
             settings::settings(ctx, &theme, &texts, &mut focus, &mut state, &store, now);
         });
+        // The phone toolbar hides the app title (`hidden sm:inline` in the reference) and keeps
+        // the section label, so that is the title this panel has to show.
         assert_inside(
             &format!("settings {tab:?}"),
             &lines,
-            texts.get("settings_title"),
+            texts.get(tab.label_key()),
         );
     }
 }

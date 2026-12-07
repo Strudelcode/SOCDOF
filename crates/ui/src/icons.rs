@@ -85,6 +85,10 @@ pub enum Icon {
     Edit,
     /// Waste bin.
     Trash,
+    /// Pushpin, used to pin an app to the taskbar.
+    Pin,
+    /// Pushpin with a slash, used to release an app from the taskbar.
+    PinOff,
     /// Four-panel dashboard.
     Dashboard,
     /// Shipping box.
@@ -1119,6 +1123,30 @@ impl Icon {
                     }
                 }
                 polyline(vec![p(0.3, 0.66), p(0.7, 0.66)]);
+            }
+            // lucide `pin`: the head, the needle and the base line.
+            Icon::Pin => {
+                polyline(vec![p(0.5, 0.12), p(0.5, 0.2)]);
+                polyline(vec![
+                    p(0.3, 0.2),
+                    p(0.7, 0.2),
+                    p(0.64, 0.48),
+                    p(0.36, 0.48),
+                    p(0.3, 0.2),
+                ]);
+                polyline(vec![p(0.5, 0.48), p(0.5, 0.82)]);
+            }
+            // lucide `pin-off`: the same pin with the slash of the reference.
+            Icon::PinOff => {
+                polyline(vec![
+                    p(0.3, 0.2),
+                    p(0.7, 0.2),
+                    p(0.64, 0.48),
+                    p(0.36, 0.48),
+                    p(0.3, 0.2),
+                ]);
+                polyline(vec![p(0.5, 0.48), p(0.5, 0.82)]);
+                polyline(vec![p(0.16, 0.16), p(0.84, 0.84)]);
             }
             Icon::Monitor => {
                 painter.rect_stroke(

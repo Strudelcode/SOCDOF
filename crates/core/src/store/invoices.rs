@@ -3,14 +3,16 @@
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
-use crate::domain::invoice::{Invoice, InvoiceLine, InvoiceStatus};
+use crate::domain::invoice::{Invoice, InvoiceLine, InvoiceSdi, InvoiceStatus};
 use crate::domain::payment::{InvoicePayment, PaymentMethod};
 use crate::domain::stock::StockMove;
 use crate::error::{CoreError, CoreResult};
 use crate::money::Money;
 use crate::store::products;
 
-const COLUMNS: &str = "id, number, contact_id, status, issued_at, due_at, currency_symbol, note, tax_total_override_cents";
+const COLUMNS: &str = "id, number, contact_id, status, issued_at, due_at, currency_symbol, note,
+    subject, sdi_format, sdi_recipient_code, sdi_pec, sdi_cig, sdi_cup, sdi_bollo_virtuale,
+    tax_total_override_cents";
 
 /// Inserts an invoice and all of its positions atomically.
 pub fn insert(conn: &Connection, invoice: &Invoice) -> CoreResult<()> {
@@ -45,8 +47,10 @@ pub(crate) fn insert_rows(conn: &Connection, invoice: &Invoice) -> CoreResult<()
     invoice.validate().map_err(CoreError::Validation)?;
 
     conn.execute(
-        "INSERT INTO invoices (id, number, contact_id, status, issued_at, due_at, currency_symbol, note, tax_total_override_cents)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO invoices (id, number, contact_id, status, issued_at, due_at, currency_symbol, note,
+            subject, sdi_format, sdi_recipient_code, sdi_pec, sdi_cig, sdi_cup, sdi_bollo_virtuale,
+            tax_total_override_cents)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
             invoice.id.to_string(),
             invoice.number,
@@ -56,6 +60,13 @@ pub(crate) fn insert_rows(conn: &Connection, invoice: &Invoice) -> CoreResult<()
             invoice.due_at,
             invoice.currency_symbol,
             invoice.note,
+            invoice.subject,
+            invoice.sdi.format,
+            invoice.sdi.recipient_code,
+            invoice.sdi.pec,
+            invoice.sdi.cig,
+            invoice.sdi.cup,
+            invoice.sdi.bollo_virtuale as i64,
             invoice.tax_total_override_cents,
         ],
     )?;
@@ -68,8 +79,8 @@ fn insert_lines(conn: &Connection, invoice: &Invoice) -> CoreResult<()> {
     for (position, line) in invoice.lines.iter().enumerate() {
         conn.execute(
             "INSERT INTO invoice_lines (invoice_id, position, description, quantity_milli,
-                unit_price_cents, tax_rate_bp)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                unit_price_cents, tax_rate_bp, discount_bp)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 invoice.id.to_string(),
                 position as i64,
@@ -77,6 +88,7 @@ fn insert_lines(conn: &Connection, invoice: &Invoice) -> CoreResult<()> {
                 line.quantity_milli,
                 line.unit_price.cents(),
                 line.tax_rate_bp,
+                line.discount_bp,
             ],
         )?;
     }
@@ -91,7 +103,9 @@ pub fn update(conn: &Connection, invoice: &Invoice) -> CoreResult<()> {
     let transaction = conn.unchecked_transaction()?;
     let changed = transaction.execute(
         "UPDATE invoices SET number = ?2, contact_id = ?3, status = ?4, issued_at = ?5,
-            due_at = ?6, currency_symbol = ?7, note = ?8, tax_total_override_cents = ?9 WHERE id = ?1",
+            due_at = ?6, currency_symbol = ?7, note = ?8, subject = ?9, sdi_format = ?10,
+            sdi_recipient_code = ?11, sdi_pec = ?12, sdi_cig = ?13, sdi_cup = ?14,
+            sdi_bollo_virtuale = ?15, tax_total_override_cents = ?16 WHERE id = ?1",
         params![
             invoice.id.to_string(),
             invoice.number,
@@ -101,6 +115,13 @@ pub fn update(conn: &Connection, invoice: &Invoice) -> CoreResult<()> {
             invoice.due_at,
             invoice.currency_symbol,
             invoice.note,
+            invoice.subject,
+            invoice.sdi.format,
+            invoice.sdi.recipient_code,
+            invoice.sdi.pec,
+            invoice.sdi.cig,
+            invoice.sdi.cup,
+            invoice.sdi.bollo_virtuale as i64,
             invoice.tax_total_override_cents,
         ],
     )?;
@@ -260,7 +281,7 @@ pub fn delete(conn: &Connection, id: Uuid) -> CoreResult<()> {
 
 fn lines_for(conn: &Connection, invoice_id: Uuid) -> CoreResult<Vec<InvoiceLine>> {
     let mut statement = conn.prepare(
-        "SELECT description, quantity_milli, unit_price_cents, tax_rate_bp
+        "SELECT description, quantity_milli, unit_price_cents, tax_rate_bp, discount_bp
          FROM invoice_lines WHERE invoice_id = ?1 ORDER BY position",
     )?;
     let rows = statement.query_map(params![invoice_id.to_string()], |row| {
@@ -269,6 +290,7 @@ fn lines_for(conn: &Connection, invoice_id: Uuid) -> CoreResult<Vec<InvoiceLine>
             quantity_milli: row.get("quantity_milli")?,
             unit_price: Money::from_cents(row.get("unit_price_cents")?),
             tax_rate_bp: row.get("tax_rate_bp")?,
+            discount_bp: row.get("discount_bp")?,
         })
     })?;
 
@@ -293,6 +315,15 @@ fn map_row(row: &Row<'_>) -> rusqlite::Result<Invoice> {
         due_at: row.get("due_at")?,
         currency_symbol: row.get("currency_symbol")?,
         note: row.get("note")?,
+        subject: row.get("subject")?,
+        sdi: InvoiceSdi {
+            format: row.get("sdi_format")?,
+            recipient_code: row.get("sdi_recipient_code")?,
+            pec: row.get("sdi_pec")?,
+            cig: row.get("sdi_cig")?,
+            cup: row.get("sdi_cup")?,
+            bollo_virtuale: row.get::<_, i64>("sdi_bollo_virtuale")? != 0,
+        },
         tax_total_override_cents: row.get("tax_total_override_cents")?,
         lines: Vec::new(),
     })

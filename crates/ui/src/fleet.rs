@@ -6,6 +6,7 @@ use socdof_core::domain::fleet::csv_file_name;
 use socdof_core::domain::fleet::{
     csv, metrics, FleetFuel, FleetTrip, FleetVehicle, COST_PER_KM_CENTS,
 };
+use socdof_core::money::Money;
 use socdof_core::store::Store;
 use uuid::Uuid;
 
@@ -390,7 +391,7 @@ impl FleetState {
 }
 
 fn money(cents: i64, currency: &str) -> String {
-    format!("{:.2} {}", cents as f64 / 100.0, currency)
+    Money::from_cents(cents).format_localized(currency)
 }
 fn km(value: i64) -> String {
     format!("{value} km")

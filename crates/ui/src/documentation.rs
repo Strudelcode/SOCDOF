@@ -800,6 +800,38 @@ mod tests {
     }
 
     #[test]
+    fn every_manual_key_is_translated_in_all_four_languages() {
+        // A missing catalogue key would be printed as the raw key inside the manual, which is what
+        // the chapter list did for the module chapters. Guard the whole set.
+        for (code, language) in [
+            ("de", Language::De),
+            ("en", Language::En),
+            ("fr", Language::Fr),
+            ("es", Language::Es),
+        ] {
+            let texts = UiTexts::embedded(language).expect("catalogue");
+            for chapter in MANUAL_CHAPTERS {
+                let keys = std::iter::once(chapter.title_key)
+                    .chain(chapter.summary_key)
+                    .chain(chapter.body_keys.iter().copied());
+                for key in keys {
+                    assert_ne!(texts.get(key), key, "{code} misses {key}");
+                }
+            }
+            for category in [
+                DocManualCategory::All,
+                DocManualCategory::Fundamentals,
+                DocManualCategory::Finance,
+                DocManualCategory::Operations,
+                DocManualCategory::Tools,
+            ] {
+                let key = category_key(category);
+                assert_ne!(texts.get(key), key, "{code} misses {key}");
+            }
+        }
+    }
+
+    #[test]
     fn manual_chapters_and_release_filters_match_expected_entries() {
         let texts = UiTexts::embedded(Language::De).expect("German catalogue");
         assert!(MANUAL_CHAPTERS.len() >= 12);

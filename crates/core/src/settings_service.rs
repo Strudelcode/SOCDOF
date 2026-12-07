@@ -198,6 +198,21 @@ pub struct DesktopLayout {
     pub virtual_desktops: Vec<VirtualDesktopLayout>,
     /// Identifier of the virtual desktop the user was on.
     pub active_desktop_id: String,
+    /// App slugs pinned to the taskbar, in bar order.
+    ///
+    /// `None` means "nothing stored yet": the host then starts from its fixed table. An empty list is
+    /// a bar the user emptied, which must stay empty after a reload. The order is the order of the
+    /// buttons, so pinning appends and unpinning removes without re-sorting.
+    pub taskbar_pins: Option<Vec<String>>,
+    /// App slugs hidden from the desktop grid (`Vom Desktop entfernen`).
+    ///
+    /// The start menu still lists those apps, so the tile can be added back from its app menu.
+    pub hidden_icons: Vec<String>,
+    /// Folder ids hidden from the desktop (`Vom Desktop entfernen` on a folder tile).
+    ///
+    /// The folder, its apps and its files stay in [`Self::folders`] and [`Self::assets`]; only the
+    /// tile is not painted, and the wallpaper menu offers to show it again.
+    pub hidden_folders: Vec<String>,
 }
 
 /// One virtual desktop of the task view.
@@ -407,6 +422,12 @@ pub fn save_desktop_layout(store: &Store, user_id: Uuid, layout: &DesktopLayout)
         assets: normalize_assets(&layout.assets),
         virtual_desktops: desktops.0.clone(),
         active_desktop_id: desktops.1,
+        taskbar_pins: layout
+            .taskbar_pins
+            .as_ref()
+            .map(|pins| normalize_slugs(pins)),
+        hidden_icons: normalize_slugs(&layout.hidden_icons),
+        hidden_folders: normalize_slugs(&layout.hidden_folders),
     };
     let normalized = DesktopLayout {
         window_states: normalized
@@ -426,6 +447,18 @@ pub fn save_desktop_layout(store: &Store, user_id: Uuid, layout: &DesktopLayout)
         &desktop_layout_key(user_id),
         &serde_json::to_value(normalized)?,
     )
+}
+
+/// Cleans a stored list of app slugs: trimmed, non-empty, at most 64 bytes, without duplicates.
+fn normalize_slugs(values: &[String]) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    values
+        .iter()
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty() && value.len() <= 64)
+        .filter(|value| seen.insert(value.to_string()))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Ids of the desktops a window may be filed on, plus the shared `all` id.

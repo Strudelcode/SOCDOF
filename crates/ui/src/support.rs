@@ -518,11 +518,14 @@ impl SupportState {
             currency_symbol: profile.currency.clone(),
             note: Some(ticket.subject.clone()),
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![InvoiceLine {
                 description: format!("{} ({})", ticket.subject, hours_label(total_minutes)),
                 quantity_milli,
                 unit_price: Money::from_cents(DEFAULT_HOURLY_RATE_CENTS),
                 tax_rate_bp: SUPPORT_INVOICE_TAX_RATE_BP,
+                discount_bp: 0,
             }],
         };
         store.insert_invoice(&invoice)?;

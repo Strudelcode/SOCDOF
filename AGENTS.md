@@ -61,7 +61,7 @@ Overview (details, code paths and evidence are in the status file):
 | Shell, taskbar, windows, virtual desktops | `teilweise` — blur, OS tray and the studio/widget module remain |
 | Auth, setup wizard, users & roles | `fertig` — the web host follows the browser theme on `System` (`rust-53`) |
 | Settings | `teilweise` — factory reset, monitor layout, letterhead in every renderer; navigation and overview follow `SettingsModule.tsx` (15 sections, 6 groups, 3 dimmed unavailable entries) |
-| App Store, contacts, accounting, projects, fleet, restaurant, textwerk, editor, reports, users | `fertig` |
+| App Store, contacts, accounting, projects, fleet, restaurant, textwerk, editor, reports, users | `fertig` (App Store `teilweise`: Paketordner und Kartenaktionen fehlen, siehe `docs/feature-status.md`) |
 | Invoices | `fertig` — CRUD, status, dunning, mail, payment, PDF/DOCX, templates, FatturaPA inspector, status filter chips with counts and duplicate as a new draft |
 | Products | `fertig` — CRUD, labels, reorder assistant, double-entry journal, category/low-stock chips with counts, duplicate as a copy, link extractor for marketplaces and shops (name, SKU, ASIN, category, shop, description) |
 | Purchases | `teilweise` — product link per position done; duplicate, KPIs, print remain |
@@ -86,3 +86,36 @@ Status values: `fertig` = behaviour, persistence and tests verified against `SOC
 - `crates/app/` — Desktop shell state (`Shell`), headless CLI, Tauri compatibility layer (`src-tauri`)
 - `crates/cli/` — Headless CLI for all core services
 - `SOCDOF - TS/` — Legacy TypeScript/React reference app (also backs root `npm run dev` on port 3000)
+
+<!-- freebuff-status-regeln -->
+## Statusdatei pflegen (wichtig)
+Halte im Projektordner die Datei `STATUS.md` IMMER aktuell, damit der Nutzer in einem Statusfenster mitlesen kann.
+Schreibe in einfacher, normaler Sprache. Keine Dateipfade, keine Terminal-Befehle, kein Fachjargon.
+Aktualisiere die Datei vor jedem größeren Schritt und danach. Format genau so:
+
+# Projekt: <Name des Projekts>
+
+## Gerade dran
+<ein bis zwei Sätze: was passiert gerade, zum Beispiel "Ich baue die Startseite mit dem Login-Knopf.">
+
+## Aufgaben
+- [x] Erledigte Aufgabe
+- [~] Aufgabe, an der ich gerade arbeite
+- [ ] Noch offene Aufgabe
+
+## Stand
+<kurze Zusammenfassung, wie weit das Projekt ist und was als Nächstes kommt>
+
+## Verlauf
+- <Uhrzeit> <was gerade passiert ist, in einem Satz>
+(neueste Einträge oben, höchstens 15 Einträge behalten)
+
+## 7. Statusfenster und TODO.md (verbindlich, immer)
+<!-- freebuff-status-window -->
+- Halte `STATUS.md` immer aktuell: **Hauptthema**, **Gerade dran**, **Unterpunkte** (die kleinen
+  Schritte des Hauptthemas), **Aufgaben**, **Stand** und **Verlauf**. Alles in einfacher Sprache, ohne
+  Dateipfade, Terminal-Befehle oder Fachjargon.
+- Trage in `TODO.md` die offenen Aufgaben ein und hake sie dort und in `STATUS.md` gemeinsam ab.
+- Das Statusfenster in `freebuff-status/` zeigt Hauptthema, Gerade dran, Unterpunkte, Aufgaben
+  (aus `STATUS.md` und `TODO.md`), Stand und Verlauf. Nach jeder Änderung
+  `node freebuff-status/render.mjs` ausführen und die Vorschau neu laden.

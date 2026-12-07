@@ -2,10 +2,10 @@
 //!
 //! The reference (`SettingsModule.tsx`) groups its sections in six navigation groups, shows the
 //! overview above every caption, carries a breadcrumb with a section search in its toolbar and has
-//! no position badge. Sections it offers but this edition cannot deliver (Google/iCal connections,
-//! the Windows desktop app and the system reset) are part of the navigation as dimmed entries
-//! without a click path. These tests pin that structure, the texts every entry resolves and the
-//! fact that each section renders with its own description in light and dark.
+//! no position badge. Every entry of the navigation opens a working section; the reference areas
+//! this host cannot offer (Google/iCal connections, the Windows desktop app) are not listed at all.
+//! These tests pin that structure, the texts every entry resolves, the personalisation controls and
+//! the reset section, and the fact that each section renders with its own description.
 
 use egui::{Pos2, RawInput, Rect, Vec2};
 use socdof_core::domain::settings::Language;
@@ -24,22 +24,6 @@ const REFERENCE_GROUPS: [&str; 6] = [
     "settings_group_system",
     "settings_group_accounts",
     "settings_group_admin",
-];
-
-/// Reference sections this host cannot offer, with the reason each one is missing.
-const UNAVAILABLE: [(&str, &str); 3] = [
-    (
-        "settings_nav_connections",
-        "Google Calendar sync needs an OAuth round trip the WASM host does not run",
-    ),
-    (
-        "settings_nav_windows",
-        "the desktop app settings describe the native Windows build",
-    ),
-    (
-        "settings_nav_reset",
-        "the factory reset of the reference is not implemented here",
-    ),
 ];
 
 fn texts() -> UiTexts {
@@ -115,44 +99,38 @@ fn every_section_appears_exactly_once_in_navigation_order() {
     let mut seen = Vec::new();
     for (_, entries) in settings::settings_nav() {
         for entry in entries {
-            if let NavEntry::Tab(tab) = entry {
-                assert!(
-                    seen.iter().all(|other| other != tab),
-                    "{tab:?} is listed twice"
-                );
-                seen.push(*tab);
-            }
+            let NavEntry::Tab(tab) = entry;
+            assert!(
+                seen.iter().all(|other| other != tab),
+                "{tab:?} is listed twice"
+            );
+            seen.push(*tab);
         }
     }
     assert_eq!(seen, sections);
 }
 
 #[test]
-fn the_unavailable_sections_are_navigation_entries_without_a_click_path() {
+fn every_navigation_entry_opens_a_section_and_none_is_a_placeholder() {
     let texts = texts();
-    let mut unavailable = Vec::new();
-    for (_, entries) in settings::settings_nav() {
-        for entry in entries {
-            if let NavEntry::Unavailable(key) = entry {
-                unavailable.push(*key);
-            }
+    let mut entries = 0;
+    for (_, group) in settings::settings_nav() {
+        for entry in group {
+            let NavEntry::Tab(tab) = entry;
+            entries += 1;
+            assert!(
+                !texts.get(tab.label_key()).is_empty(),
+                "{tab:?} has no label"
+            );
+            assert!(
+                !texts.get(tab.desc_key()).is_empty(),
+                "{tab:?} has no description"
+            );
         }
     }
-    let expected: Vec<&str> = UNAVAILABLE.iter().map(|(key, _)| *key).collect();
-    assert_eq!(unavailable, expected);
-
-    for (key, reason) in UNAVAILABLE {
-        // The entry names itself in every catalogue, so the dimmed row is readable.
-        assert!(!texts.get(key).is_empty(), "{key} has no text ({reason})");
-        // No section carries that label, so the entry cannot be reached by any other route.
-        assert!(
-            SettingsTab::ALL
-                .iter()
-                .all(|tab| texts.get(tab.label_key()) != texts.get(key)),
-            "{key} duplicates a section label"
-        );
-        assert!(SettingsTab::ALL.iter().all(|tab| tab.desc_key() != key));
-    }
+    assert_eq!(entries, SettingsTab::ALL.len());
+    // The reference reset section is part of the navigation and really resets.
+    assert!(settings::settings_sections().contains(&SettingsTab::Reset));
 }
 
 #[test]
@@ -162,14 +140,10 @@ fn the_overview_lists_every_section_and_the_navigation_prints_all_groups() {
     state.set_tab(SettingsTab::Home);
     let frame = painted(&render(Appearance::Light, &mut state, &store, &texts));
 
-    // Every caption is printed except the overview's: the reference keeps that entry above the
-    // first caption, so its own group is never labelled.
+    // The overview group has no caption in the sidebar; its hero prints the reference eyebrow
+    // instead, which must not be confused with a group heading.
     for (caption, _) in settings::settings_nav() {
         if caption == "settings_group_overview" {
-            assert!(
-                !frame.contains(&texts.get(caption).to_uppercase()),
-                "the overview group must not print a caption"
-            );
             continue;
         }
         assert!(
@@ -183,12 +157,10 @@ fn the_overview_lists_every_section_and_the_navigation_prints_all_groups() {
             "{tab:?} is missing from the overview or the sidebar"
         );
     }
-    for (key, _) in UNAVAILABLE {
-        assert!(
-            frame.contains(texts.get(key)),
-            "the unavailable entry {key} is not drawn"
-        );
-    }
+    assert!(
+        frame.contains(texts.get("settings_tab_reset")),
+        "the reset section is missing from the sidebar"
+    );
 }
 
 /// Field labels of the reference's `general` section, in the order the module prints them
@@ -220,7 +192,7 @@ const GENERAL_FIELDS: [&str; 20] = [
 /// Card header of every section: the reference title and description keys.
 fn card_header(tab: SettingsTab) -> (&'static str, &'static str) {
     match tab {
-        SettingsTab::Home => ("settings_tab_home", "settings_desc_home"),
+        SettingsTab::Home => ("settings_home_workspace", "settings_home_workspace_desc"),
         SettingsTab::Display => ("settings_display_card_title", "settings_display_hint"),
         SettingsTab::General => ("settings_general_card_title", "settings_general_card_desc"),
         SettingsTab::Payments => (
@@ -250,6 +222,7 @@ fn card_header(tab: SettingsTab) -> (&'static str, &'static str) {
         SettingsTab::Updates => ("settings_updates_card_title", "settings_updates_card_desc"),
         SettingsTab::Backup => ("settings_backup_card_title", "settings_backup_card_desc"),
         SettingsTab::Portable => ("settings_portable_card_title", "settings_portable_hint"),
+        SettingsTab::Reset => ("settings_reset_card_title", "settings_reset_card_desc"),
     }
 }
 
@@ -258,9 +231,14 @@ fn card_header(tab: SettingsTab) -> (&'static str, &'static str) {
 fn field_order(tab: SettingsTab) -> Vec<&'static str> {
     match tab {
         SettingsTab::Home => vec![
+            "settings_home_eyebrow",
             "settings_home_workspace",
             "settings_home_workspace_desc",
-            "settings_tab_display",
+            "settings_home_offline",
+            "settings_home_din",
+            "settings_home_edit_profile",
+            "settings_home_shortcuts",
+            "settings_home_shortcuts_desc",
         ],
         SettingsTab::Display => vec![
             "settings_display_detect",
@@ -318,6 +296,7 @@ fn field_order(tab: SettingsTab) -> Vec<&'static str> {
         ],
         SettingsTab::Backup => vec![],
         SettingsTab::Portable => vec!["settings_portable_enabled", "settings_portable_folder"],
+        SettingsTab::Reset => vec!["settings_reset_scope", "settings_reset_action"],
     }
 }
 
@@ -343,13 +322,12 @@ fn every_section_carries_the_reference_card_header_in_both_themes() {
                 frame.contains(&flat(texts.get(desc_key))),
                 "{tab:?} does not print its card description {desc_key} in {appearance:?}"
             );
-            // The removed page heading painted the section description; only the overview keeps
-            // its own description in the card head, so no section may print it a second time.
+            // The removed page heading painted the section description; no section may print its
+            // navigation tooltip a second time.
             let tooltip = texts.get(tab.desc_key());
-            let expected = usize::from(tab == SettingsTab::Home);
             assert_eq!(
                 frame.matches(&flat(tooltip)).count(),
-                expected,
+                0,
                 "{tab:?} still repeats the page heading description in {appearance:?}"
             );
         }
@@ -500,4 +478,210 @@ fn every_section_keeps_the_reference_columns_on_the_desktop() {
         columns >= 8,
         "the wide card lost its field columns: only {columns} pairs share a row"
     );
+}
+
+#[test]
+fn stored_policies_are_loaded_and_painted_after_a_reload() {
+    use socdof_core::settings_service::{self, UpdateChannel};
+
+    let texts = texts();
+    let (store, _state) = seeded_store(&texts);
+    // Write through the same core services the screen saves with, then build the screen the host
+    // builds after a reload: nothing of the drafts may survive in memory.
+    let mut updates = settings_service::update_settings(&store).expect("update policy");
+    updates.channel = UpdateChannel::Beta;
+    updates.automatic_download = true;
+    settings_service::save_update_settings(&store, &updates).expect("save update policy");
+    let mut portable = settings_service::portable_settings(&store).expect("portable policy");
+    portable.enabled = true;
+    portable.data_folder = r"D:\SOCDOF-Daten".to_string();
+    settings_service::save_portable_settings(&store, &portable).expect("save portable policy");
+    store
+        .put_setting(
+            "native_display_settings_v1",
+            &serde_json::json!({
+                "scale_percent": "125",
+                "night_light_enabled": true,
+                "night_light_temperature": "4200",
+            }),
+        )
+        .expect("display settings");
+
+    let mut reloaded = SettingsState::new();
+    reloaded.refresh(&store).expect("refresh");
+
+    // The display effects are read without opening their tab, so a reload applies them.
+    assert_eq!(reloaded.ui_scale_factor(), 1.25);
+    assert!(reloaded.night_light_overlay().is_some());
+    let scale = reloaded.ui_scale_factor();
+    assert!((scale - 1.25).abs() < 0.001);
+
+    reloaded.set_tab(SettingsTab::Updates);
+    let painted_updates = painted(&render(Appearance::Light, &mut reloaded, &store, &texts));
+    assert!(
+        painted_updates.contains(texts.get("settings_channel_beta")),
+        "the saved beta channel is not painted"
+    );
+
+    reloaded.set_tab(SettingsTab::Portable);
+    let painted_portable = painted(&render(Appearance::Light, &mut reloaded, &store, &texts));
+    assert!(
+        painted_portable.contains(r"D:\\SOCDOF-Daten"),
+        "the saved portable folder is not painted"
+    );
+    assert!(
+        painted_portable.contains(texts.get("settings_folder_portable_badge")),
+        "the saved portable folder lost its badge"
+    );
+
+    reloaded.set_tab(SettingsTab::Display);
+    let painted_display = painted(&render(Appearance::Light, &mut reloaded, &store, &texts));
+    assert!(
+        painted_display.contains("125"),
+        "the saved display scale is not painted"
+    );
+}
+
+#[test]
+fn the_appearance_section_paints_the_personalisation_controls_of_the_reference() {
+    use socdof_ui::settings::MAX_FONT_SCALE;
+
+    let texts = texts();
+    let (store, mut state) = seeded_store(&texts);
+    state.set_tab(SettingsTab::Appearance);
+    let frame = painted(&render_at(
+        1100.0,
+        2600.0,
+        Appearance::Light,
+        &mut state,
+        &store,
+        &texts,
+    ));
+
+    // `Personalisierung & Farben` keeps the reference order: wallpaper blur, start menu blur,
+    // taskbar finish and font scale, each with its own help line.
+    let labels = [
+        "settings_personalization_effects",
+        "settings_wallpaper_blur",
+        "settings_wallpaper_blur_desc",
+        "settings_start_menu_blur",
+        "settings_start_menu_blur_desc",
+        "settings_taskbar_tint",
+        "settings_font_scale",
+        "settings_font_scale_desc",
+        "settings_tint_default",
+        "settings_tint_accent",
+        "settings_tint_glass",
+        "settings_tint_dark",
+    ];
+    for key in labels {
+        assert!(
+            frame.contains(texts.get(key)),
+            "the personalisation control {key} is not painted"
+        );
+    }
+    // Defaults of the reference: no blur, the neutral bar and 100 % font, with the wallpaper
+    // presets of the reference module available next to the slider.
+    for preset in ["0 px", "6 px", "14 px", "24 px"] {
+        assert!(
+            frame.contains(preset),
+            "the wallpaper preset {preset} is not painted"
+        );
+    }
+    assert_eq!(MAX_FONT_SCALE, 130);
+    assert!(
+        frame.contains("100 %"),
+        "the default font scale is not shown"
+    );
+}
+
+#[test]
+fn the_reset_section_asks_before_it_writes_the_defaults() {
+    let texts = texts();
+    let (store, mut state) = seeded_store(&texts);
+    state.set_tab(SettingsTab::Reset);
+    let idle = painted(&render_at(
+        1100.0,
+        2400.0,
+        Appearance::Light,
+        &mut state,
+        &store,
+        &texts,
+    ));
+    assert!(
+        idle.contains(texts.get("settings_reset_scope")),
+        "the reset section does not warn about its scope"
+    );
+    assert!(
+        idle.contains(texts.get("settings_reset_portable_note")),
+        "the reset section does not say that the data folder survives"
+    );
+    assert!(
+        idle.contains(texts.get("settings_reset_action")),
+        "the reset action is missing"
+    );
+    assert!(
+        !idle.contains(texts.get("settings_reset_confirm_action")),
+        "the reset can be triggered without the confirmation step"
+    );
+    assert!(
+        !idle.contains(texts.get("settings_reset_confirm")),
+        "the confirmation is shown before the action is requested"
+    );
+
+    state.dispatch(
+        socdof_ui::settings::SettingsIntent::RequestFactoryReset,
+        &store,
+    );
+    let asking = painted(&render_at(
+        1100.0,
+        2400.0,
+        Appearance::Light,
+        &mut state,
+        &store,
+        &texts,
+    ));
+    assert!(
+        asking.contains(texts.get("settings_reset_confirm")),
+        "the confirmation does not warn before it writes"
+    );
+    assert!(
+        asking.contains(texts.get("settings_reset_confirm_action")),
+        "the confirmation does not offer the irreversible action"
+    );
+
+    // The confirmed reset really writes the defaults back into the database, from a previously
+    // scaled and blurred state.
+    store
+        .put_setting(
+            "native_display_settings_v1",
+            &serde_json::json!({ "scale_percent": "125" }),
+        )
+        .expect("display settings");
+    store
+        .put_setting(
+            "native_personalization_settings_v1",
+            &serde_json::json!({
+                "wallpaper_blur": 24,
+                "start_menu_blur": 12,
+                "taskbar_tint": "dark",
+                "font_scale": 130,
+            }),
+        )
+        .expect("personalization");
+    // `refresh` loads once per state, so the scaled values are read by a fresh state.
+    let mut loaded = SettingsState::new();
+    loaded.refresh(&store).expect("refresh");
+    assert!(loaded.combined_scale() > 1.5);
+    // Only the display scale owns the canvas zoom, the font scale stays a text scale.
+    assert!((loaded.ui_scale_factor() - 1.25).abs() < 0.001);
+    assert!((loaded.font_scale_factor() - 1.3).abs() < 0.001);
+    loaded.dispatch(
+        socdof_ui::settings::SettingsIntent::ConfirmFactoryReset,
+        &store,
+    );
+    let mut reloaded = SettingsState::new();
+    reloaded.refresh(&store).expect("refresh");
+    assert!((reloaded.combined_scale() - 1.0).abs() < 0.001);
+    assert_eq!(reloaded.wallpaper_blur(), 0);
 }

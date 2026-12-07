@@ -259,7 +259,8 @@ pub fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
 /// third of the height at 20 % opacity. Both use a 64 point blur, so each disc keeps a large solid
 /// core and only fades along its rim, which is what makes the reference surface read as ambient
 /// light rather than as blobs.
-pub fn paint_plain(ui: &Ui, rect: Rect, accent: Color32, accent_hover: Color32, dark: bool) {
+pub fn paint_plain(ui: &Ui, rect: Rect, look: WallpaperLook) {
+    let (accent, accent_hover, dark, blur) = (look.accent, look.accent_hover, look.dark, look.blur);
     let ctx = ui.ctx();
     let size = [
         rect.width().round().max(1.0) as usize,
@@ -271,13 +272,14 @@ pub fn paint_plain(ui: &Ui, rect: Rect, accent: Color32, accent_hover: Color32, 
         accent.to_array(),
         accent_hover.to_array(),
         dark,
+        blur,
     ));
     let texture = if let Some(handle) = ctx.data(|data| data.get_temp::<TextureHandle>(id)) {
         handle
     } else {
         let handle = ctx.load_texture(
             "plain-wallpaper",
-            plain_image(size[0], size[1], accent, accent_hover, dark),
+            plain_image(size[0], size[1], accent, accent_hover, dark, blur),
             TextureOptions::LINEAR,
         );
         ctx.data_mut(|data| data.insert_temp(id, handle.clone()));
@@ -303,6 +305,7 @@ fn plain_image(
     accent: Color32,
     accent_hover: Color32,
     dark: bool,
+    blur: u8,
 ) -> ColorImage {
     let (near, mid) = if dark {
         (Color32::from_rgb(2, 6, 23), Color32::from_rgb(15, 23, 42))
@@ -345,7 +348,7 @@ fn plain_image(
             let mut color = two_stop(near, mid, along);
             for (cx, cy, radius, opacity, tint) in discs {
                 let distance = ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt();
-                let alpha = opacity * disc_falloff(distance, radius);
+                let alpha = opacity * disc_falloff(distance, radius, sigma(blur));
                 if alpha > 0.0 {
                     color = blend(color, tint, alpha);
                 }
@@ -362,10 +365,17 @@ fn plain_image(
 /// radius `r` keeps its full color inside and follows `½·erfc((d − r) / (σ·√2))` across the rim. The
 /// smoothstep used before bent that curve toward its band edges and left a measurable ring of a few
 /// levels in the ambient light of every capture; the exact error function removes it.
-fn disc_falloff(distance: f32, radius: f32) -> f32 {
-    const SIGMA: f32 = 64.0;
-    let z = (radius - distance) / (SIGMA * std::f32::consts::SQRT_2);
+fn disc_falloff(distance: f32, radius: f32, sigma: f32) -> f32 {
+    let z = (radius - distance) / (sigma * std::f32::consts::SQRT_2);
     0.5 * (1.0 + erf(z))
+}
+
+/// Standard deviation of the disc edge after the wallpaper blur is added on top of the 64 point
+/// `blur-3xl` of the reference. Independent gaussian passes add in quadrature, so a 30 px blur on
+/// top of the 64 point base lands at about 71 points and the ambient light spreads visibly.
+fn sigma(blur: u8) -> f32 {
+    let extra = blur as f32;
+    (64.0_f32 * 64.0 + extra * extra).sqrt()
 }
 
 /// Error function of `x`, Abramowitz and Stegun 7.1.26 (|error| < 1.5·10⁻⁷).
@@ -413,25 +423,31 @@ pub(crate) fn gradient_mesh(
     Shape::mesh(mesh)
 }
 
+/// Colours and blur a wallpaper is painted with: the accent of the theme, the lightness the discs
+/// and the custom image are laid out for, and the blur of the personalisation section.
+#[derive(Debug, Clone, Copy)]
+pub struct WallpaperLook {
+    /// Accent colour of the ambient discs.
+    pub accent: Color32,
+    /// Hover accent of the ambient discs.
+    pub accent_hover: Color32,
+    /// Whether the desktop uses the dark appearance.
+    pub dark: bool,
+    /// Blur in pixels, `0`–`30`.
+    pub blur: u8,
+}
+
 /// Paints the selected wallpaper into `rect`, clipped to the desktop area.
-pub fn paint(
-    ctx: &Context,
-    ui: &Ui,
-    rect: Rect,
-    state: &WallpaperState,
-    accent: Color32,
-    accent_hover: Color32,
-    dark: bool,
-) {
+pub fn paint(ctx: &Context, ui: &Ui, rect: Rect, state: &WallpaperState, look: WallpaperLook) {
     if let Some(custom) = &state.custom {
-        paint_custom(ctx, ui, rect, custom);
+        paint_custom(ctx, ui, rect, custom, look.blur);
         return;
     }
     if !state.wallpaper.is_image() {
-        paint_plain(ui, rect, accent, accent_hover, dark);
+        paint_plain(ui, rect, look);
         return;
     }
-    let texture = texture(ctx, state.wallpaper);
+    let texture = texture(ctx, state.wallpaper, look.blur);
     let image = texture.size_vec2();
     let painter = ui.painter().with_clip_rect(rect);
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
@@ -472,8 +488,8 @@ pub fn decode_png(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>), &'static str>
 }
 
 /// Paints a user image, scaling it to cover the desktop like the bundled wallpapers.
-fn paint_custom(ctx: &Context, ui: &Ui, rect: Rect, custom: &CustomWallpaper) {
-    let texture = custom_texture(ctx, custom);
+fn paint_custom(ctx: &Context, ui: &Ui, rect: Rect, custom: &CustomWallpaper, blur: u8) {
+    let texture = custom_texture(ctx, custom, blur);
     let image = texture.size_vec2();
     let target = cover_rect(rect, image);
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
@@ -483,24 +499,75 @@ fn paint_custom(ctx: &Context, ui: &Ui, rect: Rect, custom: &CustomWallpaper) {
 }
 
 /// Uploads a user image as a texture once per revision and caches it afterwards.
-fn custom_texture(ctx: &Context, custom: &CustomWallpaper) -> TextureHandle {
-    let id = Id::new(("socdof-wallpaper-custom", custom.revision));
+fn custom_texture(ctx: &Context, custom: &CustomWallpaper, blur: u8) -> TextureHandle {
+    let id = Id::new(("socdof-wallpaper-custom", custom.revision, blur));
     if let Some(handle) = ctx.data(|data| data.get_temp::<TextureHandle>(id)) {
         return handle;
     }
-    let image = ColorImage::from_rgba_unmultiplied([custom.width, custom.height], &custom.pixels);
+    let pixels = blur_rgba(custom.width, custom.height, &custom.pixels, blur as usize);
+    let image = ColorImage::from_rgba_unmultiplied([custom.width, custom.height], &pixels);
     let handle = ctx.load_texture("custom-wallpaper", image, TextureOptions::LINEAR);
     ctx.data_mut(|data| data.insert_temp(id, handle.clone()));
     handle
 }
 
+/// Applies three box passes to a RGBA image, which is a gaussian to the eye and cheap enough to run
+/// once per texture instead of per frame.
+fn blur_rgba(width: usize, height: usize, pixels: &[u8], radius: usize) -> Vec<u8> {
+    if radius == 0 || width == 0 || height == 0 {
+        return pixels.to_vec();
+    }
+    let mut buffer = pixels.to_vec();
+    let mut scratch = vec![0_u8; pixels.len()];
+    for _ in 0..3 {
+        box_pass_horizontal(width, height, &buffer, &mut scratch, radius);
+        box_pass_vertical(width, height, &scratch, &mut buffer, radius);
+    }
+    buffer
+}
+
+fn box_pass_horizontal(width: usize, height: usize, from: &[u8], to: &mut [u8], radius: usize) {
+    for y in 0..height {
+        for x in 0..width {
+            let low = x.saturating_sub(radius);
+            let high = (x + radius).min(width - 1);
+            let count = (high - low + 1) as u32;
+            for channel in 0..4 {
+                let mut sum = 0_u32;
+                for sample in low..=high {
+                    sum += from[(y * width + sample) * 4 + channel] as u32;
+                }
+                to[(y * width + x) * 4 + channel] = (sum / count) as u8;
+            }
+        }
+    }
+}
+
+fn box_pass_vertical(width: usize, height: usize, from: &[u8], to: &mut [u8], radius: usize) {
+    for y in 0..height {
+        let low = y.saturating_sub(radius);
+        let high = (y + radius).min(height - 1);
+        let count = (high - low + 1) as u32;
+        for x in 0..width {
+            for channel in 0..4 {
+                let mut sum = 0_u32;
+                for sample in low..=high {
+                    sum += from[(sample * width + x) * 4 + channel] as u32;
+                }
+                to[(y * width + x) * 4 + channel] = (sum / count) as u8;
+            }
+        }
+    }
+}
+
 /// Loads a wallpaper as a texture once per context and caches it for the following frames.
-fn texture(ctx: &Context, wallpaper: Wallpaper) -> TextureHandle {
-    let id = Id::new(("socdof-wallpaper", wallpaper.id()));
+fn texture(ctx: &Context, wallpaper: Wallpaper, blur: u8) -> TextureHandle {
+    let id = Id::new(("socdof-wallpaper", wallpaper.id(), blur));
     if let Some(handle) = ctx.data(|data| data.get_temp::<TextureHandle>(id)) {
         return handle;
     }
     let (width, height, rgba) = pixels(wallpaper);
+    let rgba = blur_rgba(width, height, &rgba, blur as usize);
     let image = ColorImage::from_rgba_unmultiplied([width, height], &rgba);
     let handle = ctx.load_texture(
         format!("wallpaper-{}", wallpaper.id()),

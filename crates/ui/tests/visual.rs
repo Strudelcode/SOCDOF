@@ -157,8 +157,12 @@ fn primitives_match_the_golden_files() {
                 // list intentionally change as modules are added, so keep a semantic assertion
                 // here instead of freezing eight large snapshots for every catalogue revision.
                 if variant == SnapshotVariant::AppStore {
+                    // The count moved from the old `13 / 20` badge into the hero tiles and the
+                    // `Alle Apps (20)` tab, so the assertion follows the reference layout.
+                    let texts = UiTexts::embedded(language).expect("embedded catalogue");
+                    let tab = format!("{} (20)", texts.get("app_store_tab_apps"));
                     assert!(
-                        painted.contains("/ 20"),
+                        painted.contains(&tab),
                         "App Store snapshot must render all 20 registered modules ({language:?}, {appearance:?})"
                     );
                     continue;

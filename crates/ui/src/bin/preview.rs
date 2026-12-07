@@ -100,8 +100,11 @@ enum Scene {
     EditorPreview,
     EditorSpell,
     AppStore,
+    /// The App Store on its bundle tab.
+    AppStoreBundles,
     Support,
     Reports,
+    Projects,
     Therapie,
     TherapieList,
     AuthLogin,
@@ -111,7 +114,7 @@ enum Scene {
     AuthQuitConfirm,
     AuthCloseCooldown,
     AuthLockedCooldown,
-    AuthTransition,
+
     AuthLocked,
     AuthLanguage,
     AuthWelcome,
@@ -201,8 +204,10 @@ impl Scene {
             Scene::EditorPreview => "editor-preview".to_string(),
             Scene::EditorSpell => "editor-spell".to_string(),
             Scene::AppStore => "app-store".to_string(),
+            Scene::AppStoreBundles => "app-store-bundles".to_string(),
             Scene::Support => "support".to_string(),
             Scene::Reports => "reports".to_string(),
+            Scene::Projects => "projects".to_string(),
             Scene::Therapie => "therapy".to_string(),
             Scene::TherapieList => "therapy-list".to_string(),
             Scene::ProductsForm => "products-form".to_string(),
@@ -214,7 +219,6 @@ impl Scene {
             Scene::AuthQuitConfirm => "auth-quit-confirm".to_string(),
             Scene::AuthCloseCooldown => "auth-close-cooldown".to_string(),
             Scene::AuthLockedCooldown => "auth-locked-cooldown".to_string(),
-            Scene::AuthTransition => "auth-transition".to_string(),
             Scene::AuthLocked => "auth-locked".to_string(),
             Scene::AuthLanguage => "auth-language".to_string(),
             Scene::AuthWelcome => "auth-welcome".to_string(),
@@ -300,8 +304,10 @@ impl Scene {
             Scene::EditorPreview => "Text editor · Preview".to_string(),
             Scene::EditorSpell => "Text editor · Spell check".to_string(),
             Scene::AppStore => "App Store · Modules".to_string(),
+            Scene::AppStoreBundles => "App Store · Bundles".to_string(),
             Scene::Support => "Support · Tickets".to_string(),
             Scene::Reports => "Reports · Period totals".to_string(),
+            Scene::Projects => "Projects · Overview".to_string(),
             Scene::Therapie => "Therapy · Client detail".to_string(),
             Scene::TherapieList => "Therapy · Clients".to_string(),
             Scene::AuthLogin => "Login".to_string(),
@@ -311,7 +317,6 @@ impl Scene {
             Scene::AuthQuitConfirm => "Login · close confirmation".to_string(),
             Scene::AuthCloseCooldown => "Login · close cooldown hint".to_string(),
             Scene::AuthLockedCooldown => "Lock screen · close cooldown hint".to_string(),
-            Scene::AuthTransition => "Login · preparing the desktop".to_string(),
             Scene::AuthLocked => "Lock screen".to_string(),
             Scene::AuthLanguage => "First-run language".to_string(),
             Scene::AuthWelcome => "First-run welcome".to_string(),
@@ -432,7 +437,6 @@ impl Scene {
         state.therapie.status = None;
         state.therapie.view = socdof_ui::therapie::TherapieView::List;
         state.auth_open = false;
-        state.transition_preview = None;
         state.auth.back = false;
         state.auth.allow_exit = false;
         state.drawer_open = false;
@@ -743,7 +747,6 @@ impl Scene {
             Scene::Drawer => state.drawer_open = true,
             Scene::Dashboard => state.dashboard_open = true,
             Scene::Contacts => state.contacts_open = true,
-            Scene::Products => state.products_open = true,
             Scene::Invoices => state.invoices_open = true,
             Scene::Accounting => state.accounting_open = true,
             Scene::Purchases => state.purchases_open = true,
@@ -1007,9 +1010,14 @@ impl Scene {
                 state.editor.preview = matches!(self, Scene::EditorPreview);
                 state.editor_open = true;
             }
-            Scene::AppStore => {
+            Scene::AppStore | Scene::AppStoreBundles => {
                 let _ = socdof_core::app_store::set_active(&state.store, "contacts", false);
                 let _ = state.app_store.reset_for_open(&state.store);
+                state.app_store.tab = if matches!(self, Scene::AppStoreBundles) {
+                    socdof_ui::app_store::AppStoreTab::Bundles
+                } else {
+                    socdof_ui::app_store::AppStoreTab::Apps
+                };
                 state.app_store_open = true;
             }
             Scene::Support => {
@@ -1020,11 +1028,57 @@ impl Scene {
                 }
                 state.support_open = true;
             }
+            Scene::Products => {
+                let _ = socdof_ui::products::seed_products(&state.store, &state.texts);
+                // One counter sale, so the allocation column of the render shows real state instead
+                // of a hard-coded number.
+                if state.store.pos_order_count().unwrap_or(0) == 0 {
+                    if let Some(product) = state
+                        .store
+                        .list_products()
+                        .ok()
+                        .and_then(|products| products.into_iter().find(|p| p.stock > 1))
+                    {
+                        let order = socdof_core::domain::pos::PosOrder {
+                            id: uuid::Uuid::new_v4(),
+                            receipt_number: "BON-0001".to_string(),
+                            contact_id: None,
+                            payment_method: socdof_core::domain::pos::PaymentMethod::Cash,
+                            paid_at: socdof_ui::products::SAMPLE_NOW_MS,
+                            currency_symbol: "€".to_string(),
+                            note: None,
+                            tax_total_override_cents: None,
+                            cash_given: None,
+                            discount_bp: 0,
+                            lines: vec![socdof_core::domain::pos::PosOrderLine {
+                                product_id: Some(product.id),
+                                description: product.name.clone(),
+                                quantity_milli: 3_000,
+                                unit_price: product.price,
+                                tax_rate_bp: product.tax_rate_bp,
+                            }],
+                            legacy_id: None,
+                        };
+                        let _ = state.store.pos_checkout(&order, None);
+                    }
+                }
+                let _ = state.products.refresh(&state.store);
+                state.products_open = true;
+            }
             Scene::Reports => {
+                // The scene follows the fixed sample time of the module; the real clock would push
+                // the seeded invoices out of the default 30-day window and the render would change
+                // from day to day. The invoices are seeded here because the report needs them.
+                let _ = socdof_ui::invoices::seed_invoices(&state.store, &state.texts);
+                state.reports.pinned_now = Some(socdof_ui::reports::SAMPLE_NOW_MS);
                 let _ = state
                     .reports
-                    .reset_for_open(&state.store, socdof_core::now_millis());
+                    .reset_for_open(&state.store, socdof_ui::reports::SAMPLE_NOW_MS);
                 state.reports_open = true;
+            }
+            Scene::Projects => {
+                let _ = state.projects.reset_for_open(&state.store);
+                state.projects_open = true;
             }
             Scene::Therapie => {
                 let _ = state.therapie.reset_for_open(&state.store);
@@ -1075,12 +1129,6 @@ impl Scene {
                 state.auth.lock(now);
                 state.auth.quit_gate.window_closed(now);
                 state.auth.quit_gate.request(now);
-                state.auth_open = true;
-            }
-            Scene::AuthTransition => {
-                state.auth.show_login();
-                state.auth.username = "admin".to_string();
-                state.transition_preview = Some(0.55);
                 state.auth_open = true;
             }
             Scene::AuthLocked => {
@@ -1279,6 +1327,7 @@ fn settings_id(tab: SettingsTab) -> &'static str {
         SettingsTab::Portable => "portable",
         SettingsTab::Audio => "audio",
         SettingsTab::Shortcuts => "shortcuts",
+        SettingsTab::Reset => "reset",
     }
 }
 
@@ -1299,6 +1348,7 @@ fn settings_title(tab: SettingsTab) -> &'static str {
         SettingsTab::Portable => "Portable",
         SettingsTab::Audio => "Sound & volume",
         SettingsTab::Shortcuts => "Shortcuts",
+        SettingsTab::Reset => "Reset",
     }
 }
 
@@ -1378,8 +1428,10 @@ fn scenes() -> Vec<Scene> {
         Scene::EditorPreview,
         Scene::EditorSpell,
         Scene::AppStore,
+        Scene::AppStoreBundles,
         Scene::Support,
         Scene::Reports,
+        Scene::Projects,
         Scene::Therapie,
         Scene::TherapieList,
         Scene::AuthLogin,
@@ -1389,7 +1441,6 @@ fn scenes() -> Vec<Scene> {
         Scene::AuthQuitConfirm,
         Scene::AuthCloseCooldown,
         Scene::AuthLockedCooldown,
-        Scene::AuthTransition,
         Scene::AuthLocked,
         Scene::AuthLanguage,
         Scene::AuthWelcome,

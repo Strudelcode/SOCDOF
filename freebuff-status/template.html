@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Status</title>
+<style>
+  :root {
+    --bg: #0e1014;
+    --card: #161a21;
+    --card-soft: #1c212b;
+    --line: #252b37;
+    --text: #e8ebf1;
+    --muted: #98a1b3;
+    --accent: #6d8dff;
+    --green: #35c26a;
+    --orange: #f5a524;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 18px 16px 24px;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background:
+      radial-gradient(90% 60% at 50% -10%, #1c2740 0%, transparent 60%),
+      var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  header { display: flex; flex-direction: column; align-items: center; gap: 3px; margin-bottom: 14px; text-align: center; }
+  h1 { font-size: 18px; margin: 0; letter-spacing: 0.3px; }
+  .updated { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  }
+  .hero {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(150deg, #1b2334 0%, var(--card) 60%);
+    border-color: #2c3550;
+  }
+  .hero::after {
+    content: "";
+    position: absolute; inset: 0;
+    background: radial-gradient(60% 90% at 100% 0%, rgba(109, 141, 255, 0.18), transparent 70%);
+    pointer-events: none;
+  }
+  .label {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 11px; text-transform: uppercase; letter-spacing: 1px;
+    color: var(--muted); margin-bottom: 8px; font-weight: 700;
+  }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--orange);
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(245, 165, 36, 0.55); }
+    50% { opacity: 0.5; box-shadow: 0 0 0 6px rgba(245, 165, 36, 0); }
+  }
+  .topic { position: relative; z-index: 1; font-size: 19px; font-weight: 700; line-height: 1.3; margin: 0 0 4px; }
+  .flash { font-size: 13.5px; line-height: 1.55; }
+  .subtasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+  .subtasks li { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.45; }
+  .subtasks .mark { width: 15px; flex: 0 0 15px; text-align: center; color: var(--muted); }
+  .subtasks li.doing { font-weight: 650; }
+  .subtasks li.doing .mark { color: var(--orange); }
+  .subtasks li.done { color: #7c8597; }
+  .progress { height: 8px; background: var(--card-soft); border-radius: 999px; overflow: hidden; margin: 2px 0 8px; }
+  .progress span {
+    display: block; height: 100%; width: 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #2fb765, var(--green));
+    transition: width 700ms ease;
+    position: relative; overflow: hidden;
+  }
+  .progress span::after {
+    content: "";
+    position: absolute; inset: 0;
+    background: linear-gradient(100deg, transparent 20%, rgba(255,255,255,0.35) 50%, transparent 80%);
+    animation: sweep 2.2s linear infinite;
+  }
+  @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+  .count { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+  .group { color: #7f8aa0; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; margin: 8px 0 4px; }
+  ul.tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  ul.tasks li { font-size: 13.5px; line-height: 1.45; display: flex; gap: 8px; align-items: flex-start; }
+  ul.tasks .mark { width: 16px; flex: 0 0 16px; text-align: center; }
+  ul.tasks li.done { color: #7b8496; text-decoration: line-through; }
+  ul.tasks li.doing { font-weight: 700; }
+  ul.tasks li.doing .mark { color: var(--orange); }
+  ul.tasks li.todo .mark { color: var(--muted); }
+  .empty { color: var(--muted); font-size: 13px; }
+  .stand { font-size: 13.5px; line-height: 1.6; white-space: pre-line; }
+  .history { display: grid; gap: 7px; }
+  .entry { font-size: 12.5px; line-height: 1.45; color: var(--muted); padding-left: 12px; text-indent: -12px; }
+  .entry::before { content: "•"; color: #4a5568; margin-right: 8px; }
+  footer { color: #667085; font-size: 11px; text-align: center; margin-top: 6px; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <header>
+    <h1 id="title">Status</h1>
+    <span class="updated" id="updated"></span>
+  </header>
+
+  <section class="card hero">
+    <div class="label">Hauptthema</div>
+    <div class="topic" id="topic"></div>
+  </section>
+
+  <section class="card">
+    <div class="label"><span class="dot"></span>Gerade dran</div>
+    <div class="flash" id="flash"></div>
+  </section>
+
+  <section class="card">
+    <div class="label">Unterpunkte</div>
+    <ul class="subtasks" id="subtasks"></ul>
+  </section>
+
+  <section class="card">
+    <div class="label">Aufgaben</div>
+    <div class="progress"><span id="bar"></span></div>
+    <div class="count" id="count"></div>
+    <div id="tasks"></div>
+  </section>
+
+  <section class="card">
+    <div class="label">Stand</div>
+    <div class="stand" id="stand"></div>
+  </section>
+
+  <section class="card">
+    <div class="label">Verlauf</div>
+    <div class="history" id="history"></div>
+  </section>
+
+  <footer>Die Aufgaben stehen auch in TODO.md.<br>Zum Aktualisieren: „Status neu einlesen“ ausführen.</footer>
+
+  <script>window.STATUS = /*__STATUS_DATA__*/;</script>
+  <script>
+    const data = window.STATUS || {};
+    document.title = data.title ? `${data.title} – Status` : 'Status';
+    document.getElementById('title').textContent = data.title || 'Mein Projekt';
+    document.getElementById('updated').textContent = data.updated ? `Stand ${data.updated}` : '';
+    document.getElementById('topic').textContent = data.mainTopic || 'Noch kein Hauptthema.';
+    document.getElementById('flash').textContent = data.flash || 'Noch keine Notiz.';
+    document.getElementById('stand').textContent = data.stand || 'Noch keine Zusammenfassung.';
+
+    const mark = (state) => {
+      if (state === 'x') return ['done', '✓'];
+      if (state === '~') return ['doing', '▶'];
+      return ['todo', '○'];
+    };
+
+    const subtasks = Array.isArray(data.subtasks) ? data.subtasks : [];
+    const sublist = document.getElementById('subtasks');
+    if (!subtasks.length) {
+      const empty = document.createElement('li');
+      empty.className = 'empty';
+      empty.textContent = 'Noch keine kleinen Schritte eingetragen.';
+      sublist.append(empty);
+    }
+    for (const task of subtasks) {
+      const item = document.createElement('li');
+      const [state, symbol] = mark(task.state);
+      item.className = state;
+      const icon = document.createElement('span');
+      icon.className = 'mark';
+      icon.textContent = symbol;
+      const text = document.createElement('span');
+      text.textContent = task.text;
+      item.append(icon, text);
+      sublist.append(item);
+    }
+
+    const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+    const done = tasks.filter((task) => task.state === 'x').length;
+    const percent = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
+    document.getElementById('count').textContent = `${done} von ${tasks.length} erledigt (${percent} %)`;
+    document.getElementById('bar').style.width = `${percent}%`;
+
+    const tasklist = document.getElementById('tasks');
+    if (!tasks.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'Noch keine Aufgaben eingetragen.';
+      tasklist.append(empty);
+    }
+    const grouped = new Map();
+    for (const task of tasks) {
+      const key = task.group || '';
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(task);
+    }
+    for (const [groupName, items] of grouped) {
+      if (groupName) {
+        const caption = document.createElement('div');
+        caption.className = 'group';
+        caption.textContent = groupName;
+        tasklist.append(caption);
+      }
+      const list = document.createElement('ul');
+      list.className = 'tasks';
+      tasklist.append(list);
+      for (const task of items) {
+        const item = document.createElement('li');
+        const [state, symbol] = mark(task.state);
+        item.className = state;
+        const icon = document.createElement('span');
+        icon.className = 'mark';
+        icon.textContent = symbol;
+        const text = document.createElement('span');
+        text.textContent = task.text;
+        item.append(icon, text);
+        list.append(item);
+      }
+    }
+
+    const history = (Array.isArray(data.history) ? data.history : []).slice(0, 15);
+    const log = document.getElementById('history');
+    if (!history.length) {
+      const empty = document.createElement('div');
+      empty.className = 'entry';
+      empty.textContent = 'Noch nichts passiert.';
+      log.append(empty);
+    }
+    for (const entry of history) {
+      const row = document.createElement('div');
+      row.className = 'entry';
+      row.textContent = entry;
+      log.append(row);
+    }
+  </script>
+</body>
+</html>

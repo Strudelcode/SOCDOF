@@ -67,6 +67,16 @@ pub fn tint_stops(app: AppChrome) -> Vec<egui::Color32> {
     stops
 }
 
+/// Accent of one application inside its own window, so every app can carry its own face.
+///
+/// The desktop tiles already paint the legacy gradient stops of the app. The module windows all
+/// drew the accent of the account, which made every app look like the same template. The settings
+/// app is the first one that paints its own slate identity; the other apps keep the account accent
+/// until their turn comes.
+pub fn identity(app: AppChrome) -> crate::tokens::AccentPreset {
+    crate::tokens::AccentPreset::custom(tint(app))
+}
+
 /// Every application of the suite, in the order of the legacy app launcher.
 pub const APPS: [AppChrome; 24] = [
     AppChrome {
@@ -427,6 +437,20 @@ pub fn app_window(
     body(focus);
     app_frame(ctx, theme);
     action
+}
+
+/// Compact toolbar card shared by the app screens.
+///
+/// The reference draws one flat toolbar per module (`SettingsModule.tsx`, `InvoicesModule.tsx`):
+/// a card with 12 points of padding and a single row of controls. Settings puts its app mark,
+/// title, section and search inside; Invoices puts its status tabs, search and actions inside. The
+/// shell is shared so both screens keep identical radius, border, shadow and padding.
+pub fn compact_toolbar<R>(
+    ui: &mut Ui,
+    theme: &Theme,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    crate::components::card_padded(ui, theme, 12.0, add_contents).inner
 }
 
 /// Title, subtitle, icon and optional status chip of a module header.

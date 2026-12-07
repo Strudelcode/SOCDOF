@@ -70,6 +70,7 @@ impl InvoiceItemView {
             quantity_milli: line.quantity_milli,
             unit_price_cents: line.unit_price.cents(),
             tax_rate_bp: line.tax_rate_bp,
+            discount_bp: 0,
             net_cents: line.net().cents(),
             tax_cents: line.tax().cents(),
             gross_cents: line.gross().cents(),
@@ -171,6 +172,7 @@ impl Default for InvoiceItemInput {
             quantity_milli: 1_000,
             unit_price_cents: 0,
             tax_rate_bp: 1900,
+            discount_bp: 0,
         }
     }
 }
@@ -183,6 +185,7 @@ impl InvoiceItemInput {
             quantity_milli: self.quantity_milli,
             unit_price: Money::from_cents(self.unit_price_cents),
             tax_rate_bp: self.tax_rate_bp,
+            discount_bp: 0,
         }
     }
 }
@@ -278,6 +281,8 @@ impl InvoiceInput {
                 note => Some(note.to_string()),
             },
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: self.items.iter().map(InvoiceItemInput::to_line).collect(),
         };
         invoice.validate().map_err(CoreError::Validation)?;
@@ -662,12 +667,15 @@ pub fn sample_preview_invoice(
         currency_symbol: currency,
         note: None,
         tax_total_override_cents: None,
+        subject: None,
+        sdi: Default::default(),
         lines: vec![
             InvoiceLine {
                 description: "ERP Lizenz Enterprise".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(6_500_000),
                 tax_rate_bp: 1900,
+                discount_bp: 0,
             },
             InvoiceLine {
                 description:
@@ -676,6 +684,7 @@ pub fn sample_preview_invoice(
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(3_500_000),
                 tax_rate_bp: 1900,
+                discount_bp: 0,
             },
         ],
     };

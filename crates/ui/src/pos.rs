@@ -830,6 +830,8 @@ impl PosState {
             currency_symbol: order.currency_symbol.clone(),
             note: Some(order.receipt_number.clone()),
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: order
                 .lines
                 .iter()
@@ -838,6 +840,7 @@ impl PosState {
                     quantity_milli: line.quantity_milli,
                     unit_price: line.unit_price,
                     tax_rate_bp: line.tax_rate_bp,
+                    discount_bp: 0,
                 })
                 .collect(),
         });

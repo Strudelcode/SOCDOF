@@ -472,9 +472,15 @@ fn restaurant_case(state: &mut RestaurantState, view: RestaurantView) {
 fn dashboard_case(state: &mut DashboardState, period: Period) {
     match period {
         Period::All => state.period = Period::All,
+        Period::Today => state.period = Period::Today,
         Period::Month => state.period = Period::Month,
         Period::Quarter => state.period = Period::Quarter,
         Period::Year => state.period = Period::Year,
+        Period::Custom => {
+            state.period = Period::Custom;
+            state.custom_from = "01.01.2026".to_string();
+            state.custom_to = "31.12.2026".to_string();
+        }
     }
 }
 
@@ -2345,6 +2351,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
         crate::desktop::desktop(
             ctx,
             DesktopFrame {
+                appearance: crate::desktop::DesktopAppearance::default(),
                 theme,
                 texts,
                 shell: &mut shell,
@@ -2368,6 +2375,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
         crate::desktop::desktop(
             ctx,
             DesktopFrame {
+                appearance: crate::desktop::DesktopAppearance::default(),
                 theme,
                 texts,
                 shell: &mut shell,
@@ -2390,6 +2398,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
         crate::desktop::desktop(
             ctx,
             DesktopFrame {
+                appearance: crate::desktop::DesktopAppearance::default(),
                 theme,
                 texts,
                 shell: &mut shell,
@@ -2413,6 +2422,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
         crate::desktop::desktop(
             ctx,
             DesktopFrame {
+                appearance: crate::desktop::DesktopAppearance::default(),
                 theme,
                 texts,
                 shell: &mut shell,
@@ -2436,6 +2446,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
         crate::desktop::desktop(
             ctx,
             DesktopFrame {
+                appearance: crate::desktop::DesktopAppearance::default(),
                 theme,
                 texts,
                 shell: &mut shell,
@@ -2459,6 +2470,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
         crate::desktop::desktop(
             ctx,
             DesktopFrame {
+                appearance: crate::desktop::DesktopAppearance::default(),
                 theme,
                 texts,
                 shell: &mut shell,
@@ -2482,6 +2494,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
         crate::desktop::desktop(
             ctx,
             DesktopFrame {
+                appearance: crate::desktop::DesktopAppearance::default(),
                 theme,
                 texts,
                 shell: &mut shell,
@@ -2505,6 +2518,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
         crate::desktop::desktop(
             ctx,
             DesktopFrame {
+                appearance: crate::desktop::DesktopAppearance::default(),
                 theme,
                 texts,
                 shell: &mut shell,
@@ -2529,6 +2543,7 @@ fn sweep_desktop(store: &Store, theme: &Theme, texts: &UiTexts, now: i64, report
             crate::desktop::desktop(
                 ctx,
                 DesktopFrame {
+                    appearance: crate::desktop::DesktopAppearance::default(),
                     theme,
                     texts,
                     shell: &mut shell,

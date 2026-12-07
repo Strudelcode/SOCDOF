@@ -366,6 +366,48 @@ pub fn headless_context() -> Context {
 /// TypeScript edition loads from `index.html`, so both editions set type the same way. The egui
 /// defaults stay behind it as glyph fallback. Semibold lives in its own family because egui has no
 /// synthetic bold.
+/// Identifier of the base text sizes the font scale multiplies.
+fn text_scale_base_id() -> egui::Id {
+    egui::Id::new("socdof-text-scale-base")
+}
+
+/// Scales every text style by `factor`, relative to the sizes installed for `1.0`.
+///
+/// ``Personalisierung & Farben`` sets the root font size in the reference; this edition scales the
+/// text styles instead of the egui zoom factor, because a zoom also shrinks the point-space the
+/// hosts lay their windows out in — in the browser the desktop then painted into a larger region
+/// than the panel and lost its taskbar. The base sizes are captured once, so the scale can be
+/// applied on every frame without compounding.
+pub fn apply_text_scale(ctx: &Context, factor: f32) {
+    let factor = factor.clamp(0.5, 2.0);
+    let id = text_scale_base_id();
+    let base = ctx
+        .data(|data| data.get_temp::<Vec<(egui::TextStyle, egui::FontId)>>(id))
+        .unwrap_or_else(|| {
+            let styles = ctx
+                .style()
+                .text_styles
+                .clone()
+                .into_iter()
+                .collect::<Vec<_>>();
+            ctx.data_mut(|data| data.insert_temp(id, styles.clone()));
+            styles
+        });
+    let scaled = base
+        .into_iter()
+        .map(|(style, font)| {
+            let family = font.family.clone();
+            (style, egui::FontId::new(font.size * factor, family))
+        })
+        .collect::<Vec<_>>();
+    ctx.style_mut(|style| {
+        for (text_style, font) in scaled {
+            style.text_styles.insert(text_style, font);
+        }
+    });
+}
+
+/// Registers the bundled Jakarta and mono families once per context.
 pub fn install_fonts(ctx: &Context) {
     let key = egui::Id::new("socdof-fonts");
     if ctx.data(|data| data.get_temp::<bool>(key).unwrap_or(false)) {
@@ -451,6 +493,35 @@ pub fn install_fonts(ctx: &Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bundled_faces_keep_a_visible_space() {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        // Fonts become available on the first frame.
+        let _ = ctx.run(Default::default(), |_| {});
+        ctx.fonts(|fonts| {
+            for family in [
+                FontFamily::Proportional,
+                FontFamily::Name("Semibold".into()),
+            ] {
+                let spaced = fonts.layout_no_wrap(
+                    "1 1".to_owned(),
+                    FontId::new(22.0, family.clone()),
+                    Color32::BLACK,
+                );
+                let tight = fonts.layout_no_wrap(
+                    "11".to_owned(),
+                    FontId::new(22.0, family.clone()),
+                    Color32::BLACK,
+                );
+                let gap = spaced.size().x - tight.size().x;
+                // Plus Jakarta Sans sets a narrow but non-zero space; a zero here would glue
+                // numbers to their units across the whole interface.
+                assert!(gap > 2.0, "{family:?} space advance is {gap}");
+            }
+        });
+    }
 
     #[test]
     fn parses_native_system_theme_preferences() {

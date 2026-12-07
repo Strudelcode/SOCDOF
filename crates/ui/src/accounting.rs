@@ -1638,44 +1638,68 @@ fn journal_table(
             }
             return;
         }
-        egui::Grid::new("socdof-journal-table")
-            .num_columns(6)
-            .spacing(egui::vec2(16.0, 8.0))
-            .show(ui, |ui| {
-                for key in [
-                    "accounting_col_date",
-                    "accounting_col_description",
-                    "accounting_col_account",
-                    "accounting_col_counter",
-                    "accounting_col_net",
-                    "accounting_col_kind",
-                ] {
+        // The journal fills the window like the invoice journal; a plain grid shrank to its
+        // content and left the right half of the page empty.
+        let gap = 16.0;
+        let widths = crate::components::table_columns(
+            ui.available_width(),
+            &[0.13, 0.30, 0.17, 0.17, 0.13, 0.10],
+            gap,
+        );
+        ui.spacing_mut().item_spacing.x = gap;
+        ui.horizontal(|ui| {
+            for (index, key) in [
+                "accounting_col_date",
+                "accounting_col_description",
+                "accounting_col_account",
+                "accounting_col_counter",
+                "accounting_col_net",
+                "accounting_col_kind",
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                crate::components::table_cell(ui, widths[index], |ui| {
                     ui.label(
                         RichText::new(texts.get(key))
                             .size(FONT_SMALL)
                             .strong()
                             .color(theme.palette.text_muted),
                     );
-                }
-                ui.end_row();
-                for entry in &state.entries {
+                });
+            }
+        });
+        ui.separator();
+        for entry in &state.entries {
+            ui.horizontal(|ui| {
+                crate::components::table_cell(ui, widths[0], |ui| {
                     ui.label(format_date(entry.booked_at));
+                });
+                crate::components::table_cell(ui, widths[1], |ui| {
                     if button(ui, theme, focus, &entry.description, ButtonVariant::Ghost).activated
                     {
                         chosen = Some(entry.id);
                     }
+                });
+                crate::components::table_cell(ui, widths[2], |ui| {
                     ui.label(&entry.account);
+                });
+                crate::components::table_cell(ui, widths[3], |ui| {
                     ui.label(&entry.counter_account);
+                });
+                crate::components::table_cell(ui, widths[4], |ui| {
                     ui.label(money(entry.amount));
+                });
+                crate::components::table_cell(ui, widths[5], |ui| {
                     badge(
                         ui,
                         theme,
                         texts.get(kind_key(entry.kind)),
                         kind_tone(entry.kind),
                     );
-                    ui.end_row();
-                }
+                });
             });
+        }
     });
     if let Some(id) = chosen {
         state.select(id);
@@ -2785,11 +2809,14 @@ mod tests {
             currency_symbol: "€".to_string(),
             note: None,
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Service".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(10_000),
                 tax_rate_bp: 1_900,
+                discount_bp: 0,
             }],
         };
         store.insert_invoice(&invoice).expect("invoice");
@@ -2804,11 +2831,14 @@ mod tests {
             currency_symbol: "€".to_string(),
             note: None,
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Paid service".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(4_000),
                 tax_rate_bp: 1_900,
+                discount_bp: 0,
             }],
         };
         store.insert_invoice(&paid_invoice).expect("paid invoice");
@@ -2831,11 +2861,14 @@ mod tests {
             currency_symbol: "€".to_string(),
             note: None,
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Linked service".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(2_000),
                 tax_rate_bp: 1_900,
+                discount_bp: 0,
             }],
         };
         store

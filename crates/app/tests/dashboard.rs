@@ -76,6 +76,7 @@ fn invoice_input(contact_id: uuid::Uuid) -> InvoiceInput {
             quantity_milli: 1_000,
             unit_price_cents: 10_000,
             tax_rate_bp: 0,
+            discount_bp: 0,
         }],
     }
 }

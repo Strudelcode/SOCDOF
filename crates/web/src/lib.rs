@@ -17,59 +17,95 @@
 
 #![cfg(target_arch = "wasm32")]
 #![deny(missing_docs)]
+// `wasm-bindgen` expands to code that needs a newer Rust than the declared workspace MSRV. The lint
+// measures that expansion, not this crate's own source, so it is silenced here instead of lowering
+// the guarantee of every other crate to a macro.
+#![allow(clippy::incompatible_msrv)]
 
+mod audio;
 mod storage;
+mod upload;
 
-use eframe::egui::{self, Align2, Context, Id, RichText};
+use eframe::egui::{self, Context, RichText};
 use socdof_core::app_store;
 use socdof_core::domain::permission::{AppModule, PermissionLevel, ALL_MODULES};
 use socdof_core::domain::settings::{Language, ThemeMode};
 use socdof_core::settings_service::{self, Preferences};
 use socdof_core::store::Store;
 use socdof_core::{now_millis, CoreResult};
-use socdof_ui::accounting::{accounting, AccountingState};
-use socdof_ui::app_store::{app_store, AppStoreState};
+use socdof_ui::accounting::{accounting_window, AccountingState};
+use socdof_ui::app_store::{app_store_window, AppStoreState};
 use socdof_ui::appointments::{
-    appointments, AppointmentsDetail, AppointmentsState, AppointmentsView,
+    appointments_window, AppointmentsDetail, AppointmentsState, AppointmentsView,
 };
 use socdof_ui::auth::{auth, AuthState, AuthView, SetupAccountType, SetupTemplate};
 use socdof_ui::auth_screens::{module_visible_for, template_apps_for};
 use socdof_ui::calculator::{calculator_window, CalculatorWindow};
-use socdof_ui::chrome::{app_chrome, app_title, app_window};
-use socdof_ui::components::{button, ButtonVariant};
-use socdof_ui::contacts::{contacts, ContactsState};
-use socdof_ui::dashboard::{dashboard, DashboardAction, DashboardData, DashboardState};
+use socdof_ui::chrome::{app_chrome, app_title};
+use socdof_ui::contacts::{contacts_window, ContactsState};
+use socdof_ui::dashboard::{dashboard_window, DashboardAction, DashboardData, DashboardState};
 use socdof_ui::desktop::{
-    desktop, AppId, ClockSettings, DesktopFrame, DesktopIcon, IconGrid, WindowManager,
-    TASKBAR_HEIGHT,
+    app_window_rect, desktop_with_content, work_area, AppId, ClockSettings, DesktopAppearance,
+    DesktopFrame, DesktopIcon, IconGrid, StorageAsset, UploadTarget, Window, WindowManager,
 };
-use socdof_ui::documentation::{documentation, DocumentationState};
-use socdof_ui::editor::{editor, EditorState};
-use socdof_ui::fleet::{fleet, FleetState};
+use socdof_ui::documentation::{documentation_window, DocumentationState};
+use socdof_ui::editor::{editor_window, EditorState};
+use socdof_ui::fleet::{fleet_window, FleetState};
 use socdof_ui::focus::FocusState;
 use socdof_ui::i18n::{load_texts, UiTexts};
-use socdof_ui::invoices::{invoices, InvoicesState};
-use socdof_ui::pos::{pos, PosState};
-use socdof_ui::products::{products, ProductsState, ProductsView};
-use socdof_ui::projects::{projects, ProjectsState};
-use socdof_ui::purchases::{purchases, PurchasesState};
-use socdof_ui::reports::{reports, ReportsState};
-use socdof_ui::restaurant::{restaurant, RestaurantState};
-use socdof_ui::settings::{settings, SettingsState};
+use socdof_ui::invoices::{invoices_window, InvoicesState};
+use socdof_ui::pos::{pos_window, PosState};
+use socdof_ui::products::{products_window, ProductsState, ProductsView};
+use socdof_ui::projects::{projects_window, ProjectsState};
+use socdof_ui::purchases::{purchases_window, PurchasesState};
+use socdof_ui::reports::{reports_window, ReportsState};
+use socdof_ui::restaurant::{restaurant_window, RestaurantState};
+use socdof_ui::settings::{settings_window, DataFolderRequest, MoveOutcome, SettingsState};
 use socdof_ui::shell::{Onboarding, ShellState};
-use socdof_ui::support::{support, SupportState};
+use socdof_ui::support::{support_window, SupportState};
 use socdof_ui::theme::{Appearance, Theme};
-use socdof_ui::therapie::{therapie, TherapieState};
+use socdof_ui::therapie::{therapie_window, TherapieState};
 use socdof_ui::tokens::FONT_SMALL;
-use socdof_ui::users::{users, UsersState};
+use socdof_ui::users::{users_window, UsersState};
+use socdof_ui::wallpaper::CustomWallpaper;
 use socdof_ui::widgets::widgets_app;
 use wasm_bindgen::JsCast;
 
 /// Accent of the first start; the appearance settings change it later.
 const DEFAULT_ACCENT: &str = "indigo";
 
-/// Length of the "preparing the desktop" overlay after a completed sign-in.
-const DESKTOP_TRANSITION_MS: i64 = 900;
+/// Length of the fade of the sign-in gate into the desktop after a completed sign-in.
+const DESKTOP_TRANSITION_MS: i64 = 260;
+
+/// Key of the session token in `sessionStorage`.
+const SESSION_TOKEN_KEY: &str = "socdof-session";
+
+/// Browser session storage of this tab, if the browser allows it.
+fn session_storage() -> Option<web_sys::Storage> {
+    web_sys::window()?.session_storage().ok().flatten()
+}
+
+/// Token of the session this tab had before the page reloaded.
+fn stored_session_token() -> Option<String> {
+    session_storage()?
+        .get_item(SESSION_TOKEN_KEY)
+        .ok()
+        .flatten()
+}
+
+/// Remembers a session token for the next reload of this tab.
+fn write_session_token(token: &str) {
+    if let Some(storage) = session_storage() {
+        let _ = storage.set_item(SESSION_TOKEN_KEY, token);
+    }
+}
+
+/// Forgets the stored session token (sign out, lock or an expired token).
+fn clear_session_token() {
+    if let Some(storage) = session_storage() {
+        let _ = storage.remove_item(SESSION_TOKEN_KEY);
+    }
+}
 
 /// Whether the preview hook that keeps the close-button cooldown running is enabled.
 ///
@@ -153,6 +189,16 @@ struct WebApp {
     appointments: AppointmentsState,
     /// Settings module.
     settings: SettingsState,
+    /// Interface click of the browser host; honours the sound preferences of the account.
+    audio: audio::Audio,
+    /// File picker of the upload entries of the desktop menus.
+    picker: upload::FilePicker,
+    /// Session token written to `sessionStorage`, so a page reload keeps the signed-in session.
+    saved_session_token: Option<String>,
+    /// Whether interface sounds play; mirrored from the preferences for the per-frame checks.
+    sound_enabled: bool,
+    /// Master volume of the interface sounds in percent.
+    sound_volume: u8,
     /// User management module.
     users: UsersState,
     /// Document editor module.
@@ -187,6 +233,12 @@ struct WebApp {
     last_check: i64,
     /// Whether the stored image could not be applied and must not be replaced.
     protect_snapshot: bool,
+    /// Whether the App Store window was open in the previous frame, so closing it can refresh the
+    /// launcher grid.
+    app_store_was_open: bool,
+    /// The user ended the app through the X; the browser shows the shutdown screen instead of an
+    /// unclosable tab.
+    quit: bool,
 }
 
 impl WebApp {
@@ -196,6 +248,8 @@ impl WebApp {
         // before the first frame: the first frame already styles text with the `Semibold` family, and
         // laying it out against the default definitions aborts the WebAssembly module.
         socdof_ui::theme::install_fonts(&cc.egui_ctx);
+        // A panel resize must produce a frame even without a window resize event.
+        observe_canvas_size(&cc.egui_ctx);
         let language = browser_language();
         let texts = UiTexts::embedded(language).expect("embedded UI catalogue");
         let store = Store::open_in_memory().expect("in-memory SQLite store");
@@ -252,6 +306,13 @@ impl WebApp {
             last_saved: Vec::new(),
             last_check: 0,
             protect_snapshot: false,
+            audio: audio::Audio::default(),
+            picker: upload::FilePicker::new(),
+            saved_session_token: None,
+            sound_enabled: false,
+            sound_volume: 80,
+            app_store_was_open: false,
+            quit: false,
         }
     }
 
@@ -298,8 +359,30 @@ impl WebApp {
         if let Ok(pref) = settings_service::desktop_wallpaper(&self.store) {
             self.shell.wallpaper.apply_preference(&pref, 1);
         }
+        // A page reload has no sign-in of its own: the tab keeps its session token, and the token
+        // resumes the same account. Locked or signed-out tabs have no token, so they stay at login.
+        if !self.signed_in() {
+            if let Some(token) = stored_session_token() {
+                match self.auth.resume(&self.store, &token, now) {
+                    Ok(true) => self.saved_session_token = Some(token),
+                    _ => {
+                        self.saved_session_token = None;
+                        clear_session_token();
+                    }
+                }
+            }
+        }
         if self.signed_in() {
             self.apply_user_session(now, false, None, false);
+            // The stored session already had its start; the first frame must not start it again.
+            self.was_signed_in = true;
+            if self.saved_session_token.is_none() {
+                if let Some(token) = self.auth.token() {
+                    let token = token.to_owned();
+                    write_session_token(&token);
+                    self.saved_session_token = Some(token);
+                }
+            }
         } else {
             self.sync_module_navigation();
         }
@@ -377,6 +460,60 @@ impl WebApp {
             }
         }
         self.sync_module_navigation();
+        // The stored layout carries the taskbar pins, the hidden desktop tiles and the files of the
+        // desktop storage. The pins are restored after the module grid, so a released app stays
+        // released; an empty list stays empty.
+        if let Ok(layout) = settings_service::desktop_layout(&self.store, user_id) {
+            if let Some(pins) = layout.taskbar_pins.as_ref() {
+                self.shell.taskbar_pins = pins
+                    .iter()
+                    .filter_map(|slug| self.icons.app_by_slug(slug))
+                    .collect();
+            }
+            for slug in &layout.hidden_icons {
+                if let Some(app) = self.icons.app_by_slug(slug) {
+                    self.icons.hide(app);
+                }
+            }
+            let folders = layout
+                .folders
+                .iter()
+                .map(|folder| {
+                    socdof_ui::desktop::DesktopFolder::from_persisted(
+                        &folder.id,
+                        &folder.name,
+                        &folder.modules,
+                        folder.cell,
+                    )
+                })
+                .collect::<Vec<_>>();
+            self.shell.folders.restore(folders);
+            self.shell
+                .folders
+                .restore_hidden(layout.hidden_folders.iter().cloned());
+            // Cell positions follow the layout too, so a dragged or arranged tile stays where the
+            // account left it.
+            let positions = layout
+                .icon_positions
+                .iter()
+                .filter_map(|(slug, cell)| self.icons.app_by_slug(slug).map(|app| (app, *cell)))
+                .collect::<Vec<_>>();
+            self.icons.restore_positions(&positions);
+            if !layout.assets.is_empty() {
+                let assets = layout.assets.iter().map(|asset| {
+                    StorageAsset::from_persisted(
+                        &asset.id,
+                        &asset.name,
+                        asset.size,
+                        &asset.category,
+                        &asset.location,
+                        asset.folder_id.clone(),
+                        asset.created_at,
+                    )
+                });
+                self.shell.storage.restore(assets, &layout.storage_location);
+            }
+        }
         if let Some(slug) = startup_module {
             if let Some(app) = startup_app_id(&slug) {
                 if self.icons.index_of(app).is_some() {
@@ -520,6 +657,9 @@ impl WebApp {
             }
             DashboardAction::OpenAccounting => self.open_screen(AppId::new("accounting"), now),
             DashboardAction::OpenPurchases => self.open_screen(AppId::new("purchases"), now),
+            DashboardAction::OpenStock => self.open_screen(AppId::new("stock"), now),
+            DashboardAction::OpenInvoices => self.open_screen(AppId::new("invoices"), now),
+            DashboardAction::OpenProducts => self.open_screen(AppId::new("products"), now),
             DashboardAction::OpenPos => self.open_screen(AppId::new("pos"), now),
             DashboardAction::OpenCalendar => self.open_screen(AppId::new("calendar"), now),
             DashboardAction::OpenSettings => self.open_screen(AppId::new("settings"), now),
@@ -538,502 +678,239 @@ impl WebApp {
     }
 
     /// Draws the module screen that is open instead of the desktop.
-    fn render_screen(&mut self, ctx: &Context, theme: &Theme, texts: &UiTexts, now: i64) {
-        let Some(app) = self.open.clone() else {
-            return;
-        };
-        match app.as_str() {
-            "dashboard" => {
-                let (closed, back, pending) = match self.dashboard.as_mut() {
-                    Some(state) => {
-                        let action = app_window(
-                            ctx,
-                            theme,
-                            texts,
-                            &mut self.focus,
-                            app_chrome("dashboard"),
-                            |focus| dashboard(ctx, theme, texts, focus, state, now),
-                        );
-                        (
-                            action.close || action.minimize,
-                            std::mem::take(&mut state.back),
-                            state.take_action(),
-                        )
-                    }
-                    None => (true, false, None),
-                };
-                if closed || back {
-                    self.leave_screen(now);
-                    return;
-                }
-                if let Some(action) = pending {
-                    self.run_dashboard_action(action, now);
-                }
-            }
-            "contacts" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("contacts"),
-                    |focus| {
-                        contacts(
-                            ctx,
-                            theme,
-                            texts,
-                            focus,
-                            &mut self.contacts,
-                            &self.store,
-                            now,
-                        )
-                    },
-                );
-                let back = std::mem::take(&mut self.contacts.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "products" | "stock" => {
-                let chrome = app_chrome(app.as_str());
-                let action = app_window(ctx, theme, texts, &mut self.focus, chrome, |focus| {
-                    products(
-                        ctx,
-                        theme,
-                        texts,
-                        focus,
-                        &mut self.products,
-                        &self.store,
-                        now,
-                    )
-                });
-                let back = std::mem::take(&mut self.products.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "invoices" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("invoices"),
-                    |focus| {
-                        invoices(
-                            ctx,
-                            theme,
-                            texts,
-                            focus,
-                            &mut self.invoices,
-                            &self.store,
-                            now,
-                        )
-                    },
-                );
-                let back = std::mem::take(&mut self.invoices.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "accounting" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("accounting"),
-                    |focus| {
-                        accounting(
-                            ctx,
-                            theme,
-                            texts,
-                            focus,
-                            &mut self.accounting,
-                            &self.store,
-                            now,
-                        )
-                    },
-                );
-                let back = std::mem::take(&mut self.accounting.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "purchases" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("purchases"),
-                    |focus| {
-                        purchases(
-                            ctx,
-                            theme,
-                            texts,
-                            focus,
-                            &mut self.purchases,
-                            &self.store,
-                            now,
-                        )
-                    },
-                );
-                let back = std::mem::take(&mut self.purchases.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "pos" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("pos"),
-                    |focus| pos(ctx, theme, texts, focus, &mut self.pos, &self.store, now),
-                );
-                let back = std::mem::take(&mut self.pos.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "calendar" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("calendar"),
-                    |focus| {
-                        appointments(
-                            ctx,
-                            theme,
-                            texts,
-                            focus,
-                            &mut self.appointments,
-                            &self.store,
-                            now,
-                        )
-                    },
-                );
-                let back = std::mem::take(&mut self.appointments.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "settings" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("settings"),
-                    |focus| {
-                        settings(
-                            ctx,
-                            theme,
-                            texts,
-                            focus,
-                            &mut self.settings,
-                            &self.store,
-                            now,
-                        )
-                    },
-                );
-                if let Some(preferences) = self.settings.take_saved_preferences() {
-                    self.set_language(preferences.language);
-                    self.set_theme_mode(preferences.theme_mode);
-                    self.accent_id = preferences.accent_color;
-                }
-                if self.settings.take_language_pack_changed() {
-                    self.set_language(self.texts.language());
-                }
-                let back = std::mem::take(&mut self.settings.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "users" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("users"),
-                    |focus| users(ctx, theme, texts, focus, &mut self.users, &self.store, now),
-                );
-                let back = std::mem::take(&mut self.users.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "editor" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("editor"),
-                    |focus| editor(ctx, theme, texts, focus, &mut self.editor, &self.store, now),
-                );
-                let back = std::mem::take(&mut self.editor.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "projects" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("projects"),
-                    |focus| {
-                        projects(
-                            ctx,
-                            theme,
-                            texts,
-                            focus,
-                            &mut self.projects,
-                            &self.store,
-                            now,
-                        )
-                    },
-                );
-                let back = std::mem::take(&mut self.projects.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "fleet" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("fleet"),
-                    |focus| fleet(ctx, theme, texts, focus, &mut self.fleet, &self.store, now),
-                );
-                let back = std::mem::take(&mut self.fleet.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "restaurant" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("restaurant"),
-                    |focus| {
-                        restaurant(
-                            ctx,
-                            theme,
-                            texts,
-                            focus,
-                            &mut self.restaurant,
-                            &self.store,
-                            now,
-                        )
-                    },
-                );
-                let back = std::mem::take(&mut self.restaurant.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "documentation" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("documentation"),
-                    |focus| documentation(ctx, theme, texts, focus, &mut self.documentation),
-                );
-                let back = std::mem::take(&mut self.documentation.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "app-store" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("app-store"),
-                    |focus| app_store(ctx, theme, texts, focus, &mut self.app_store, &self.store),
-                );
-                let back = std::mem::take(&mut self.app_store.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "support" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("support"),
-                    |focus| {
-                        support(
-                            ctx,
-                            theme,
-                            texts,
-                            focus,
-                            &mut self.support,
-                            &self.store,
-                            now,
-                        )
-                    },
-                );
-                let back = std::mem::take(&mut self.support.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "reports" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("reports"),
-                    |focus| {
-                        reports(
-                            ctx,
-                            theme,
-                            texts,
-                            focus,
-                            &mut self.reports,
-                            &self.store,
-                            now,
-                        )
-                    },
-                );
-                let back = std::mem::take(&mut self.reports.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "therapy" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("therapy"),
-                    |focus| {
-                        therapie(
-                            ctx,
-                            theme,
-                            texts,
-                            focus,
-                            &mut self.therapie,
-                            &self.store,
-                            now,
-                        )
-                    },
-                );
-                let back = std::mem::take(&mut self.therapie.back);
-                if action.close || action.minimize || back {
-                    self.leave_screen(now);
-                }
-            }
-            "calculator" => {
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("calculator"),
-                    |focus| {
-                        egui::CentralPanel::default()
-                            .frame(egui::Frame::none().fill(theme.palette.background))
-                            .show(ctx, |ui| {
-                                calculator_window(
-                                    ctx,
-                                    true,
-                                    ui,
-                                    theme,
-                                    texts,
-                                    focus,
-                                    &mut self.calculator,
-                                );
-                            });
-                    },
-                );
-                if action.close || action.minimize {
-                    self.leave_screen(now);
-                }
-            }
-            "widgets" => {
-                let mut widget_layer = self.shell.widgets.clone();
-                let action = app_window(
-                    ctx,
-                    theme,
-                    texts,
-                    &mut self.focus,
-                    app_chrome("widgets"),
-                    |focus| {
-                        egui::CentralPanel::default()
-                            .frame(egui::Frame::none().fill(theme.palette.background))
-                            .show(ctx, |ui| {
-                                widgets_app(ui, theme, texts, focus, &mut widget_layer, now);
-                            });
-                    },
-                );
-                self.shell.widgets = widget_layer;
-                if action.close || action.minimize {
-                    self.leave_screen(now);
-                }
-            }
-            _ => self.leave_screen(now),
-        }
-    }
-
-    /// Draws the desktop and handles the app that was launched from it.
-    /// Draws the "preparing the desktop" overlay of a finished sign-in.
+    /// Draws the desktop and every module window on it.
     ///
-    /// The reference fades its gate into the workspace; the overlay keeps that hand-over visible and
-    /// carries the first slow frames of the store, so the desktop never snaps in.
-    fn render_desktop_transition(&self, ctx: &Context, theme: &Theme, texts: &UiTexts, now: i64) {
-        let elapsed = (now - (self.desktop_transition_until - DESKTOP_TRANSITION_MS)) as f32
-            / DESKTOP_TRANSITION_MS as f32;
-        socdof_ui::auth::desktop_transition(ctx, theme, texts, elapsed);
-    }
-
+    /// The browser draws every module as a window of its desktop, like the native shell. A module
+    /// opened from the start menu, a dashboard action or the stored start-up module has no window
+    /// yet, so the desktop gets one here.
     fn render_desktop(&mut self, ctx: &Context, theme: &Theme, texts: &UiTexts, now: i64) {
         if let Ok(profile) = self.store.company_profile() {
             self.shell.clock = ClockSettings::from_profile(&profile);
         }
-        let outcome = desktop(
-            ctx,
-            DesktopFrame {
-                theme,
-                texts,
-                shell: &mut self.shell,
-                store: &self.store,
-                current_user: self.auth.user.as_ref().map(|user| user.id),
-                quit_gate: &mut self.auth.quit_gate,
-            },
-            &mut self.focus,
-            &mut self.icons,
-            &mut self.windows,
-            now,
-        );
-        if outcome.lock {
-            self.auth.lock(now);
+        if let Some(app) = self.open {
+            if !self.windows.is_open(app) {
+                let area = work_area(ctx.screen_rect());
+                let index = self.windows.windows().len();
+                self.windows.open(
+                    Window::new(
+                        app,
+                        app_title(texts, app_chrome(app.as_str())),
+                        app_window_rect(area, app, index),
+                    ),
+                    now,
+                );
+            }
         }
-        if outcome.sign_out {
-            let _ = self.auth.sign_out(&self.store, now);
+        // The browser keeps its database in IndexedDB: the settings window shows the folder this
+        // browser really reads from, and a move is executed by the host below.
+        if self.windows.is_open(AppId::new("settings")) {
+            self.settings.set_active_data_folder(
+                self.storage.active_folder().to_string(),
+                self.storage.is_portable(),
+            );
         }
-        if let Some(username) = outcome.switch_account.clone() {
-            self.auth.begin_switch(&username);
+        let appearance = DesktopAppearance {
+            wallpaper_blur: self.settings.wallpaper_blur(),
+            start_menu_blur: self.settings.start_menu_blur(),
+            taskbar_tint: self.settings.taskbar_tint(),
+            sound_available: true,
+            sound_enabled: self.sound_enabled,
+        };
+        let current_user = self.auth.user.as_ref().map(|user| user.id);
+        // The widgets window edits the widget layer of the shell, which the desktop frame already
+        // borrows, so the layer is edited as a copy and handed back after the frame.
+        let mut widget_layer = self.shell.widgets.clone();
+        let outcome = {
+            let Self {
+                store,
+                focus,
+                icons,
+                windows,
+                shell,
+                auth,
+                dashboard,
+                contacts,
+                products,
+                invoices,
+                accounting,
+                purchases,
+                pos,
+                appointments,
+                settings,
+                users,
+                editor,
+                app_store,
+                support,
+                reports,
+                therapie,
+                projects,
+                fleet,
+                restaurant,
+                documentation,
+                calculator,
+                ..
+            } = self;
+            desktop_with_content(
+                ctx,
+                DesktopFrame {
+                    appearance,
+                    theme,
+                    texts,
+                    shell,
+                    store,
+                    current_user,
+                    quit_gate: &mut auth.quit_gate,
+                },
+                focus,
+                icons,
+                windows,
+                now,
+                |app, active, ui, ctx, theme, texts, focus, store, now| match app.as_str() {
+                    "dashboard" => {
+                        if let Some(state) = dashboard.as_mut() {
+                            dashboard_window(ctx, active, ui, theme, texts, focus, state, now);
+                        }
+                        false
+                    }
+                    "contacts" => {
+                        contacts_window(ctx, active, ui, theme, texts, focus, contacts, store, now);
+                        std::mem::take(&mut contacts.back)
+                    }
+                    "products" | "stock" => {
+                        products_window(ctx, active, ui, theme, texts, focus, products, store, now);
+                        std::mem::take(&mut products.back)
+                    }
+                    "invoices" => {
+                        invoices_window(ctx, active, ui, theme, texts, focus, invoices, store, now);
+                        std::mem::take(&mut invoices.back)
+                    }
+                    "accounting" => {
+                        accounting_window(
+                            ctx, active, ui, theme, texts, focus, accounting, store, now,
+                        );
+                        std::mem::take(&mut accounting.back)
+                    }
+                    "purchases" => {
+                        purchases_window(
+                            ctx, active, ui, theme, texts, focus, purchases, store, now,
+                        );
+                        std::mem::take(&mut purchases.back)
+                    }
+                    "pos" => {
+                        pos_window(ctx, active, ui, theme, texts, focus, pos, store, now);
+                        std::mem::take(&mut pos.back)
+                    }
+                    "calendar" => {
+                        appointments_window(
+                            ctx,
+                            active,
+                            ui,
+                            theme,
+                            texts,
+                            focus,
+                            appointments,
+                            store,
+                            now,
+                        );
+                        std::mem::take(&mut appointments.back)
+                    }
+                    "settings" => {
+                        settings_window(ctx, active, ui, theme, texts, focus, settings, store, now);
+                        std::mem::take(&mut settings.back)
+                    }
+                    "users" => {
+                        users_window(ctx, active, ui, theme, texts, focus, users, store, now);
+                        std::mem::take(&mut users.back)
+                    }
+                    "editor" => {
+                        editor_window(ctx, active, ui, theme, texts, focus, editor, store, now);
+                        false
+                    }
+                    "app-store" => {
+                        app_store_window(ctx, active, ui, theme, texts, focus, app_store, store);
+                        std::mem::take(&mut app_store.back)
+                    }
+                    "support" => {
+                        support_window(ctx, active, ui, theme, texts, focus, support, store, now);
+                        std::mem::take(&mut support.back)
+                    }
+                    "reports" => {
+                        reports_window(ctx, active, ui, theme, texts, focus, reports, store, now);
+                        std::mem::take(&mut reports.back)
+                    }
+                    "therapy" => {
+                        therapie_window(ctx, active, ui, theme, texts, focus, therapie, store, now);
+                        std::mem::take(&mut therapie.back)
+                    }
+                    "projects" => {
+                        projects_window(ctx, active, ui, theme, texts, focus, projects, store, now);
+                        std::mem::take(&mut projects.back)
+                    }
+                    "fleet" => {
+                        fleet_window(ctx, active, ui, theme, texts, focus, fleet, store, now);
+                        std::mem::take(&mut fleet.back)
+                    }
+                    "restaurant" => {
+                        restaurant_window(
+                            ctx, active, ui, theme, texts, focus, restaurant, store, now,
+                        );
+                        std::mem::take(&mut restaurant.back)
+                    }
+                    "documentation" => {
+                        documentation_window(ctx, active, ui, theme, texts, focus, documentation);
+                        false
+                    }
+                    "calculator" => {
+                        calculator_window(ctx, active, ui, theme, texts, focus, calculator);
+                        false
+                    }
+                    "widgets" => {
+                        widgets_app(ui, theme, texts, focus, &mut widget_layer, now);
+                        false
+                    }
+                    _ => false,
+                },
+            )
+        };
+        self.shell.widgets = widget_layer;
+        // The desktop owns the windows: the active window is the module the host shows. Closing the
+        // last window leaves the wallpaper.
+        match self.windows.active() {
+            Some(app) => self.open = Some(app),
+            None if self.windows.windows().is_empty() => self.open = None,
+            None => {}
+        }
+        if outcome.toggle_fullscreen {
+            toggle_browser_fullscreen();
+        }
+        // The upload entries ask the host for the browser picker; the result is applied below once
+        // the browser has read the files.
+        if let Some(target) = outcome.upload_assets.clone() {
+            self.picker.open(target);
+        }
+        if let Some((target, files)) = self.picker.take() {
+            self.apply_upload(target, &files, now);
+        }
+        if outcome.taskbar_pins_changed
+            || outcome.hidden_icons_changed
+            || outcome.storage_changed
+            || outcome.folders_changed
+            || outcome.icon_positions_changed
+        {
+            self.save_desktop_state(
+                outcome.taskbar_pins_changed,
+                outcome.hidden_icons_changed,
+                outcome.storage_changed,
+                outcome.folders_changed,
+                outcome.icon_positions_changed,
+            );
+        }
+        // `back` leaves the desktop in the native shell. The browser has no gallery behind it, so
+        // the desktop simply stays; the windows keep running.
+        if let Some(app) = outcome.open_app {
+            if self.open_screen(app, now).is_err() {
+                self.error = Some("auth_error_storage");
+            }
         }
         if outcome.toggle_theme {
             let mode = if self.appearance.is_dark() {
@@ -1041,45 +918,414 @@ impl WebApp {
             } else {
                 ThemeMode::Dark
             };
-            // The taskbar toggle picks a concrete mode; "System" stays the wizard choice.
             self.set_theme_mode(mode);
-            if let Some(user_id) = self.auth.user.as_ref().map(|user| user.id) {
-                if let Ok(mut preferences) = settings_service::preferences(&self.store, user_id) {
-                    preferences.theme_mode = mode;
-                    let _ = settings_service::save_preferences(&self.store, user_id, &preferences);
-                }
+            self.store_preferences(|preferences| preferences.theme_mode = mode);
+        }
+        if outcome.toggle_sound {
+            self.sound_enabled = !self.sound_enabled;
+            let enabled = self.sound_enabled;
+            self.store_preferences(|preferences| preferences.sound_enabled = enabled);
+            if enabled {
+                self.play_click();
             }
         }
         if let Some(language) = outcome.language {
             if language != self.texts.language() {
-                if let Some(user_id) = self.auth.user.as_ref().map(|user| user.id) {
-                    if let Ok(mut preferences) = settings_service::preferences(&self.store, user_id)
-                    {
-                        preferences.language = language;
-                        let _ =
-                            settings_service::save_preferences(&self.store, user_id, &preferences);
-                    }
-                }
                 self.set_language(language);
             }
+            self.store_preferences(|preferences| preferences.language = language);
         }
-        if let Some(app) = outcome.open_app {
-            if self.open_screen(app, now).is_err() {
+        if outcome.open_language_modal {
+            self.shell.language_modal = true;
+        }
+        if outcome.open_studio {
+            if let Some(tab) = outcome.studio_tab {
+                self.shell.studio.set_tab(tab);
+            }
+            self.shell.studio.open(&self.store);
+        }
+        if let Some(action) = outcome.quick_action {
+            let slug = match action {
+                socdof_ui::shell::PaletteQuickAction::NewInvoice => "invoices",
+                socdof_ui::shell::PaletteQuickAction::NewContact => "contacts",
+                socdof_ui::shell::PaletteQuickAction::NewProduct => "products",
+                socdof_ui::shell::PaletteQuickAction::NewStockMove => "stock",
+                socdof_ui::shell::PaletteQuickAction::NewPurchase => "purchases",
+            };
+            if self.open_screen(AppId::new(slug), now).is_err() {
                 self.error = Some("auth_error_storage");
             }
         }
-        // The browser host draws every module as a full screen, so the desktop never needs its own
-        // windows. Left in the manager they would linger as empty frames that only show the desktop
-        // hint once the screen closes.
-        self.windows = WindowManager::default();
+        if outcome.lock {
+            self.auth.lock(now);
+            self.leave_screen(now);
+        }
+        if outcome.sign_out {
+            let _ = self.auth.sign_out(&self.store, now);
+            self.windows = WindowManager::new();
+            self.open = None;
+        }
+        if let Some(username) = outcome.switch_account.clone() {
+            self.auth.begin_switch(&username);
+            self.windows = WindowManager::new();
+            self.open = None;
+        }
+        self.run_module_effects(now);
         self.publish_parity_state();
+    }
+
+    /// Draws the fade of a finished sign-in.
+    ///
+    /// The reference fades its gate into the workspace; this paints the same short cross-fade over
+    /// the first frames of the desktop, so the workspace never snaps in.
+    fn render_desktop_transition(&self, ctx: &Context, theme: &Theme, now: i64) {
+        let elapsed = (now - (self.desktop_transition_until - DESKTOP_TRANSITION_MS)) as f32
+            / DESKTOP_TRANSITION_MS as f32;
+        socdof_ui::auth::desktop_fade(ctx, theme, elapsed);
+    }
+
+    /// Draws the screen that replaces the workspace after the desktop's X ended the app.
+    ///
+    /// The browser cannot close a normal tab, so the host paints a shutdown screen with a restart
+    /// button instead of leaving the user in an app that ignores the X.
+    fn render_shutdown(&mut self, ctx: &Context, theme: &Theme) {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.add_space(140.0);
+                ui.label(
+                    RichText::new(self.texts.get("app_closed_title"))
+                        .size(20.0)
+                        .color(theme.palette.text),
+                );
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(self.texts.get("app_closed_hint"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                ui.add_space(18.0);
+                let restart = socdof_ui::components::button(
+                    ui,
+                    theme,
+                    &mut self.focus,
+                    self.texts.get("app_closed_restart"),
+                    socdof_ui::components::ButtonVariant::Primary,
+                );
+                socdof_ui::parity::record("shutdown", "restart", ui.min_rect());
+                if restart.activated {
+                    if let Some(window) = web_sys::window() {
+                        let _ = window.location().reload();
+                    }
+                }
+            });
+        });
+    }
+
+    /// Applies the display scale of the account to the frame.
+    fn apply_display_effects(&mut self, ctx: &Context) {
+        ctx.set_zoom_factor(self.settings.ui_scale_factor());
+    }
+
+    /// Plays the interface click if the account turned sound on.
+    fn play_click(&mut self) {
+        if self.sound_enabled {
+            self.audio.click(self.sound_volume);
+        }
+    }
+
+    /// Starts the session of a finished sign-in.
+    ///
+    /// Consumes the wizard choices, stores them for the account and loads preferences, wallpaper,
+    /// taskbar pins and hidden tiles. Runs once per sign-in; the desktop layout is applied after the
+    /// module grid was rebuilt, so a released module does not come back as a button.
+    fn begin_session(&mut self, now: i64) {
+        if let Some(language) = self.auth.language_choice.take() {
+            if language != self.texts.language() {
+                self.set_language(language);
+            }
+        }
+        if let Some(appearance) = self.auth.appearance_choice.take() {
+            self.appearance = appearance;
+        }
+        let wizard_theme = self.auth.theme_mode_choice;
+        if let Some(mode) = wizard_theme {
+            self.set_theme_mode(mode);
+        }
+        if let Some(accent) = self.auth.accent_choice.take() {
+            self.accent_id = accent;
+        }
+        let mut wallpaper_changed = false;
+        if let Some(wallpaper) = self.auth.wallpaper_choice.take() {
+            self.shell.wallpaper.wallpaper = wallpaper;
+            self.shell.wallpaper.custom = None;
+            wallpaper_changed = true;
+        }
+        if let Some(mut custom) = self.auth.wallpaper_custom.take() {
+            custom.revision = now.max(1) as u64;
+            self.shell.wallpaper.custom = Some(custom);
+            wallpaper_changed = true;
+        }
+        let wizard_completed = self.auth.take_wizard_completed();
+        if wizard_completed {
+            let selected = resolve_web_setup_apps(&self.auth);
+            if !selected.is_empty() {
+                let _ = app_store::apply_selection(&self.store, &selected);
+            }
+        }
+        self.apply_user_session(now, wizard_completed, wizard_theme, wallpaper_changed);
+    }
+
+    /// Keeps `sessionStorage` in step with the session of this tab.
+    ///
+    /// A signed-in tab remembers its token and resumes it after a reload; locking or signing out
+    /// forgets it, so the reload then lands on the sign-in screen again.
+    fn sync_session_token(&mut self) {
+        let desired = if self.auth.view == AuthView::Unlocked {
+            self.auth.token().map(str::to_owned)
+        } else {
+            None
+        };
+        if desired == self.saved_session_token {
+            return;
+        }
+        match desired.as_deref() {
+            Some(token) => write_session_token(token),
+            None => clear_session_token(),
+        }
+        self.saved_session_token = desired;
+    }
+
+    /// Applies a finished file picker.
+    ///
+    /// The wallpaper entry decodes the chosen image and stores it as the account wallpaper, so the
+    /// background survives a reload. A cancelled picker never reaches this point — the browser fires
+    /// no `change` event — so the previous background stays. A storage folder adds the picked files.
+    fn apply_upload(&mut self, target: UploadTarget, files: &[upload::PickedFile], now: i64) {
+        match target {
+            UploadTarget::Desktop => {
+                let Some(file) = files.first() else {
+                    return;
+                };
+                // An unsupported or broken image leaves the current background untouched; the
+                // picker only offered `image/*`, so that is the rare corrupt-file case.
+                if let Ok((width, height, pixels)) =
+                    settings_service::decode_image_rgba(&file.bytes)
+                {
+                    self.shell.wallpaper.custom = Some(CustomWallpaper {
+                        width: width as usize,
+                        height: height as usize,
+                        pixels: std::sync::Arc::new(pixels),
+                        revision: now.max(1) as u64,
+                    });
+                    if let Some(user_id) = self.auth.user.as_ref().map(|user| user.id) {
+                        let _ = settings_service::save_wallpaper(
+                            &self.store,
+                            Some(user_id),
+                            &self.shell.wallpaper.to_preference(),
+                        );
+                    }
+                }
+            }
+            UploadTarget::Folder(folder) => {
+                for (index, file) in files.iter().enumerate() {
+                    self.shell.storage.add(StorageAsset::new(
+                        format!("asset-{now}-{index}"),
+                        file.name.clone(),
+                        file.bytes.len() as u64,
+                        String::new(),
+                        Some(folder.clone()),
+                        now,
+                    ));
+                }
+                if !files.is_empty() {
+                    self.save_desktop_state(false, false, true, false, false);
+                }
+            }
+        }
+    }
+
+    /// Writes the taskbar pins, the hidden tiles and the desktop storage into the account layout.
+    fn save_desktop_state(
+        &mut self,
+        pins: bool,
+        hidden: bool,
+        storage: bool,
+        folders: bool,
+        positions: bool,
+    ) {
+        let Some(user_id) = self.auth.user.as_ref().map(|user| user.id) else {
+            return;
+        };
+        let Ok(mut layout) = settings_service::desktop_layout(&self.store, user_id) else {
+            return;
+        };
+        if pins {
+            layout.taskbar_pins = Some(
+                self.shell
+                    .taskbar_pins
+                    .iter()
+                    .map(|app| app.as_str().to_owned())
+                    .collect(),
+            );
+        }
+        if hidden {
+            layout.hidden_icons = self
+                .icons
+                .hidden()
+                .iter()
+                .map(|app| app.as_str().to_owned())
+                .collect();
+        }
+        if folders {
+            layout.folders = self
+                .shell
+                .folders
+                .folders()
+                .iter()
+                .map(|folder| settings_service::DesktopFolderLayout {
+                    id: folder.id().to_owned(),
+                    name: folder.name().to_owned(),
+                    modules: folder
+                        .apps()
+                        .iter()
+                        .map(|app| app.as_str().to_owned())
+                        .collect(),
+                    cell: folder.cell(),
+                })
+                .collect();
+            layout.hidden_folders = self.shell.folders.hidden_ids();
+        }
+        if positions {
+            layout.icon_positions = self
+                .icons
+                .positions()
+                .into_iter()
+                .map(|(app, cell)| (app.as_str().to_owned(), cell))
+                .collect();
+        }
+        if storage {
+            layout.storage_location = self.shell.storage.location().to_owned();
+            layout.assets = self
+                .shell
+                .storage
+                .assets()
+                .iter()
+                .map(|asset| settings_service::StorageAssetLayout {
+                    id: asset.id().to_owned(),
+                    name: asset.name().to_owned(),
+                    size: asset.size(),
+                    category: asset.category().slug().to_owned(),
+                    location: asset.location().to_owned(),
+                    folder_id: asset.folder_id().map(str::to_owned),
+                    created_at: asset.created_at(),
+                })
+                .collect();
+        }
+        let _ = settings_service::save_desktop_layout(&self.store, user_id, &layout);
+    }
+
+    /// Writes one preference of the signed-in account, keeping every other field.
+    fn store_preferences(&mut self, update: impl FnOnce(&mut Preferences)) {
+        let Some(user_id) = self.auth.user.as_ref().map(|user| user.id) else {
+            return;
+        };
+        if let Ok(mut preferences) = settings_service::preferences(&self.store, user_id) {
+            update(&mut preferences);
+            let _ = settings_service::save_preferences(&self.store, user_id, &preferences);
+        }
+    }
+
+    /// Runs the host-side work a module window queued in this frame.
+    ///
+    /// The windows queue their requests in their own state; the browser host executes them, because
+    /// only it can reach the IndexedDB storage and the settings of the running app.
+    fn run_module_effects(&mut self, now: i64) {
+        // The App Store changes which modules are enabled. The launcher grid is built once at
+        // start-up, so it has to be rebuilt when its window closes — otherwise a freshly activated
+        // module keeps its missing tile until the host restarts.
+        let app_store_open = self.windows.is_open(AppId::new("app-store"));
+        if self.app_store_was_open && !app_store_open {
+            self.sync_module_navigation();
+        }
+        self.app_store_was_open = app_store_open;
+
+        if self.windows.is_open(AppId::new("settings")) {
+            if let Some(request) = self.settings.take_data_folder_request() {
+                match request {
+                    // The browser has no folder dialog; the path field is the way in.
+                    DataFolderRequest::Choose => {}
+                    DataFolderRequest::Move(target) => match self.store.snapshot_bytes() {
+                        Ok(bytes) => self.storage.switch_folder(&target, &bytes),
+                        Err(_) => self
+                            .settings
+                            .finish_data_folder_move(Err("settings_folder_error_copy")),
+                    },
+                }
+            }
+            if let Some(result) = self.storage.take_switch() {
+                match result {
+                    Ok(_) => {
+                        let bytes = self
+                            .store
+                            .snapshot_bytes()
+                            .map(|bytes| bytes.len())
+                            .unwrap_or_default();
+                        let target = self.storage.active_folder().to_string();
+                        self.settings.finish_data_folder_move(Ok(MoveOutcome {
+                            files: 1,
+                            bytes: bytes as u64,
+                            target,
+                        }));
+                    }
+                    Err(key) => self.settings.finish_data_folder_move(Err(key)),
+                }
+            }
+            if let Some(preferences) = self.settings.take_saved_preferences() {
+                self.set_language(preferences.language);
+                self.set_theme_mode(preferences.theme_mode);
+                self.accent_id = preferences.accent_color;
+                self.sound_enabled = preferences.sound_enabled;
+                self.sound_volume = preferences.sound_volume_percent;
+            }
+            if self.settings.take_sound_test() {
+                self.play_click();
+            }
+            if self.settings.take_language_pack_changed() {
+                self.set_language(self.texts.language());
+            }
+        }
+        // The dashboard cards are quick actions: the window queues them and the host opens the module
+        // they name.
+        if let Some(action) = self
+            .dashboard
+            .as_mut()
+            .and_then(|state| state.take_action())
+        {
+            self.run_dashboard_action(action, now);
+        }
+    }
+}
+
+/// Switches the browser tab between fullscreen and windowed.
+///
+/// The desktop also sends `ViewportCommand::Fullscreen`, which the native window honours and the
+/// browser runner ignores. The host therefore runs the Fullscreen API itself. Browsers only allow
+/// that right after a user gesture; the frame that handles the click still carries it.
+fn toggle_browser_fullscreen() {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    if document.fullscreen_element().is_some() {
+        document.exit_fullscreen();
+    } else if let Some(root) = document.document_element() {
+        let _ = root.request_fullscreen();
     }
 }
 
 impl WebApp {
     /// Hands the visible desktop state to the parity hook.
     ///
-    /// The regions of the frame are recorded while painting (see `socdof_ui::parity`); this adds the
+    /// /// The regions of the frame are recorded while painting (see `socdof_ui::parity`); this adds the
     /// pieces only the host knows: the open screen, its title, the language and the tile order the
     /// reference draws.
     fn publish_parity_state(&self) {
@@ -1106,9 +1352,26 @@ impl WebApp {
             ),
             None => ("null".to_owned(), "null".to_owned()),
         };
+        // The running windows, so the parity runs can read what a taskbar menu entry did: the app,
+        // whether it is minimized and which window is active.
+        let windows = self
+            .windows
+            .windows()
+            .iter()
+            .map(|window| {
+                format!(
+                    "{{\"app\":\"{}\",\"title\":\"{}\",\"minimized\":{},\"active\":{}}}",
+                    socdof_ui::parity::escape(window.app().as_str()),
+                    socdof_ui::parity::escape(window.title()),
+                    window.is_minimized(),
+                    self.windows.active() == Some(window.app())
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
         let state = format!(
             "{{\"screen\":{screen},\"screenTitle\":{screen_title},\"language\":\"{}\",\
-             \"theme\":\"{}\",\"signedIn\":{},\"themeMode\":\"{}\",\"tiles\":[{tiles}]}}",
+             \"theme\":\"{}\",\"signedIn\":{},\"themeMode\":\"{}\",\"tiles\":[{tiles}],\n             \"windows\":[{windows}]}}",
             self.texts.language().as_str(),
             if self.appearance.is_dark() {
                 "dark"
@@ -1137,9 +1400,27 @@ pub fn socdof_parity() -> String {
 
 impl eframe::App for WebApp {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        // The browser host has no native window: the desktop X sets the flag. A script-opened tab
+        // closes itself; a normal tab cannot, so the host then paints its own shutdown screen with
+        // a restart button instead of leaving the user in an app that ignores the X.
+        if socdof_ui::CLOSE_REQUESTED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            if let Some(window) = web_sys::window() {
+                let _ = window.close();
+            }
+            self.quit = true;
+            ctx.request_repaint();
+        }
         // Keeps the backing store on the CSS box, so painting and pointer positions stay on one
-        // grid after the panel or the browser window changed size.
-        sync_canvas_size();
+        // grid after the panel or the browser window changed size. `pixels_per_point` carries the
+        // display scale of the settings (`set_zoom_factor`), which the backing store has to follow:
+        // with the bare device ratio the app painted into a part of the canvas and pointer hits
+        // landed beside their control.
+        if sync_canvas_size() {
+            // The box moved to a new size: ask for the frame that is laid out inside it instead of
+            // waiting for the host's idle repaint (fifteen seconds in the native window).
+            ctx.request_repaint();
+        }
+        publish_view(ctx);
         // `ThemeMode::System` follows the browser preference, exactly like the reference does while
         // the setup wizard sits on "System". Reading it once a second keeps a live OS switch cheap.
         if self.theme_mode == ThemeMode::System {
@@ -1155,6 +1436,9 @@ impl eframe::App for WebApp {
             }
         }
         self.focus.begin_frame(ctx);
+        // The snapshot has to describe exactly the frame that is painted: with a window covering the
+        // desktop, the desktop pass does not run, so the clearing belongs to the frame, not to one paint.
+        socdof_ui::parity::begin_frame();
         // The browser reads the stored database asynchronously, therefore the first frames are a hint.
         if !self.loaded && !self.load_snapshot() {
             let theme = Theme::new(self.appearance, &self.accent_id);
@@ -1166,18 +1450,34 @@ impl eframe::App for WebApp {
         }
         let theme = Theme::new(self.appearance, &self.accent_id);
         theme.apply(ctx);
+        if self.quit {
+            self.render_shutdown(ctx, &theme);
+            self.focus.finish_frame();
+            return;
+        }
         let texts = self.texts.clone();
         let now = now_millis();
         // Keep frames coming so the debounced save runs without further user input.
         ctx.request_repaint_after(std::time::Duration::from_millis(400));
 
-        // A finished sign-in opens the desktop. The overlay carries that jump: the gate does not snap
-        // into the workspace, and a slow session start (large store, cold IndexedDB) still shows the
-        // app making progress instead of a frozen form. It starts on the change into the signed-in
-        // state only: keying it to "no overlay running" restarted it every 900 ms and painted over the
-        // dialogs and the tray in between.
+        // A finished sign-in opens the desktop. The short fade carries that jump: the gate does not
+        // snap into the workspace. It starts on the change into the signed-in state only: keying it
+        // to "no fade running" restarted it every frame and painted over the dialogs and the tray in
+        // between.
+        // A started sign-in is finished before this frame picks its screen. `auth()` completes it
+        // inside the sign-in branch, i.e. after the host already decided that the frame paints the
+        // form: the finished login then painted the cleared password form once more and the desktop
+        // only on the frame after. Completing first makes the finished sign-in paint the desktop in
+        // the same frame, which is what the loading screen promises.
+        if self.auth.view == AuthView::Login {
+            self.auth.tick_sign_in(&self.store, now);
+        }
         let signed_in = self.signed_in();
         if signed_in && !self.was_signed_in {
+            // A finished sign-in starts the session: the choices of the wizard are stored and the
+            // preferences, wallpaper and desktop layout of the account are read. The form completes
+            // before the branch below, so this is the only place a normal login reaches.
+            self.begin_session(now);
             self.desktop_transition_until = now + DESKTOP_TRANSITION_MS;
             ctx.request_repaint();
         }
@@ -1196,6 +1496,11 @@ impl eframe::App for WebApp {
         }
 
         if !self.signed_in() {
+            // A signed-in state without its account (an expired restore) must not paint the
+            // account card: the sign-in form is the only screen the gate owns.
+            if self.auth.view == AuthView::Unlocked {
+                self.auth.show_login();
+            }
             if let Ok(profile) = self.store.company_profile() {
                 self.auth.clock = ClockSettings::from_profile(&profile);
             }
@@ -1259,17 +1564,18 @@ impl eframe::App for WebApp {
                     );
                 });
             }
-        } else if self.open.is_some() {
-            self.render_screen(ctx, &theme, &texts, now);
         } else {
+            // The desktop owns the module windows, so it paints the signed-in workspace even while
+            // an app is open: its window sits on the wallpaper and the taskbar stays reachable.
             self.render_desktop(ctx, &theme, &texts, now);
         }
         if self.desktop_transition_until > now {
-            self.render_desktop_transition(ctx, &theme, &texts, now);
+            self.render_desktop_transition(ctx, &theme, now);
             ctx.request_repaint();
         } else if self.desktop_transition_until != 0 {
             self.desktop_transition_until = 0;
         }
+        self.apply_display_effects(ctx);
         self.focus.finish_frame();
         let user_acted = ctx.input(|input| {
             input.events.iter().any(|event| {
@@ -1282,6 +1588,7 @@ impl eframe::App for WebApp {
             })
         });
         self.persist(now, user_acted);
+        self.sync_session_token();
     }
 }
 
@@ -1382,28 +1689,138 @@ pub const CANVAS_HEIGHT: u32 = 982;
 /// 1512 × 982 store (the previous approach) drifted by the display scale: at a 1.25 scale the app
 /// painted 1.25 pixels per point into a surface that matched the CSS box 1:1, which moved every
 /// widget around and made clicks land next to the control they aimed at.
-fn sync_canvas_size() {
+fn sync_canvas_size() -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    // The backing store covers the CSS box in device pixels: `devicePixelRatio`, not
+    // `pixels_per_point`. The settings scale raises `pixels_per_point` to `dpr × zoom` while the box and
+    // its device pixels stay the same, so backing the box with the scale made the app paint into a
+    // smaller region of an oversized canvas. eframe already paints `points × pixels_per_point`, and
+    // `points = client size / zoom`, so `client × dpr` is the exact device size.
+    let scale = window.device_pixel_ratio() as f32;
+    let Some(document) = window.document() else {
+        return false;
+    };
+    let canvas = document
+        .get_element_by_id("socdof-canvas")
+        .and_then(|element| element.dyn_into::<web_sys::HtmlCanvasElement>().ok());
+    let Some(canvas) = canvas else {
+        return false;
+    };
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    // eframe pins the CSS box to the point size of the frame it last sized. A resize of the panel
+    // does not always produce a frame of its own, so a stale inline size (the old panel size) left
+    // the app painting in the top-left corner of the page. Keeping the box on the viewport makes the
+    // panel edge authoritative and the backing store follows the box below.
+    let style = canvas.style();
+    let mut changed = false;
+    if style.get_property_value("width").unwrap_or_default() != "100%" {
+        let _ = style.set_property("width", "100%");
+        changed = true;
+    }
+    if style.get_property_value("height").unwrap_or_default() != "100%" {
+        let _ = style.set_property("height", "100%");
+        changed = true;
+    }
+    let width = ((canvas.client_width().max(1) as f32 * scale).round() as u32).max(1);
+    let height = ((canvas.client_height().max(1) as f32 * scale).round() as u32).max(1);
+    if canvas.width() != width {
+        canvas.set_width(width);
+        changed = true;
+    }
+    if canvas.height() != height {
+        canvas.set_height(height);
+        changed = true;
+    }
+    changed
+}
+
+/// Turns every change of the canvas box into a repaint.
+///
+/// The canvas is a CSS box of `100% × 100%`, so the browser re-lays it out by itself when the
+/// panel, a split view or a docked devtools changes the viewport — without a window resize event.
+/// Nothing then asked for a frame, and the bitmap of the old size stayed stretched over the new
+/// box: the icons collapsed into one stretched column and the taskbar moved out of view. The
+/// observer turns every box change into a frame, and `sync_canvas_size` matches the backing store
+/// to the new box before the app lays itself out in it.
+fn observe_canvas_size(ctx: &Context) {
     let Some(window) = web_sys::window() else {
         return;
     };
     let Some(document) = window.document() else {
         return;
     };
-    let canvas = document
+    let Some(canvas) = document
         .get_element_by_id("socdof-canvas")
-        .and_then(|element| element.dyn_into::<web_sys::HtmlCanvasElement>().ok());
-    let Some(canvas) = canvas else {
+        .and_then(|element| element.dyn_into::<web_sys::Element>().ok())
+    else {
         return;
     };
-    let scale = window.device_pixel_ratio().max(1.0);
-    let width = ((canvas.client_width().max(1) as f64 * scale).round() as u32).max(1);
-    let height = ((canvas.client_height().max(1) as f64 * scale).round() as u32).max(1);
-    if canvas.width() != width {
-        canvas.set_width(width);
+    let ctx = ctx.clone();
+    let callback = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+        ctx.request_repaint();
+    });
+    match web_sys::ResizeObserver::new(callback.as_ref().unchecked_ref()) {
+        Ok(observer) => {
+            observer.observe(&canvas);
+            // The observer belongs to the page for its whole lifetime, like the keyboard listener.
+            callback.forget();
+            std::mem::forget(observer);
+        }
+        Err(_) => callback.forget(),
     }
-    if canvas.height() != height {
-        canvas.set_height(height);
+}
+
+/// Publishes the layout numbers of the last frame on `window.socdofView`.
+///
+/// The canvas scaling is only measurable from inside the page: a screenshot of the preview panel is
+/// scaled to the panel, so the sizes it shows are not the sizes egui paints in. This preview hook
+/// carries the egui screen, its pixels per point and the CSS box together, and costs one JSON string
+/// per changed frame.
+fn publish_view(ctx: &Context) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Some(document) = window.document() else {
+        return;
+    };
+    let Some(canvas) = document
+        .get_element_by_id("socdof-canvas")
+        .and_then(|element| element.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+    else {
+        return;
+    };
+    let screen = ctx.screen_rect().size();
+    let zoom = ctx.zoom_factor();
+    let ppp = ctx.pixels_per_point();
+    let json = format!(
+        "{{\"screen\":[{:.2},{:.2}],\"pixelsPerPoint\":{:.4},\"zoom\":{:.4},\
+         \"canvas\":[{},{}],\"client\":[{},{}],\"dpr\":{:.4}}}",
+        screen.x,
+        screen.y,
+        ppp,
+        zoom,
+        canvas.width(),
+        canvas.height(),
+        canvas.client_width(),
+        canvas.client_height(),
+        window.device_pixel_ratio()
+    );
+    let key = wasm_bindgen::JsValue::from_str("socdofView");
+    if js_sys::Reflect::get(&window, &key)
+        .ok()
+        .and_then(|value| value.as_string())
+        .as_deref()
+        == Some(json.as_str())
+    {
+        return;
     }
+    let _ = js_sys::Reflect::set(&window, &key, &wasm_bindgen::JsValue::from_str(&json));
 }
 
 /// Language of the browser, German when it is not one of the four supported languages.
@@ -1452,7 +1869,7 @@ pub fn start() {
         loading.remove();
     }
     // A panel that changes size before the app starts leaves the canvas at a stale size.
-    sync_canvas_size();
+    let _ = sync_canvas_size();
     keep_keyboard_focus();
     let options = eframe::WebOptions::default();
     wasm_bindgen_futures::spawn_local(async {

@@ -57,12 +57,49 @@ pub struct InvoiceLine {
     pub unit_price: Money,
     /// Tax rate in basis points (`1900` = 19 %).
     pub tax_rate_bp: i64,
+    /// Position discount in basis points (`1000` = 10 %), applied before tax.
+    #[serde(default)]
+    pub discount_bp: i64,
+}
+
+/// Italian e-invoicing block of an invoice (FatturaPA / SdI).
+///
+/// The reference keeps the transfer format, the recipient code, the certified e-mail, the tender and
+/// project codes and the stamp duty on the invoice itself, so the Rust model carries them too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InvoiceSdi {
+    /// Transfer format, `FPR12` (private) or `FPA12` (public administration).
+    pub format: String,
+    /// Codice Destinatario, seven characters (six for `FPA12`).
+    pub recipient_code: String,
+    /// Certified e-mail used when no recipient code is given.
+    pub pec: String,
+    /// Codice Identificativo Gara.
+    pub cig: String,
+    /// Codice Unico di Progetto.
+    pub cup: String,
+    /// Imposta di bollo (2,00 € stamp duty).
+    pub bollo_virtuale: bool,
+}
+
+impl Default for InvoiceSdi {
+    fn default() -> Self {
+        Self {
+            format: "FPR12".to_string(),
+            recipient_code: String::new(),
+            pec: String::new(),
+            cig: String::new(),
+            cup: String::new(),
+            bollo_virtuale: false,
+        }
+    }
 }
 
 impl InvoiceLine {
-    /// Net amount of this position.
+    /// Net amount of this position, after its discount and before tax.
     pub fn net(&self) -> Money {
-        Money::from_cents(self.unit_price.cents() * self.quantity_milli / 1_000)
+        let gross = self.unit_price.cents() * self.quantity_milli / 1_000;
+        Money::from_cents(gross * (10_000 - self.discount_bp) / 10_000)
     }
 
     /// Tax amount of this position.
@@ -95,6 +132,12 @@ pub struct Invoice {
     pub currency_symbol: String,
     /// Free text note printed above the totals.
     pub note: Option<String>,
+    /// Subject line printed on the document and the letterhead.
+    #[serde(default)]
+    pub subject: Option<String>,
+    /// Italian e-invoicing block (FatturaPA / SdI).
+    #[serde(default)]
+    pub sdi: InvoiceSdi,
     /// Optional stored VAT override for legacy POS/restaurant checkouts.
     #[serde(default)]
     pub tax_total_override_cents: Option<i64>,
@@ -147,6 +190,12 @@ impl Invoice {
             if !(0..=10_000).contains(&line.tax_rate_bp) {
                 return Err("line_tax_rate_out_of_range".to_string());
             }
+            if !(0..=10_000).contains(&line.discount_bp) {
+                return Err("line_discount_out_of_range".to_string());
+            }
+        }
+        if self.sdi.recipient_code.len() > 7 {
+            return Err("sdi_recipient_code_invalid".to_string());
         }
         Ok(())
     }
@@ -167,18 +216,22 @@ mod tests {
             currency_symbol: "€".to_string(),
             note: None,
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![
                 InvoiceLine {
                     description: "Beratung".to_string(),
                     quantity_milli: 2_500,
                     unit_price: Money::from_cents(8_000),
                     tax_rate_bp: 1900,
+                    discount_bp: 0,
                 },
                 InvoiceLine {
                     description: "Material".to_string(),
                     quantity_milli: 1_000,
                     unit_price: Money::from_cents(1_250),
                     tax_rate_bp: 700,
+                    discount_bp: 0,
                 },
             ],
         }

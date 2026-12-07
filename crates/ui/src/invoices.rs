@@ -10,7 +10,7 @@
 //! Views are list, detail and form. Every control registers in the shared [`FocusState`], every
 //! visible string comes from the catalogue and all painting uses the design tokens.
 
-use egui::{Context, RichText};
+use egui::{Align, Context, Layout, Rect, RichText, Rounding, Sense, Stroke, Vec2};
 use socdof_core::date;
 use socdof_core::document_layout;
 use socdof_core::domain::contact::{Contact, ContactKind};
@@ -23,13 +23,16 @@ use crate::components::{
     badge, button, card, empty_state, modal, search_field_reserved, table_cell, table_columns,
     ButtonVariant, Tone, TABLE_ROW_HEIGHT,
 };
-use crate::controls::{select, text_field, PopupState};
+use crate::controls::{
+    date_field, select, text_field, DateFieldLabels, DateFieldState, PopupState,
+};
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
+use crate::icons::Icon;
 use crate::invoice_actions::{self, InvoiceActions};
 use crate::invoice_templates::{self, InvoiceTemplatesState};
 use crate::theme::Theme;
-use crate::tokens::{FONT_SMALL, FONT_TITLE};
+use crate::tokens::{with_alpha, FONT_BODY, FONT_SMALL, FONT_TITLE};
 
 /// Fixed timestamp of the sample invoices, shared with the other module fixtures.
 pub const SAMPLE_NOW_MS: i64 = crate::dashboard::SAMPLE_NOW_MS;
@@ -39,15 +42,6 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1_000;
 
 /// Payment term of a new invoice.
 const DUE_DAYS: i64 = 14;
-
-/// Lifecycle states offered as list filter chips, in lifecycle order.
-const FILTER_STATUSES: [InvoiceStatus; 5] = [
-    InvoiceStatus::Draft,
-    InvoiceStatus::Sent,
-    InvoiceStatus::Paid,
-    InvoiceStatus::Overdue,
-    InvoiceStatus::Cancelled,
-];
 
 /// View currently shown by the invoices screen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -83,6 +77,8 @@ pub struct InvoiceLineDraft {
     pub unit_price: String,
     /// Tax rate in percent as entered.
     pub tax_rate: String,
+    /// Discount in percent as entered, `0` when none.
+    pub discount: String,
 }
 
 impl Default for InvoiceLineDraft {
@@ -92,6 +88,7 @@ impl Default for InvoiceLineDraft {
             quantity: "1".to_string(),
             unit_price: String::new(),
             tax_rate: "19".to_string(),
+            discount: "0".to_string(),
         }
     }
 }
@@ -104,6 +101,7 @@ impl InvoiceLineDraft {
             quantity: milli_text(line.quantity_milli),
             unit_price: line.unit_price.to_decimal_string(),
             tax_rate: percent_text(line.tax_rate_bp),
+            discount: percent_text(line.discount_bp),
         }
     }
 
@@ -117,12 +115,18 @@ impl InvoiceLineDraft {
             return Err("invoices_error_price");
         }
         let tax_rate_bp = parse_percent_bp(&self.tax_rate).ok_or("invoices_error_tax")?;
+        let discount_bp = if self.discount.trim().is_empty() {
+            0
+        } else {
+            parse_percent_bp(&self.discount).ok_or("invoices_error_discount")?
+        };
 
         Ok(InvoiceLine {
             description: self.description.trim().to_string(),
             quantity_milli,
             unit_price,
             tax_rate_bp,
+            discount_bp,
         })
     }
 }
@@ -134,8 +138,26 @@ pub struct InvoiceDraft {
     pub number: String,
     /// Index into the loaded contacts.
     pub contact: usize,
+    /// Invoice date as it is shown in the form (`TT.MM.JJJJ`, ISO also accepted on save).
+    pub issued: String,
+    /// Due date, same format as the invoice date.
+    pub due: String,
+    /// Subject line printed on the document and the letterhead.
+    pub subject: String,
     /// Optional note printed above the totals.
     pub note: String,
+    /// Transfer format of the Italian e-invoice (`FPR12` or `FPA12`).
+    pub sdi_format: String,
+    /// Codice Destinatario (SdI).
+    pub sdi_recipient: String,
+    /// Certified e-mail (PEC) used for delivery.
+    pub sdi_pec: String,
+    /// Codice Identificativo Gara.
+    pub sdi_cig: String,
+    /// Codice Unico di Progetto.
+    pub sdi_cup: String,
+    /// Imposta di bollo (2,00 € stamp duty).
+    pub sdi_bollo: bool,
     /// Positions of the invoice.
     pub lines: Vec<InvoiceLineDraft>,
 }
@@ -145,10 +167,41 @@ impl Default for InvoiceDraft {
         Self {
             number: String::new(),
             contact: 0,
+            issued: String::new(),
+            due: String::new(),
+            subject: String::new(),
             note: String::new(),
+            sdi_format: "FPR12".to_string(),
+            sdi_recipient: String::new(),
+            sdi_pec: String::new(),
+            sdi_cig: String::new(),
+            sdi_cup: String::new(),
+            sdi_bollo: false,
             lines: vec![InvoiceLineDraft::default()],
         }
     }
+}
+
+/// Day field text as the reference shows it (`04.12.2026`).
+fn iso_day(ms: i64) -> String {
+    date::format_date(ms)
+}
+
+/// Reads a day field written either as `DD.MM.YYYY` (what the form shows) or as `YYYY-MM-DD`.
+fn parse_day(text: &str) -> Option<i64> {
+    let text = text.trim();
+    if let Some(millis) = date::parse_iso8601(text) {
+        return Some(millis);
+    }
+    let mut parts = text.split('.');
+    let day: u32 = parts.next()?.parse().ok()?;
+    let month: u32 = parts.next()?.parse().ok()?;
+    let year: i64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let millis = date::days_from_civil(year, month, day) * 86_400_000;
+    (date::civil_from_millis(millis) == (year, month, day)).then_some(millis)
 }
 
 impl InvoiceDraft {
@@ -160,7 +213,20 @@ impl InvoiceDraft {
                 .iter()
                 .position(|contact| contact.id == invoice.contact_id)
                 .unwrap_or(0),
+            issued: iso_day(invoice.issued_at),
+            due: iso_day(invoice.due_at),
+            subject: invoice.subject.clone().unwrap_or_default(),
             note: invoice.note.clone().unwrap_or_default(),
+            sdi_format: if invoice.sdi.format.trim().is_empty() {
+                "FPR12".to_string()
+            } else {
+                invoice.sdi.format.clone()
+            },
+            sdi_recipient: invoice.sdi.recipient_code.clone(),
+            sdi_pec: invoice.sdi.pec.clone(),
+            sdi_cig: invoice.sdi.cig.clone(),
+            sdi_cup: invoice.sdi.cup.clone(),
+            sdi_bollo: invoice.sdi.bollo_virtuale,
             lines: invoice
                 .lines
                 .iter()
@@ -189,6 +255,25 @@ impl InvoiceDraft {
             lines.push(line.to_line()?);
         }
 
+        let issued_at = parse_day(&self.issued).ok_or("invoices_error_date")?;
+        let due_at = parse_day(&self.due).ok_or("invoices_error_due")?;
+        if due_at < issued_at {
+            return Err("invoices_error_due");
+        }
+        let sdi_format = match self.sdi_format.trim() {
+            "" | "FPR12" => "FPR12",
+            "FPA12" => "FPA12",
+            _ => return Err("invoices_error_sdi_format"),
+        };
+        let sdi_recipient = self.sdi_recipient.trim().to_uppercase();
+        if sdi_recipient.len() > 7 {
+            return Err("invoices_error_sdi_recipient");
+        }
+        let sdi_pec = self.sdi_pec.trim().to_string();
+        if !sdi_pec.is_empty() && !sdi_pec.contains('@') {
+            return Err("invoices_error_sdi_pec");
+        }
+
         let mut invoice = match base {
             Some(invoice) => invoice.clone(),
             None => Invoice {
@@ -201,13 +286,26 @@ impl InvoiceDraft {
                 currency_symbol: "€".to_string(),
                 note: None,
                 tax_total_override_cents: None,
+                subject: None,
+                sdi: Default::default(),
                 lines: Vec::new(),
             },
         };
 
         invoice.number = self.number.trim().to_string();
         invoice.contact_id = contact.id;
+        invoice.issued_at = issued_at;
+        invoice.due_at = due_at;
+        invoice.subject = non_empty(&self.subject);
         invoice.note = non_empty(&self.note);
+        invoice.sdi = socdof_core::domain::invoice::InvoiceSdi {
+            format: sdi_format.to_string(),
+            recipient_code: sdi_recipient,
+            pec: sdi_pec,
+            cig: self.sdi_cig.trim().to_string(),
+            cup: self.sdi_cup.trim().to_string(),
+            bollo_virtuale: self.sdi_bollo,
+        };
         invoice.lines = lines;
 
         Ok(invoice)
@@ -276,7 +374,8 @@ fn contact_name(contacts: &[Contact], id: Uuid) -> String {
         .unwrap_or_default()
 }
 
-fn status_key(status: InvoiceStatus) -> &'static str {
+/// Catalogue key of an invoice state, shared with the command palette badge.
+pub(crate) fn status_key(status: InvoiceStatus) -> &'static str {
     match status {
         InvoiceStatus::Draft => "invoices_status_draft",
         InvoiceStatus::Sent => "invoices_status_sent",
@@ -307,22 +406,178 @@ fn status_filter_key(status: InvoiceStatus) -> &'static str {
 }
 
 /// Draws one status chip with its count; the active chip uses the filled variant.
-fn status_chip(
+/// One tab of the segmented status control, drawn like `bg-white rounded-lg shadow-xs` in the
+/// reference filter bar.
+fn status_segment(
     ui: &mut egui::Ui,
     theme: &Theme,
     focus: &mut FocusState,
-    texts: &UiTexts,
-    key: &str,
+    label: &str,
     count: usize,
     selected: bool,
 ) -> bool {
-    let label = format!("{} ({count})", texts.get(key));
-    let variant = if selected {
-        ButtonVariant::Secondary
+    let text = format!("{label} ({count})");
+    let galley = ui.painter().layout_no_wrap(
+        text,
+        egui::FontId::proportional(11.5),
+        if selected {
+            theme.palette.text
+        } else {
+            theme.palette.text_muted
+        },
+    );
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(galley.size().x + 14.0, 26.0), Sense::click());
+    let focused = focus.register(response.id);
+    if response.clicked() {
+        focus.set_focus(Some(response.id));
+    }
+    if selected {
+        ui.painter().rect(
+            rect,
+            Rounding::same(8.0),
+            theme.palette.surface,
+            Stroke::new(1.0_f32, theme.palette.border),
+        );
+    } else if response.hovered() || focused {
+        ui.painter().rect_filled(
+            rect,
+            Rounding::same(8.0),
+            with_alpha(theme.palette.surface, 120),
+        );
+    }
+    ui.painter().galley(
+        rect.center() - galley.size() / 2.0,
+        galley,
+        theme.palette.text,
+    );
+    response.clicked() || focus.activate(response.id)
+}
+
+/// Compact toolbar button with an icon, matching `px-3 py-2 text-xs rounded-xl` of the reference
+/// filter bar.
+fn toolbar_button(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    icon: Icon,
+    label: &str,
+    primary: bool,
+    parity_id: &str,
+) -> bool {
+    let text_color = if primary {
+        theme.palette.accent_on
     } else {
-        ButtonVariant::Ghost
+        theme.palette.text
     };
-    button(ui, theme, focus, label.as_str(), variant).activated
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        egui::FontId::new(12.0, crate::theme::semibold()),
+        text_color,
+    );
+    let width = galley.size().x + 14.0 + 6.0 + 20.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 32.0), Sense::click());
+    let focused = focus.register(response.id);
+    if response.clicked() {
+        focus.set_focus(Some(response.id));
+    }
+    let (fill, stroke) = if primary {
+        (
+            if response.hovered() || focused {
+                theme.accent.hover
+            } else {
+                theme.accent.base
+            },
+            Stroke::NONE,
+        )
+    } else {
+        (
+            theme.palette.surface,
+            Stroke::new(1.0_f32, theme.palette.border),
+        )
+    };
+    ui.painter().rect(rect, Rounding::same(10.0), fill, stroke);
+    icon.draw(
+        ui.painter(),
+        Rect::from_center_size(
+            egui::Pos2::new(rect.left() + 16.0, rect.center().y),
+            Vec2::splat(14.0),
+        ),
+        if primary {
+            theme.palette.accent_on
+        } else {
+            theme.accent.base
+        },
+        1.6,
+    );
+    ui.painter().galley(
+        egui::Pos2::new(rect.left() + 27.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        text_color,
+    );
+    crate::parity::record("invoice-toolbar", parity_id, rect);
+    if focused {
+        ui.painter().rect_stroke(
+            rect.expand(1.5),
+            Rounding::same(11.0),
+            Stroke::new(1.5_f32, theme.accent.base),
+        );
+    }
+    response.clicked() || focus.activate(response.id)
+}
+
+/// Caption of the invoice journal card (`RECHNUNGSJOURNAL (0 EINTRÄGE)`).
+fn journal_heading(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, count: usize) {
+    ui.label(
+        RichText::new(format!(
+            "{} ({count} {})",
+            texts.get("invoices_journal_title").to_uppercase(),
+            texts.get("invoices_entries").to_uppercase()
+        ))
+        .size(11.0)
+        .family(crate::theme::semibold())
+        .color(theme.palette.text_muted),
+    );
+}
+
+/// Header row of the journal, in the reference order (number, customer, date, due, status, gross,
+/// actions).
+fn table_head(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts) {
+    if ui.available_width() < crate::components::FORM_STACK_WIDTH {
+        return;
+    }
+    let gap = 16.0;
+    let widths = table_columns(
+        ui.available_width(),
+        &[0.16, 0.22, 0.11, 0.11, 0.10, 0.18, 0.12],
+        gap,
+    );
+    ui.spacing_mut().item_spacing.x = gap;
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        for (key, width) in [
+            "invoices_col_number",
+            "invoices_col_contact",
+            "invoices_col_date",
+            "invoices_col_due",
+            "invoices_col_status",
+            "invoices_col_gross",
+            "invoices_col_actions",
+        ]
+        .into_iter()
+        .zip(&widths)
+        {
+            table_cell(ui, *width, |ui| {
+                ui.label(
+                    RichText::new(texts.get(key))
+                        .size(10.5)
+                        .family(crate::theme::semibold())
+                        .color(theme.palette.text_muted),
+                );
+            });
+        }
+    });
+    ui.add_space(10.0);
 }
 
 fn suggest_number(invoices: &[Invoice], now: i64) -> String {
@@ -370,6 +625,16 @@ pub struct InvoicesState {
     pub draft: InvoiceDraft,
     /// Dropdown state of the customer select.
     pub contact_popup: PopupState,
+    /// Dropdown state of the SdI transfer format select.
+    pub sdi_format_popup: PopupState,
+    /// Calendar page and popup state of the invoice date.
+    pub issued_date: DateFieldState,
+    /// Calendar page and popup state of the due date.
+    pub due_date: DateFieldState,
+    /// Whether the company profile has the fields a legal invoice needs.
+    pub company_complete: bool,
+    /// Set when the master-data banner asked for the settings screen.
+    pub open_settings: bool,
     /// Dialogs of the detail view.
     pub actions: InvoiceActions,
     /// Print template manager.
@@ -398,6 +663,11 @@ impl Default for InvoicesState {
             view: InvoicesView::List,
             draft: InvoiceDraft::default(),
             contact_popup: PopupState::default(),
+            sdi_format_popup: PopupState::default(),
+            issued_date: DateFieldState::default(),
+            due_date: DateFieldState::default(),
+            company_complete: true,
+            open_settings: false,
             actions: InvoiceActions::default(),
             templates: InvoiceTemplatesState::new(),
             confirm_delete: false,
@@ -428,6 +698,12 @@ impl InvoicesState {
             store.search_invoices(&self.query)?
         };
         self.contacts = store.list_contacts()?;
+        // Same condition as `company.complete_details_*` in the reference: a printed invoice needs
+        // a street, a postal town and either a tax id or a bank account.
+        let company = store.company_profile()?;
+        self.company_complete = !company.street.trim().is_empty()
+            && !company.zip_city.trim().is_empty()
+            && (!company.tax_id.trim().is_empty() || !company.iban.trim().is_empty());
         self.templates.ensure_loaded(store);
         self.contact_labels = self
             .contacts
@@ -486,8 +762,9 @@ impl InvoicesState {
         self.draft = InvoiceDraft {
             number: suggest_number(&self.invoices, now),
             contact: 0,
-            note: String::new(),
-            lines: vec![InvoiceLineDraft::default()],
+            issued: iso_day(now),
+            due: iso_day(now + DUE_DAYS * DAY_MS),
+            ..InvoiceDraft::default()
         };
         self.error = None;
         self.status = None;
@@ -635,6 +912,8 @@ fn validation_key(code: &str) -> &'static str {
         "line_quantity_invalid" => "invoices_error_quantity",
         "line_price_negative" => "invoices_error_price",
         "line_tax_rate_out_of_range" => "invoices_error_tax",
+        "line_discount_out_of_range" => "invoices_error_discount",
+        "sdi_recipient_code_invalid" => "invoices_error_sdi_recipient",
         _ => "invoices_error_save",
     }
 }
@@ -650,6 +929,7 @@ fn sample_line(
         quantity_milli,
         unit_price: Money::from_cents(unit_price_cents),
         tax_rate_bp,
+        discount_bp: 0,
     }
 }
 
@@ -671,6 +951,8 @@ fn sample_invoice(
         currency_symbol: "€".to_string(),
         note,
         tax_total_override_cents: None,
+        subject: None,
+        sdi: Default::default(),
         lines,
     }
 }
@@ -950,6 +1232,71 @@ pub fn invoices_window(
     );
 }
 
+/// Amber banner of the reference: shown while the company profile lacks the fields a legal
+/// invoice needs (`company.complete_details_*` in `InvoicesModule.tsx`).
+fn company_banner(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut InvoicesState,
+) {
+    if state.company_complete {
+        return;
+    }
+    egui::Frame::none()
+        .fill(with_alpha(theme.palette.warning, 16))
+        .stroke(Stroke::new(1.0_f32, with_alpha(theme.palette.warning, 80)))
+        .rounding(Rounding::same(12.0))
+        .inner_margin(egui::Margin::symmetric(14.0, 12.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (tile, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
+                ui.painter().rect(
+                    tile,
+                    Rounding::same(8.0),
+                    with_alpha(theme.palette.warning, 30),
+                    Stroke::NONE,
+                );
+                Icon::Warning.draw(
+                    ui.painter(),
+                    Rect::from_center_size(tile.center(), Vec2::splat(16.0)),
+                    theme.palette.warning,
+                    1.7,
+                );
+                ui.add_space(10.0);
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(texts.get("invoices_company_banner_title"))
+                            .size(FONT_SMALL)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text),
+                    );
+                    ui.label(
+                        RichText::new(texts.get("invoices_company_banner_desc"))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("invoices_company_banner_button"),
+                        ButtonVariant::Warning,
+                    )
+                    .activated
+                    {
+                        state.open_settings = true;
+                    }
+                });
+            });
+        });
+    ui.add_space(14.0);
+}
+
 fn list_view(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -959,127 +1306,97 @@ fn list_view(
     store: &Store,
     now: i64,
 ) {
-    let subtitle = format!(
-        "{} · {}",
-        state.invoices.len(),
-        texts.get("invoices_subtitle")
-    );
-    screen_header(
-        ui,
-        theme,
-        texts,
-        focus,
-        state,
-        texts.get("invoices_title"),
-        &subtitle,
-    );
-    ui.add_space(8.0);
     messages(ui, theme, texts, state);
-    ui.add_space(6.0);
-
-    // Status chips with their counts, as in the filter tabs of the reference list.
-    ui.horizontal_wrapped(|ui| {
-        let all = state.invoices.len();
-        if status_chip(
-            ui,
-            theme,
-            focus,
-            texts,
-            "invoices_filter_all",
-            all,
-            state.status_filter.is_none(),
-        ) {
-            state.filter_status(None);
-        }
-        for status in FILTER_STATUSES {
-            let count = state.status_count(status);
-            if status_chip(
-                ui,
-                theme,
-                focus,
-                texts,
-                status_filter_key(status),
-                count,
-                state.status_filter == Some(status),
-            ) {
-                state.filter_status(Some(status));
-            }
-        }
-    });
-    ui.add_space(4.0);
+    company_banner(ui, theme, texts, focus, state);
 
     let mut create = false;
     let mut templates = false;
-    // "Vorlagen" and "Neue Rechnung" kept 310 px next to the search field; on phones below the
-    // stacked breakpoint the buttons wrapped past the panel (431.6 px at 360 px and 412 px).
-    let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
-    if narrow {
-        search_field_reserved(
-            ui,
-            theme,
-            focus,
-            &mut state.query,
-            texts.get("invoices_search"),
-            0.0,
-        );
-        ui.horizontal_wrapped(|ui| {
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("invoices_templates_button"),
-                ButtonVariant::Secondary,
-            )
-            .activated
-            {
-                templates = true;
-            }
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("invoices_new"),
-                ButtonVariant::Primary,
-            )
-            .activated
-            {
-                create = true;
-            }
-        });
-    } else {
+    let compact = ui.available_width() < 1000.0;
+    // The reference puts the status tabs, the live search and the two actions on one toolbar row
+    // (`InvoicesModule.tsx`, top filter and search bar). The shared compact toolbar gives it the
+    // same card shell as the settings toolbar.
+    crate::chrome::compact_toolbar(ui, theme, |ui| {
         ui.horizontal(|ui| {
-            search_field_reserved(
-                ui,
-                theme,
-                focus,
-                &mut state.query,
-                texts.get("invoices_search"),
-                310.0,
-            );
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("invoices_templates_button"),
-                ButtonVariant::Secondary,
-            )
-            .activated
-            {
-                templates = true;
-            }
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("invoices_new"),
-                ButtonVariant::Primary,
-            )
-            .activated
-            {
-                create = true;
-            }
+            egui::Frame::none()
+                .fill(theme.palette.surface_muted)
+                .rounding(Rounding::same(10.0))
+                .inner_margin(egui::Margin::same(3.0))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    let all = state.invoices.len();
+                    if status_segment(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("invoices_filter_all"),
+                        all,
+                        state.status_filter.is_none(),
+                    ) {
+                        state.filter_status(None);
+                    }
+                    for status in [
+                        InvoiceStatus::Draft,
+                        InvoiceStatus::Sent,
+                        InvoiceStatus::Paid,
+                    ] {
+                        if status_segment(
+                            ui,
+                            theme,
+                            focus,
+                            texts.get(status_filter_key(status)),
+                            state.status_count(status),
+                            state.status_filter == Some(status),
+                        ) {
+                            state.filter_status(Some(status));
+                        }
+                    }
+                });
+            ui.add_space(8.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if toolbar_button(
+                    ui,
+                    theme,
+                    focus,
+                    Icon::Plus,
+                    texts.get("invoices_new"),
+                    true,
+                    "new",
+                ) {
+                    create = true;
+                }
+                let templates_label = if compact {
+                    texts.get("invoices_templates_short")
+                } else {
+                    texts.get("invoices_templates_button")
+                };
+                if toolbar_button(
+                    ui,
+                    theme,
+                    focus,
+                    Icon::FileText,
+                    templates_label,
+                    false,
+                    "templates",
+                ) {
+                    templates = true;
+                }
+                ui.allocate_ui_with_layout(
+                    Vec2::new(185.0, 32.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        search_field_reserved(
+                            ui,
+                            theme,
+                            focus,
+                            &mut state.query,
+                            texts.get("invoices_search"),
+                            0.0,
+                        );
+                    },
+                );
+            });
         });
-    }
+    });
     if templates {
         state.templates.open(store);
     }
@@ -1090,12 +1407,17 @@ fn list_view(
 
     let visible = state.visible_invoices();
     ui.add_space(12.0);
+    let filtering = state.status_filter.is_some();
+    let searching = !state.query.trim().is_empty();
+    let mut empty_create = false;
     if visible.is_empty() {
-        let filtering = state.status_filter.is_some();
-        let searching = !state.query.trim().is_empty();
         card(ui, theme, |ui| {
+            journal_heading(ui, theme, texts, 0);
+            ui.add_space(12.0);
+            ui.separator();
+            table_head(ui, theme, texts);
+            ui.separator();
             if searching || filtering {
-                // Search or chip without matches: the hint names the way out of the filter.
                 let hint = if filtering {
                     "invoices_filter_hint"
                 } else {
@@ -1103,46 +1425,47 @@ fn list_view(
                 };
                 empty_state(ui, theme, texts.get("invoices_no_results"), texts.get(hint));
             } else {
-                empty_state(
-                    ui,
-                    theme,
-                    texts.get("invoices_empty_title"),
-                    texts.get("invoices_empty_hint"),
-                );
+                ui.add_space(28.0);
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        RichText::new(texts.get("invoices_no_results"))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                    ui.add_space(12.0);
+                    empty_create = button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("invoices_new"),
+                        ButtonVariant::Primary,
+                    )
+                    .activated;
+                    ui.add_space(20.0);
+                });
             }
         });
+        if empty_create {
+            state.start_new(now);
+        }
         return;
     }
 
     let mut chosen = None;
     card(ui, theme, |ui| {
+        journal_heading(ui, theme, texts, visible.len());
+        ui.add_space(12.0);
+        ui.separator();
+        table_head(ui, theme, texts);
+        ui.separator();
+        ui.add_space(4.0);
         let gap = 16.0;
         let stacked = ui.available_width() < crate::components::FORM_STACK_WIDTH;
-        let widths = table_columns(ui.available_width(), &[0.18, 0.28, 0.16, 0.20, 0.18], gap);
-        if !stacked {
-            ui.spacing_mut().item_spacing.x = gap;
-            ui.horizontal(|ui| {
-                for (key, width) in [
-                    "invoices_col_number",
-                    "invoices_col_contact",
-                    "invoices_col_date",
-                    "invoices_col_total",
-                    "invoices_col_status",
-                ]
-                .into_iter()
-                .zip(&widths)
-                {
-                    table_cell(ui, *width, |ui| {
-                        ui.label(
-                            RichText::new(texts.get(key))
-                                .size(FONT_SMALL)
-                                .strong()
-                                .color(theme.palette.text_muted),
-                        );
-                    });
-                }
-            });
-        }
+        let widths = table_columns(
+            ui.available_width(),
+            &[0.16, 0.22, 0.11, 0.11, 0.10, 0.18, 0.12],
+            gap,
+        );
 
         // A stacked row is narrow (number, customer, total, status); the card would shrink to its
         // content and leave half of the 360 px panel empty, so it keeps the full width.
@@ -1192,6 +1515,17 @@ fn list_view(
                                     texts.get(status_key(invoice.status)),
                                     status_tone(invoice.status),
                                 );
+                                if button(
+                                    ui,
+                                    theme,
+                                    focus,
+                                    texts.get("invoices_open"),
+                                    ButtonVariant::Ghost,
+                                )
+                                .activated
+                                {
+                                    chosen = Some(invoice.id);
+                                }
                             });
                             ui.add_space(6.0);
                             continue;
@@ -1211,7 +1545,7 @@ fn list_view(
                                 ui.label(format_date(invoice.issued_at));
                             });
                             table_cell(ui, widths[3], |ui| {
-                                ui.label(money(&invoice.currency_symbol, invoice.total_gross()));
+                                ui.label(format_date(invoice.due_at));
                             });
                             table_cell(ui, widths[4], |ui| {
                                 badge(
@@ -1220,6 +1554,22 @@ fn list_view(
                                     texts.get(status_key(invoice.status)),
                                     status_tone(invoice.status),
                                 );
+                            });
+                            table_cell(ui, widths[5], |ui| {
+                                ui.label(money(&invoice.currency_symbol, invoice.total_gross()));
+                            });
+                            table_cell(ui, widths[6], |ui| {
+                                if button(
+                                    ui,
+                                    theme,
+                                    focus,
+                                    texts.get("invoices_open"),
+                                    ButtonVariant::Ghost,
+                                )
+                                .activated
+                                {
+                                    chosen = Some(invoice.id);
+                                }
                             });
                         });
                     }
@@ -1610,239 +1960,173 @@ fn form_view(
     } else {
         texts.get("invoices_new_title")
     };
-    let subtitle = texts.get("invoices_subtitle").to_string();
-    screen_header(ui, theme, texts, focus, state, title, &subtitle);
-    ui.add_space(8.0);
-    messages(ui, theme, texts, state);
-    ui.add_space(6.0);
+    let area = ui.max_rect();
+    let ctx = ui.ctx().clone();
+
+    // The reference renders the form as a full page inside the invoices window: header,
+    // scrollable body and a sticky action bar (`InvoicesModule.tsx`).
+    let width = area.width();
+    let height = area.height();
+    let origin = area.min;
+    let header_height = 58.0;
+    let footer_height = 64.0;
+    let body_height = (height - header_height - footer_height).max(120.0);
 
     let mut save = false;
     let mut cancel = false;
-    card(ui, theme, |ui| {
-        text_field(
-            ui,
-            theme,
-            focus,
-            &mut state.draft.number,
-            texts.get("invoices_number"),
-            texts.get("invoices_number_hint"),
-            None,
-        );
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(texts.get("invoices_contact"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            );
-            let names: Vec<String> = state.contacts.iter().map(contact_label).collect();
-            let labels: Vec<&str> = names.iter().map(String::as_str).collect();
-            select(
-                ui,
-                theme,
-                focus,
-                &mut state.contact_popup,
-                "invoice-contact",
-                &mut state.draft.contact,
-                &labels,
-            );
-        });
-        ui.add_space(6.0);
-        text_field(
-            ui,
-            theme,
-            focus,
-            &mut state.draft.note,
-            texts.get("invoices_note"),
-            texts.get("invoices_note_hint"),
-            None,
-        );
-    });
-
-    ui.add_space(12.0);
     let mut add_line = false;
     let mut remove_line = None;
-    card(ui, theme, |ui| {
-        ui.label(RichText::new(texts.get("invoices_lines_title")).strong());
-        ui.add_space(6.0);
-        if state.draft.lines.is_empty() {
-            ui.label(
-                RichText::new(texts.get("invoices_lines_empty"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            );
-        }
-        for (index, line) in state.draft.lines.iter_mut().enumerate() {
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new(format!(
-                    "{} {}",
-                    index + 1,
-                    texts.get("invoices_line_description")
-                ))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-            );
-            text_field(
-                ui,
-                theme,
-                focus,
-                &mut line.description,
-                texts.get("invoices_line_description"),
-                texts.get("invoices_line_description_hint"),
-                None,
-            );
-            ui.add_space(4.0);
-            // Three fields of a full row width reached 648 px on the phone; each control gets its
-            // own line there instead.
-            if ui.available_width() < crate::components::FORM_STACK_WIDTH {
-                text_field(
-                    ui,
-                    theme,
-                    focus,
-                    &mut line.quantity,
-                    texts.get("invoices_line_quantity"),
-                    texts.get("invoices_line_quantity_hint"),
-                    None,
-                );
-                ui.add_space(4.0);
-                text_field(
-                    ui,
-                    theme,
-                    focus,
-                    &mut line.unit_price,
-                    texts.get("invoices_line_price"),
-                    texts.get("invoices_line_price_hint"),
-                    None,
-                );
-                ui.add_space(4.0);
-                text_field(
-                    ui,
-                    theme,
-                    focus,
-                    &mut line.tax_rate,
-                    texts.get("invoices_line_tax"),
-                    texts.get("invoices_line_tax_hint"),
-                    None,
-                );
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("invoices_line_remove"),
-                    ButtonVariant::Ghost,
-                )
-                .activated
-                {
-                    remove_line = Some(index);
-                }
-            } else {
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        text_field(
-                            ui,
-                            theme,
-                            focus,
-                            &mut line.quantity,
-                            texts.get("invoices_line_quantity"),
-                            texts.get("invoices_line_quantity_hint"),
-                            None,
-                        );
-                    });
-                    ui.vertical(|ui| {
-                        text_field(
-                            ui,
-                            theme,
-                            focus,
-                            &mut line.unit_price,
-                            texts.get("invoices_line_price"),
-                            texts.get("invoices_line_price_hint"),
-                            None,
-                        );
-                    });
-                    ui.vertical(|ui| {
-                        text_field(
-                            ui,
-                            theme,
-                            focus,
-                            &mut line.tax_rate,
-                            texts.get("invoices_line_tax"),
-                            texts.get("invoices_line_tax_hint"),
-                            None,
-                        );
-                    });
-                    if button(
-                        ui,
-                        theme,
-                        focus,
-                        texts.get("invoices_line_remove"),
-                        ButtonVariant::Ghost,
-                    )
-                    .activated
-                    {
-                        remove_line = Some(index);
-                    }
+
+    egui::Area::new(egui::Id::new("invoice-form-dialog"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(origin)
+        .show(&ctx, |ui| {
+            ui.set_width(width);
+            egui::Frame::none()
+                .fill(theme.palette.surface)
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, header_height),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.add_space(20.0);
+                            let (tile, _) =
+                                ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
+                            ui.painter().rect(
+                                tile,
+                                Rounding::same(8.0),
+                                crate::tokens::with_alpha(theme.accent.base, 22),
+                                Stroke::NONE,
+                            );
+                            Icon::Receipt.draw(
+                                ui.painter(),
+                                Rect::from_center_size(tile.center(), Vec2::splat(17.0)),
+                                theme.accent_text(),
+                                1.7,
+                            );
+                            ui.add_space(10.0);
+                            // The close button reserves its slot first so a long title can never
+                            // run underneath it on phone widths.
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.add_space(12.0);
+                                    if crate::components::icon_button(
+                                        ui,
+                                        theme,
+                                        focus,
+                                        Icon::Close,
+                                        texts.get("invoices_close"),
+                                    )
+                                    .activated
+                                    {
+                                        cancel = true;
+                                    }
+                                    ui.add_space(8.0);
+                                    ui.with_layout(
+                                        egui::Layout::left_to_right(egui::Align::Center),
+                                        |ui| {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(format!(
+                                                        "{} ({})",
+                                                        title, state.draft.number
+                                                    ))
+                                                    .size(14.0)
+                                                    .family(crate::theme::semibold())
+                                                    .color(theme.palette.text),
+                                                )
+                                                .wrap(true),
+                                            );
+                                        },
+                                    );
+                                },
+                            );
+                        },
+                    );
+                    ui.painter().line_segment(
+                        [
+                            egui::pos2(ui.min_rect().left(), ui.min_rect().top() + header_height),
+                            egui::pos2(ui.min_rect().right(), ui.min_rect().top() + header_height),
+                        ],
+                        Stroke::new(1.0_f32, theme.palette.border),
+                    );
+
+                    egui::ScrollArea::vertical()
+                        .max_height(body_height)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.add_space(16.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(20.0);
+                                ui.vertical(|ui| {
+                                    ui.set_width(width - 40.0);
+                                    messages(ui, theme, texts, state);
+                                    company_banner(ui, theme, texts, focus, state);
+                                    form_body(
+                                        ui,
+                                        theme,
+                                        texts,
+                                        focus,
+                                        state,
+                                        &mut add_line,
+                                        &mut remove_line,
+                                    );
+                                    ui.add_space(16.0);
+                                });
+                            });
+                        });
+
+                    let footer_top = ui.min_rect().bottom();
+                    ui.painter().line_segment(
+                        [
+                            egui::pos2(ui.min_rect().left(), footer_top),
+                            egui::pos2(ui.min_rect().right(), footer_top),
+                        ],
+                        Stroke::new(1.0_f32, theme.palette.border),
+                    );
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, footer_height),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.add_space(20.0);
+                            if button(
+                                ui,
+                                theme,
+                                focus,
+                                texts.get("invoices_cancel"),
+                                ButtonVariant::Ghost,
+                            )
+                            .activated
+                            {
+                                cancel = true;
+                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.add_space(20.0);
+                                    if button(
+                                        ui,
+                                        theme,
+                                        focus,
+                                        texts.get("invoices_save"),
+                                        ButtonVariant::Primary,
+                                    )
+                                    .activated
+                                    {
+                                        save = true;
+                                    }
+                                },
+                            );
+                        },
+                    );
                 });
-            }
-        }
-        ui.add_space(8.0);
-        if button(
-            ui,
-            theme,
-            focus,
-            texts.get("invoices_line_add"),
-            ButtonVariant::Secondary,
-        )
-        .activated
-        {
-            add_line = true;
-        }
-    });
-
-    ui.add_space(12.0);
-    card(ui, theme, |ui| {
-        let (net, tax, gross) = draft_totals(&state.draft);
-        for (label, amount) in [
-            ("invoices_total_net", net),
-            ("invoices_total_tax", tax),
-            ("invoices_total_gross", gross),
-        ] {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(texts.get(label))
-                        .size(FONT_SMALL)
-                        .color(theme.palette.text_muted),
-                );
-                ui.label(RichText::new(money("€", amount)).strong());
-            });
-        }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("invoices_save"),
-                ButtonVariant::Primary,
-            )
-            .activated
-            {
-                save = true;
-            }
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("invoices_cancel"),
-                ButtonVariant::Ghost,
-            )
-            .activated
-            {
-                cancel = true;
-            }
         });
-    });
 
+    if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        cancel = true;
+    }
     if add_line {
         state.draft.lines.push(InvoiceLineDraft::default());
     }
@@ -1855,6 +2139,756 @@ fn form_view(
     if cancel {
         state.cancel_edit();
     }
+}
+
+/// Body of the invoice dialog: customer, note, positions and totals.
+/// Translated month, weekday and navigation labels of the date picker.
+fn date_labels(texts: &UiTexts) -> DateFieldLabels<'_> {
+    DateFieldLabels {
+        weekdays: texts.weekday_names(),
+        months: texts.month_names(),
+        previous: texts.get("calendar_previous"),
+        next: texts.get("calendar_next"),
+    }
+}
+
+fn form_body(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut InvoicesState,
+    add_line: &mut bool,
+    remove_line: &mut Option<usize>,
+) {
+    ui.label(
+        RichText::new(texts.get("invoices_form_customer"))
+            .size(FONT_SMALL)
+            .family(crate::theme::semibold())
+            .color(theme.palette.text),
+    );
+    ui.add_space(4.0);
+    egui::Frame::none()
+        .fill(theme.palette.surface_muted)
+        .stroke(Stroke::new(1.0_f32, theme.palette.border))
+        .rounding(Rounding::same(12.0))
+        .inner_margin(egui::Margin::same(12.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let names: Vec<String> = state.contacts.iter().map(contact_label).collect();
+                let labels: Vec<&str> = names.iter().map(String::as_str).collect();
+                ui.vertical(|ui| {
+                    if let Some(contact) = state.contacts.get(state.draft.contact) {
+                        ui.label(
+                            RichText::new(contact_label(contact))
+                                .size(FONT_SMALL)
+                                .family(crate::theme::semibold())
+                                .color(theme.palette.text),
+                        );
+                        let detail = contact
+                            .email
+                            .clone()
+                            .or_else(|| contact.company_name.clone())
+                            .unwrap_or_default();
+                        if !detail.is_empty() {
+                            ui.label(
+                                RichText::new(detail)
+                                    .size(FONT_SMALL)
+                                    .color(theme.palette.text_muted),
+                            );
+                        }
+                    }
+                    ui.add_space(6.0);
+                    select(
+                        ui,
+                        theme,
+                        focus,
+                        &mut state.contact_popup,
+                        "invoice-contact",
+                        &mut state.draft.contact,
+                        &labels,
+                    );
+                });
+            });
+        });
+
+    ui.add_space(14.0);
+    // The reference puts the invoice and due date side by side, then the subject across the form.
+    if ui.available_width() < 560.0 {
+        date_field(
+            ui,
+            theme,
+            focus,
+            &mut state.issued_date,
+            &mut state.draft.issued,
+            texts.get("invoices_date"),
+            "TT.MM.JJJJ",
+            &date_labels(texts),
+        );
+        ui.add_space(10.0);
+        date_field(
+            ui,
+            theme,
+            focus,
+            &mut state.due_date,
+            &mut state.draft.due,
+            texts.get("invoices_due_date"),
+            "TT.MM.JJJJ",
+            &date_labels(texts),
+        );
+    } else {
+        let width = (ui.available_width() - 16.0) / 2.0;
+        ui.horizontal(|ui| {
+            ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(width);
+                date_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.issued_date,
+                    &mut state.draft.issued,
+                    texts.get("invoices_date"),
+                    "TT.MM.JJJJ",
+                    &date_labels(texts),
+                );
+            });
+            ui.add_space(16.0);
+            ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(width);
+                date_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.due_date,
+                    &mut state.draft.due,
+                    texts.get("invoices_due_date"),
+                    "TT.MM.JJJJ",
+                    &date_labels(texts),
+                );
+            });
+        });
+    }
+    ui.add_space(14.0);
+    text_field(
+        ui,
+        theme,
+        focus,
+        &mut state.draft.subject,
+        texts.get("invoices_subject"),
+        texts.get("invoices_subject_hint"),
+        None,
+    );
+
+    ui.add_space(14.0);
+    let positions_header = |ui: &mut egui::Ui| {
+        ui.vertical(|ui| {
+            ui.label(
+                RichText::new(texts.get("invoices_lines_title").to_uppercase())
+                    .size(FONT_SMALL)
+                    .family(crate::theme::semibold())
+                    .color(theme.palette.text_muted),
+            );
+            ui.label(
+                RichText::new(texts.get("invoices_form_items_hint"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+        });
+    };
+    // On phone widths the reference stacks the hint and the add button instead of overlaying them.
+    if ui.available_width() < 560.0 {
+        positions_header(ui);
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("invoices_line_add"),
+                ButtonVariant::Secondary,
+            )
+            .activated
+            {
+                *add_line = true;
+            }
+        });
+    } else {
+        ui.horizontal(|ui| {
+            positions_header(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("invoices_line_add"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    *add_line = true;
+                }
+            });
+        });
+    }
+    ui.add_space(6.0);
+    if state.draft.lines.is_empty() {
+        empty_state(ui, theme, texts.get("invoices_lines_empty"), "");
+        return;
+    }
+
+    let narrow = ui.available_width() < 700.0;
+    if narrow {
+        for (index, line) in state.draft.lines.iter_mut().enumerate() {
+            egui::Frame::none()
+                .fill(theme.palette.surface)
+                .stroke(Stroke::new(1.0_f32, theme.palette.border))
+                .rounding(Rounding::same(10.0))
+                .inner_margin(egui::Margin::same(10.0))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let description_width = ui.available_width();
+                    form_input(
+                        ui,
+                        theme,
+                        &mut line.description,
+                        texts.get("invoices_line_description_hint"),
+                        description_width,
+                    );
+                    ui.add_space(6.0);
+                    // Stacked fields keep their column labels so the bare numbers in the inputs
+                    // stay readable without the table header.
+                    let field_label = |ui: &mut egui::Ui, key: &str| {
+                        ui.label(
+                            RichText::new(texts.get(key))
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                        );
+                    };
+                    ui.horizontal(|ui| {
+                        let width = (ui.available_width() - 16.0) / 2.0;
+                        ui.vertical(|ui| {
+                            ui.set_width(width);
+                            field_label(ui, "invoices_line_quantity");
+                            form_input(ui, theme, &mut line.quantity, "0", width);
+                        });
+                        ui.vertical(|ui| {
+                            ui.set_width(width);
+                            field_label(ui, "invoices_line_price");
+                            form_input(ui, theme, &mut line.unit_price, "0,00", width);
+                        });
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        let width = (ui.available_width() - 16.0) / 2.0;
+                        ui.vertical(|ui| {
+                            ui.set_width(width);
+                            field_label(ui, "invoices_col_discount");
+                            form_input(ui, theme, &mut line.discount, "0", width);
+                        });
+                        ui.vertical(|ui| {
+                            ui.set_width(width);
+                            field_label(ui, "invoices_line_tax");
+                            form_input(ui, theme, &mut line.tax_rate, "19", width);
+                        });
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        if let Some(total) = draft_line_net(line) {
+                            ui.label(
+                                RichText::new(money("€", total))
+                                    .size(FONT_SMALL)
+                                    .family(crate::theme::semibold()),
+                            );
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if crate::components::icon_button(
+                                ui,
+                                theme,
+                                focus,
+                                Icon::Trash,
+                                texts.get("invoices_line_remove"),
+                            )
+                            .activated
+                            {
+                                *remove_line = Some(index);
+                            }
+                        });
+                    });
+                });
+            ui.add_space(8.0);
+        }
+    } else {
+        let available = ui.available_width();
+        let gaps = 8.0 * 6.0;
+        let desc = (available - 474.0 - gaps - 24.0).max(160.0);
+        let widths = [desc, 70.0, 110.0, 78.0, 70.0, 110.0, 34.0];
+        let headers = [
+            texts.get("invoices_col_product"),
+            texts.get("invoices_line_quantity"),
+            texts.get("invoices_line_price"),
+            texts.get("invoices_col_discount"),
+            texts.get("invoices_line_tax"),
+            texts.get("invoices_col_total"),
+            "",
+        ];
+        egui::Frame::none()
+            .stroke(Stroke::new(1.0_f32, theme.palette.border))
+            .rounding(Rounding::same(10.0))
+            .show(ui, |ui| {
+                ui.set_width(available);
+                egui::Frame::none()
+                    .fill(theme.palette.surface_muted)
+                    .inner_margin(egui::Margin::symmetric(12.0, 8.0))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            for (index, header) in headers.iter().enumerate() {
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(widths[index], 18.0),
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.set_min_width(widths[index]);
+                                        if !header.is_empty() {
+                                            ui.label(
+                                                RichText::new(*header)
+                                                    .size(FONT_SMALL)
+                                                    .family(crate::theme::semibold())
+                                                    .color(theme.palette.text_muted),
+                                            );
+                                        }
+                                    },
+                                );
+                            }
+                        });
+                    });
+                for (index, line) in state.draft.lines.iter_mut().enumerate() {
+                    let top = ui.min_rect().top();
+                    ui.painter().line_segment(
+                        [
+                            egui::pos2(ui.min_rect().left() + 12.0, top),
+                            egui::pos2(ui.min_rect().right() - 12.0, top),
+                        ],
+                        Stroke::new(1.0_f32, with_alpha(theme.palette.border, 160)),
+                    );
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(12.0);
+                        form_cell(ui, widths[0], |ui| {
+                            form_input(
+                                ui,
+                                theme,
+                                &mut line.description,
+                                texts.get("invoices_line_description_hint"),
+                                widths[0],
+                            );
+                        });
+                        form_cell(ui, widths[1], |ui| {
+                            form_input(
+                                ui,
+                                theme,
+                                &mut line.quantity,
+                                texts.get("invoices_line_quantity"),
+                                widths[1],
+                            );
+                        });
+                        form_cell(ui, widths[2], |ui| {
+                            form_input(
+                                ui,
+                                theme,
+                                &mut line.unit_price,
+                                texts.get("invoices_line_price"),
+                                widths[2],
+                            );
+                        });
+                        form_cell(ui, widths[3], |ui| {
+                            form_input(
+                                ui,
+                                theme,
+                                &mut line.discount,
+                                texts.get("invoices_col_discount"),
+                                widths[3],
+                            );
+                        });
+                        form_cell(ui, widths[4], |ui| {
+                            form_input(
+                                ui,
+                                theme,
+                                &mut line.tax_rate,
+                                texts.get("invoices_line_tax"),
+                                widths[4],
+                            );
+                        });
+                        form_cell(ui, widths[5], |ui| {
+                            if let Some(total) = draft_line_net(line) {
+                                ui.label(
+                                    RichText::new(money("€", total))
+                                        .size(FONT_SMALL)
+                                        .family(crate::theme::semibold())
+                                        .color(theme.palette.text),
+                                );
+                            }
+                        });
+                        form_cell(ui, widths[6], |ui| {
+                            if crate::components::icon_button(
+                                ui,
+                                theme,
+                                focus,
+                                Icon::Trash,
+                                texts.get("invoices_line_remove"),
+                            )
+                            .activated
+                            {
+                                *remove_line = Some(index);
+                            }
+                        });
+                    });
+                    ui.add_space(8.0);
+                }
+            });
+    }
+
+    ui.add_space(16.0);
+    sdi_block(ui, theme, texts, focus, state);
+    ui.add_space(16.0);
+    let (net, tax, gross) = draft_totals(&state.draft);
+    if ui.available_width() < 640.0 {
+        totals_block(ui, theme, texts, net, tax, gross);
+    } else {
+        // The totals card is laid out from the right edge first, so it can never be pushed
+        // past the dialog on a width where the note field wants more room than is left.
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            ui.add_space(20.0);
+            ui.allocate_ui_with_layout(Vec2::new(284.0, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(284.0);
+                totals_block(ui, theme, texts, net, tax, gross);
+            });
+            ui.add_space(16.0);
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                ui.set_width(ui.available_width());
+                text_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.draft.note,
+                    texts.get("invoices_note"),
+                    texts.get("invoices_note_hint"),
+                    None,
+                );
+            });
+        });
+    }
+}
+
+/// One fixed-width cell of a position row, keeping header and fields on the same grid.
+fn form_cell(ui: &mut egui::Ui, width: f32, add: impl FnOnce(&mut egui::Ui)) {
+    ui.allocate_ui_with_layout(
+        Vec2::new(width, 34.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        add,
+    );
+}
+
+/// One input of the position table, sized to its column with the field padding of the reference.
+fn form_input(ui: &mut egui::Ui, theme: &Theme, value: &mut String, hint: &str, width: f32) {
+    ui.add_sized(
+        Vec2::new(width, 34.0),
+        egui::TextEdit::singleline(value)
+            .hint_text(hint)
+            .margin(crate::tokens::FIELD_PADDING)
+            .desired_width(width)
+            .text_color(theme.palette.text),
+    );
+}
+
+/// Right-aligned totals card of the invoice form.
+fn totals_block(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    net: Money,
+    tax: Money,
+    gross: Money,
+) {
+    egui::Frame::none()
+        .fill(theme.palette.surface_muted)
+        .stroke(Stroke::new(1.0_f32, theme.palette.border))
+        .rounding(Rounding::same(12.0))
+        .inner_margin(egui::Margin::symmetric(14.0, 10.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            for (label, amount) in [("invoices_total_net", net), ("invoices_total_tax", tax)] {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(texts.get(label))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(money("€", amount)).size(FONT_SMALL));
+                    });
+                });
+                ui.add_space(4.0);
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(texts.get("invoices_total_gross"))
+                        .size(FONT_BODY)
+                        .family(crate::theme::semibold()),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(money("€", gross))
+                            .size(FONT_BODY)
+                            .family(crate::theme::semibold())
+                            .color(theme.accent_text()),
+                    );
+                });
+            });
+        });
+}
+
+/// Net amount of one position as currently typed; `None` while the fields are incomplete.
+fn draft_line_net(line: &InvoiceLineDraft) -> Option<Money> {
+    let quantity = parse_quantity(&line.quantity)?;
+    let unit_price = Money::parse(&line.unit_price)?;
+    let discount_bp = if line.discount.trim().is_empty() {
+        0
+    } else {
+        parse_percent_bp(&line.discount)?
+    };
+    let gross = unit_price.cents() * quantity / 1_000;
+    Some(Money::from_cents(gross * (10_000 - discount_bp) / 10_000))
+}
+
+/// Italian e-invoicing block of the reference: transfer format, recipient code, PEC, CIG, CUP and
+/// the stamp duty toggle, framed in the reference's soft green.
+fn sdi_block(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut InvoicesState,
+) {
+    let success = theme.palette.success;
+    // Opaque tints mixed from the theme surface keep the card readable in both appearances;
+    // a translucent success fill turns into a saturated green slab on the dark surface.
+    let surface = theme.palette.surface;
+    egui::Frame::none()
+        .fill(crate::tokens::mix(surface, success, 0.10))
+        .stroke(Stroke::new(
+            1.0_f32,
+            crate::tokens::mix(surface, success, 0.40),
+        ))
+        .rounding(Rounding::same(14.0))
+        .inner_margin(egui::Margin::same(14.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                Icon::Shield.draw(ui.painter(), rect, success, 1.6);
+                ui.add_space(6.0);
+                // The agency stays on the right and the title wraps in the room that is left;
+                // on phone widths it moves under the title instead of squeezing it onto three
+                // lines.
+                if ui.available_width() < 480.0 {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(texts.get("invoices_sdi_title"))
+                                .size(FONT_SMALL)
+                                .family(crate::theme::semibold())
+                                .color(theme.palette.text),
+                        );
+                        ui.label(
+                            RichText::new(texts.get("invoices_sdi_agency"))
+                                .size(FONT_SMALL)
+                                .color(success),
+                        );
+                    });
+                } else {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(texts.get("invoices_sdi_agency"))
+                                .size(FONT_SMALL)
+                                .color(success),
+                        );
+                        ui.add_space(8.0);
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(texts.get("invoices_sdi_title"))
+                                        .size(FONT_SMALL)
+                                        .family(crate::theme::semibold())
+                                        .color(theme.palette.text),
+                                )
+                                .wrap(true),
+                            );
+                        });
+                    });
+                }
+            });
+            ui.add_space(10.0);
+
+            let narrow = ui.available_width() < 560.0;
+            let row = |ui: &mut egui::Ui, state: &mut InvoicesState, focus: &mut FocusState| {
+                if narrow {
+                    text_field(
+                        ui,
+                        theme,
+                        focus,
+                        &mut state.draft.sdi_recipient,
+                        texts.get("invoices_sdi_recipient"),
+                        texts.get("invoices_sdi_recipient_hint"),
+                        None,
+                    );
+                    ui.add_space(10.0);
+                    text_field(
+                        ui,
+                        theme,
+                        focus,
+                        &mut state.draft.sdi_pec,
+                        texts.get("invoices_sdi_pec"),
+                        "kunde@pec.it",
+                        None,
+                    );
+                    ui.add_space(10.0);
+                    text_field(
+                        ui,
+                        theme,
+                        focus,
+                        &mut state.draft.sdi_cig,
+                        texts.get("invoices_sdi_cig"),
+                        texts.get("invoices_sdi_cig_hint"),
+                        None,
+                    );
+                    ui.add_space(10.0);
+                    text_field(
+                        ui,
+                        theme,
+                        focus,
+                        &mut state.draft.sdi_cup,
+                        texts.get("invoices_sdi_cup"),
+                        texts.get("invoices_sdi_cup_hint"),
+                        None,
+                    );
+                    return;
+                }
+                let width = (ui.available_width() - 32.0) / 3.0;
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_width(width);
+                            let mut choice = if state.draft.sdi_format == "FPA12" {
+                                1
+                            } else {
+                                0
+                            };
+                            let previous = choice;
+                            let labels = [
+                                texts.get("invoices_sdi_format_fpr12"),
+                                texts.get("invoices_sdi_format_fpa12"),
+                            ];
+                            ui.label(
+                                RichText::new(texts.get("invoices_sdi_format"))
+                                    .size(FONT_SMALL)
+                                    .family(crate::theme::semibold())
+                                    .color(theme.palette.text_muted),
+                            );
+                            ui.add_space(4.0);
+                            select(
+                                ui,
+                                theme,
+                                focus,
+                                &mut state.sdi_format_popup,
+                                "invoice-sdi-format",
+                                &mut choice,
+                                &labels,
+                            );
+                            if choice != previous {
+                                state.draft.sdi_format =
+                                    if choice == 1 { "FPA12" } else { "FPR12" }.to_string();
+                            }
+                        },
+                    );
+                    ui.add_space(16.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_width(width);
+                            text_field(
+                                ui,
+                                theme,
+                                focus,
+                                &mut state.draft.sdi_recipient,
+                                texts.get("invoices_sdi_recipient"),
+                                texts.get("invoices_sdi_recipient_hint"),
+                                None,
+                            );
+                        },
+                    );
+                    ui.add_space(16.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_width(width);
+                            text_field(
+                                ui,
+                                theme,
+                                focus,
+                                &mut state.draft.sdi_pec,
+                                texts.get("invoices_sdi_pec"),
+                                "kunde@pec.it",
+                                None,
+                            );
+                        },
+                    );
+                });
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_width(width);
+                            text_field(
+                                ui,
+                                theme,
+                                focus,
+                                &mut state.draft.sdi_cig,
+                                texts.get("invoices_sdi_cig"),
+                                texts.get("invoices_sdi_cig_hint"),
+                                None,
+                            );
+                        },
+                    );
+                    ui.add_space(16.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_width(width);
+                            text_field(
+                                ui,
+                                theme,
+                                focus,
+                                &mut state.draft.sdi_cup,
+                                texts.get("invoices_sdi_cup"),
+                                texts.get("invoices_sdi_cup_hint"),
+                                None,
+                            );
+                        },
+                    );
+                });
+            };
+            row(ui, state, focus);
+            ui.add_space(8.0);
+            ui.checkbox(&mut state.draft.sdi_bollo, texts.get("invoices_sdi_bollo"));
+        });
 }
 
 #[cfg(test)]
@@ -1903,6 +2937,37 @@ mod tests {
     }
 
     #[test]
+    fn master_data_banner_follows_the_reference_condition() {
+        // The reference shows the banner while the address or the tax block is still incomplete.
+        let store = Store::open_in_memory().expect("store");
+        let mut state = InvoicesState::new();
+        state.refresh(&store).expect("refresh");
+        assert!(!state.company_complete);
+
+        let mut profile = store.company_profile().expect("profile");
+        profile.street = "Hauptstraße 1".to_string();
+        profile.zip_city = "10115 Berlin".to_string();
+        store.save_company_profile(&profile).expect("save");
+        state.invalidate();
+        state.refresh(&store).expect("refresh");
+        // Street and postal town alone are not enough: the reference also needs tax id or IBAN.
+        assert!(!state.company_complete);
+
+        profile.tax_id = "123/456/78901".to_string();
+        store.save_company_profile(&profile).expect("save");
+        state.invalidate();
+        state.refresh(&store).expect("refresh");
+        assert!(state.company_complete);
+
+        let mut profile = store.company_profile().expect("profile");
+        profile.zip_city.clear();
+        store.save_company_profile(&profile).expect("save");
+        state.invalidate();
+        state.refresh(&store).expect("refresh");
+        assert!(!state.company_complete);
+    }
+
+    #[test]
     fn creates_edits_and_deletes_an_invoice() {
         let store = Store::open_in_memory().expect("store");
         contact(&store, "Muster GmbH");
@@ -1937,6 +3002,88 @@ mod tests {
         state.delete_selected(&store).expect("delete");
         assert_eq!(store.invoice_count().expect("count"), 0);
         assert_eq!(state.view, InvoicesView::List);
+    }
+
+    #[test]
+    fn stores_dates_subject_discount_and_the_sdi_block() {
+        let store = Store::open_in_memory().expect("store");
+        contact(&store, "Muster GmbH");
+        let mut state = InvoicesState::new();
+        state.refresh(&store).expect("refresh");
+        state.start_new(SAMPLE_NOW_MS);
+
+        state.draft.issued = "01.12.2026".to_string();
+        state.draft.due = "15.12.2026".to_string();
+        state.draft.subject = "Wartung".to_string();
+        state.draft.lines[0].description = "Beratung".to_string();
+        state.draft.lines[0].quantity = "2".to_string();
+        state.draft.lines[0].unit_price = "100".to_string();
+        state.draft.lines[0].discount = "10".to_string();
+        state.draft.sdi_format = "FPA12".to_string();
+        state.draft.sdi_recipient = "abcdef".to_string();
+        state.draft.sdi_pec = "kunde@pec.it".to_string();
+        state.draft.sdi_cig = "9876543210".to_string();
+        state.draft.sdi_cup = "J1234567890001".to_string();
+        state.draft.sdi_bollo = true;
+        state.save(&store, SAMPLE_NOW_MS).expect("insert");
+
+        let stored = store.list_invoices().expect("list")[0].clone();
+        assert_eq!(
+            stored.issued_at,
+            socdof_core::date::parse_iso8601("2026-12-01").expect("date")
+        );
+        assert_eq!(
+            stored.due_at,
+            socdof_core::date::parse_iso8601("2026-12-15").expect("date")
+        );
+        assert_eq!(stored.subject.as_deref(), Some("Wartung"));
+        assert_eq!(stored.lines[0].discount_bp, 1_000);
+        assert_eq!(stored.total_net(), Money::from_cents(18_000));
+        assert_eq!(stored.total_gross(), Money::from_cents(21_420));
+        assert_eq!(stored.sdi.format, "FPA12");
+        assert_eq!(stored.sdi.recipient_code, "ABCDEF");
+        assert_eq!(stored.sdi.pec, "kunde@pec.it");
+        assert_eq!(stored.sdi.cig, "9876543210");
+        assert_eq!(stored.sdi.cup, "J1234567890001");
+        assert!(stored.sdi.bollo_virtuale);
+
+        state.start_edit();
+        assert_eq!(state.draft.issued, "01.12.2026");
+        assert_eq!(state.draft.due, "15.12.2026");
+        assert_eq!(state.draft.lines[0].discount, "10");
+        assert_eq!(state.draft.sdi_recipient, "ABCDEF");
+        assert_eq!(state.draft.sdi_cig, "9876543210");
+        assert!(state.draft.sdi_bollo);
+    }
+
+    #[test]
+    fn rejects_invalid_dates_and_discounts() {
+        let store = Store::open_in_memory().expect("store");
+        contact(&store, "Muster GmbH");
+        let mut state = InvoicesState::new();
+        state.refresh(&store).expect("refresh");
+        state.start_new(SAMPLE_NOW_MS);
+        state.draft.lines[0].description = "Beratung".to_string();
+        state.draft.lines[0].unit_price = "100".to_string();
+
+        state.draft.issued = "32.12.2026".to_string();
+        state.save(&store, SAMPLE_NOW_MS).expect("save");
+        assert_eq!(state.error, Some("invoices_error_date"));
+
+        state.draft.issued = "15.12.2026".to_string();
+        state.draft.due = "01.12.2026".to_string();
+        state.save(&store, SAMPLE_NOW_MS).expect("save");
+        assert_eq!(state.error, Some("invoices_error_due"));
+
+        state.draft.due = "15.12.2026".to_string();
+        state.draft.lines[0].discount = "150".to_string();
+        state.save(&store, SAMPLE_NOW_MS).expect("save");
+        assert_eq!(state.error, Some("invoices_error_discount"));
+
+        state.draft.lines[0].discount = "0".to_string();
+        state.draft.sdi_recipient = "ABCDEFGH".to_string();
+        state.save(&store, SAMPLE_NOW_MS).expect("save");
+        assert_eq!(state.error, Some("invoices_error_sdi_recipient"));
     }
 
     #[test]
@@ -2003,7 +3150,7 @@ mod tests {
         let (store, mut state, texts) = seeded();
 
         let painted = render(&mut state, &store);
-        assert!(painted.contains(texts.get("invoices_title")));
+        assert!(painted.contains(&texts.get("invoices_journal_title").to_uppercase()));
         assert!(painted.contains("2026-0001"));
         assert!(painted.contains(texts.get("invoices_status_sent")));
         assert!(painted.contains(texts.get("invoices_new")));

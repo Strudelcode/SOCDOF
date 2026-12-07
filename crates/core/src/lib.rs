@@ -11,6 +11,7 @@ pub mod backup_scheduler;
 pub mod barcode;
 pub mod contact_import_export;
 pub mod csv;
+pub mod data_folder;
 pub mod data_paths;
 pub mod date;
 pub mod document_layout;

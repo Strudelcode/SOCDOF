@@ -548,11 +548,14 @@ mod tests {
             currency_symbol: "€".to_string(),
             note: None,
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Beratung".to_string(),
                 quantity_milli: 2_500,
                 unit_price: crate::money::Money::from_cents(8_000),
                 tax_rate_bp: 1900,
+                discount_bp: 0,
             }],
         }
     }

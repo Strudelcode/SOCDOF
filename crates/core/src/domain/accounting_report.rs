@@ -319,11 +319,14 @@ mod tests {
             currency_symbol: "€".into(),
             note: None,
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Service".into(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(10_000),
                 tax_rate_bp: 1_900,
+                discount_bp: 0,
             }],
         };
         let purchase = PurchaseOrder {
@@ -403,11 +406,14 @@ mod tests {
             currency_symbol: "€".into(),
             note: None,
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Draft".into(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(10_000),
                 tax_rate_bp: 1_900,
+                discount_bp: 0,
             }],
         };
         let mut outside = draft.clone();

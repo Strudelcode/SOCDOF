@@ -457,12 +457,91 @@ impl CommandPalette {
     }
 }
 
+/// Width of the palette card; the reference spotlight is `max-w-2xl` (672 points).
+const PALETTE_WIDTH: f32 = 672.0;
+/// Distance from the top of the screen, matching the reference's `pt-20`.
+const PALETTE_TOP: f32 = 80.0;
+
 #[derive(Debug, Clone)]
 struct PaletteItem {
     label: String,
     detail: String,
     action: ShellAction,
     icon: Icon,
+    /// Tile color of the entry; `None` keeps the account accent.
+    tint: Option<Color32>,
+    /// Small chip next to the title (invoice state).
+    badge: Option<String>,
+}
+
+/// Category label under a shell command, like the reference's `categoryLabel`.
+fn command_category_key(action: ShellAction) -> &'static str {
+    match action {
+        ShellAction::OpenStudio | ShellAction::OpenLayout => "palette_category_work",
+        ShellAction::ToggleTheme | ShellAction::NextWallpaper => "palette_category_appearance",
+        ShellAction::ShowOnboarding => "palette_category_help",
+        ShellAction::QuickAction(_) => "palette_category_create",
+        _ => "palette_category_system",
+    }
+}
+
+/// Description of an app from the app store catalogue, empty when it has none.
+fn app_description(texts: &UiTexts, slug: &str) -> String {
+    // Catalogue keys use underscores; the one hyphenated slug (`app-store`) would otherwise miss.
+    let key = format!("app_store_desc_{}", slug.replace('-', "_"));
+    let value = texts.get(&key);
+    if value == key {
+        String::new()
+    } else {
+        value.to_string()
+    }
+}
+
+/// Every launcher app that is not already one of the fixed commands.
+///
+/// The reference spotlight lists all modules of the app store with their description next to the
+/// name; the commands cover the apps that also have a shell action, so those are skipped here to
+/// keep one row per app. Apps without a chrome entry fall back to the label of the icon grid.
+fn palette_app_results(query: &str, texts: &UiTexts, icons: &IconGrid) -> Vec<PaletteItem> {
+    icons
+        .icons()
+        .iter()
+        .filter(|icon| {
+            !COMMANDS.iter().any(|command| {
+                matches!(command.action, ShellAction::OpenApp(existing) if existing == icon.app())
+            })
+        })
+        .filter_map(|icon| {
+            let slug = icon.app().as_str();
+            let chrome = crate::chrome::APPS
+                .iter()
+                .copied()
+                .find(|app| app.slug == slug);
+            let (label, detail, glyph, tint) = match chrome {
+                Some(app) => (
+                    crate::chrome::app_title(texts, app),
+                    app_description(texts, slug),
+                    app.icon,
+                    Some(crate::chrome::tint(app)),
+                ),
+                None => (icon.label().to_string(), String::new(), icon.icon(), None),
+            };
+            if fuzzy_score(query, &label).is_none()
+                && fuzzy_score(query, &detail).is_none()
+                && fuzzy_score(query, slug).is_none()
+            {
+                return None;
+            }
+            Some(PaletteItem {
+                label,
+                detail,
+                action: ShellAction::OpenApp(icon.app()),
+                icon: glyph,
+                tint,
+                badge: None,
+            })
+        })
+        .collect()
 }
 
 fn palette_command_results(
@@ -478,11 +557,28 @@ fn palette_command_results(
             if let ShellAction::OpenApp(app) = command.action {
                 icons.label_of(app)?;
             }
+            let (icon, tint, detail) = match command.action {
+                ShellAction::OpenApp(app) => {
+                    let chrome = crate::chrome::app_chrome(app.as_str());
+                    (
+                        chrome.icon,
+                        Some(crate::chrome::tint(chrome)),
+                        app_description(texts, app.as_str()),
+                    )
+                }
+                _ => (
+                    command_icon(command.action),
+                    None,
+                    texts.get(command_category_key(command.action)).to_string(),
+                ),
+            };
             Some(PaletteItem {
                 label: texts.get(command.label_key).to_string(),
-                detail: String::new(),
+                detail,
                 action: command.action,
-                icon: command_icon(command.action),
+                icon,
+                tint,
+                badge: None,
             })
         })
         .collect()
@@ -507,9 +603,13 @@ fn palette_quick_action_results(
         fuzzy_score(query, label)?;
         Some(PaletteItem {
             label: label.to_string(),
-            detail: String::new(),
+            detail: texts
+                .get(command_category_key(ShellAction::QuickAction(action)))
+                .to_string(),
             action: ShellAction::QuickAction(action),
             icon: Icon::Plus,
+            tint: None,
+            badge: None,
         })
     })
     .collect()
@@ -517,13 +617,19 @@ fn palette_quick_action_results(
 
 fn palette_record_results(
     store: &Store,
+    texts: &UiTexts,
     icons: &IconGrid,
     query: &str,
 ) -> socdof_core::CoreResult<Vec<PaletteItem>> {
     let query = query.trim();
-    if query.is_empty() {
+    // The reference searches its records from two characters on (`CommandPaletteModal.tsx`): one
+    // letter matched nearly every contact and buried the apps under the record rows.
+    if query.chars().count() < 2 {
         return Ok(Vec::new());
     }
+    let contact_chrome = crate::chrome::app_chrome("contacts");
+    let product_chrome = crate::chrome::app_chrome("products");
+    let invoice_chrome = crate::chrome::app_chrome("invoices");
 
     let contacts_app = AppId::new("contacts");
     let products_app = AppId::new("products");
@@ -538,7 +644,7 @@ fn palette_record_results(
     };
     let contact_ids: Vec<_> = contacts.iter().map(|contact| contact.id).collect();
     let mut results = Vec::new();
-    for contact in contacts.into_iter().take(3) {
+    for contact in contacts.into_iter().take(5) {
         let detail = contact
             .company_name
             .as_deref()
@@ -550,11 +656,13 @@ fn palette_record_results(
             detail: detail.to_string(),
             action: ShellAction::OpenApp(AppId::new("contacts")),
             icon: Icon::Users,
+            tint: Some(crate::chrome::tint(contact_chrome)),
+            badge: None,
         });
     }
 
     if can_search_products {
-        for product in store.search_products(query)?.into_iter().take(3) {
+        for product in store.search_products(query)?.into_iter().take(5) {
             results.push(PaletteItem {
                 label: product.name,
                 detail: if product.sku.trim().is_empty() {
@@ -564,6 +672,8 @@ fn palette_record_results(
                 },
                 action: ShellAction::OpenApp(products_app),
                 icon: Icon::Package,
+                tint: Some(crate::chrome::tint(product_chrome)),
+                badge: None,
             });
         }
     }
@@ -579,7 +689,7 @@ fn palette_record_results(
                 }
             }
         }
-        for invoice in invoices.into_iter().take(3) {
+        for invoice in invoices.into_iter().take(5) {
             let contact_name = store
                 .find_contact(invoice.contact_id)?
                 .map(|contact| contact.display_name())
@@ -595,6 +705,12 @@ fn palette_record_results(
                 detail,
                 action: ShellAction::OpenApp(invoices_app),
                 icon: Icon::Receipt,
+                tint: Some(crate::chrome::tint(invoice_chrome)),
+                badge: Some(
+                    texts
+                        .get(crate::invoices::status_key(invoice.status))
+                        .to_string(),
+                ),
             });
         }
     }
@@ -1086,6 +1202,17 @@ pub struct ShellState {
     pub storage: crate::desktop::DesktopStorage,
     /// Language picker of the tray chip (`LanguageSelectionModal` in the reference).
     pub language_modal: bool,
+    /// Right-click menu of an app button.
+    ///
+    /// The reference opens the same card from a taskbar button, a desktop tile and a start-menu
+    /// tile (`taskbarIconContextMenu`, `desktopIconContextMenu`, `startMenuIconContextMenu`), so all
+    /// three of them store it here.
+    pub taskbar_menu: Option<crate::desktop::TaskbarMenu>,
+    /// Apps pinned to the taskbar, in bar order.
+    ///
+    /// The reference persists `pinnedTaskbar`; a host starts from [`crate::desktop::PINNED_TASKBAR`]
+    /// and replaces the list with the stored order. Pinning appends, unpinning removes.
+    pub taskbar_pins: Vec<crate::desktop::AppId>,
 }
 
 impl ShellState {
@@ -1105,7 +1232,33 @@ impl ShellState {
             folders: crate::desktop::FolderSet::new(),
             storage: crate::desktop::DesktopStorage::new(),
             language_modal: false,
+            taskbar_menu: None,
+            taskbar_pins: crate::desktop::PINNED_TASKBAR
+                .iter()
+                .map(|slug| crate::desktop::AppId::new(slug))
+                .collect(),
         }
+    }
+
+    /// Whether an app sits on the taskbar.
+    pub fn taskbar_pinned(&self, app: crate::desktop::AppId) -> bool {
+        self.taskbar_pins.contains(&app)
+    }
+
+    /// Pins an app at the end of the bar. Returns whether the bar changed.
+    pub fn pin_taskbar(&mut self, app: crate::desktop::AppId) -> bool {
+        if self.taskbar_pinned(app) {
+            return false;
+        }
+        self.taskbar_pins.push(app);
+        true
+    }
+
+    /// Releases an app from the bar. Returns whether the bar changed.
+    pub fn unpin_taskbar(&mut self, app: crate::desktop::AppId) -> bool {
+        let before = self.taskbar_pins.len();
+        self.taskbar_pins.retain(|pinned| *pinned != app);
+        self.taskbar_pins.len() != before
     }
 
     /// Closes start menu, palette and tray flyout.
@@ -1115,6 +1268,7 @@ impl ShellState {
         self.tray.close();
         self.task_view.close();
         self.overflow.close();
+        self.taskbar_menu = None;
     }
 
     /// Dismisses the highest-priority transient overlay without disturbing other shell state.
@@ -1125,7 +1279,9 @@ impl ShellState {
             self.task_view.cancel_rename();
             return true;
         }
-        if self.task_view.is_open() {
+        if self.taskbar_menu.is_some() {
+            self.taskbar_menu = None;
+        } else if self.task_view.is_open() {
             self.task_view.close();
         } else if self.palette.is_open() {
             self.palette.close();
@@ -1269,9 +1425,16 @@ pub const START_FRAME_MARGIN: f32 = 20.0;
 pub const START_MENU_INSET: f32 = 16.0;
 
 /// Frame of the start menu panel: white card, twelve point radius, twenty point padding.
-fn start_frame(theme: &Theme) -> egui::Frame {
+/// Frame of the start menu card. The blur of `Startmenü & Taskleiste` lowers the fill alpha, so the
+/// panel becomes as translucent as the reference `backdrop-blur` card.
+fn start_frame(theme: &Theme, blur: u8) -> egui::Frame {
+    let max = crate::settings::MAX_START_MENU_BLUR.max(1) as f32;
+    let alpha = 255.0 - (blur.min(crate::settings::MAX_START_MENU_BLUR) as f32 / max) * 120.0;
     egui::Frame::none()
-        .fill(theme.palette.surface)
+        .fill(crate::tokens::with_alpha(
+            theme.palette.surface,
+            alpha.round() as u8,
+        ))
         .stroke(Stroke::new(1.0_f32, theme.palette.border))
         .rounding(egui::Rounding::same(16.0))
         .inner_margin(egui::Margin::same(START_FRAME_MARGIN))
@@ -1362,6 +1525,7 @@ fn start_menu_panel(
     focus: &mut FocusState,
     state: &mut StartMenu,
     chosen: &mut Option<StartMenuChoice>,
+    menu: &mut Option<crate::desktop::TaskbarMenu>,
 ) {
     let StartMenuDraw {
         theme,
@@ -1559,6 +1723,8 @@ fn start_menu_panel(
                 Vec2::new(cell_width, cell_height),
             );
             let id = Id::new(("socdof-start-tile", icon.app().as_str()));
+            // The tile is locatable by its app, so the parity runs and the tests can right-click it.
+            crate::parity::record("start-tile", icon.app().as_str(), cell);
             // The tile caption is shortened; hover shows the full app name.
             let response = ui
                 .interact(cell, id, Sense::click())
@@ -1594,6 +1760,17 @@ fn start_menu_panel(
             response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, icon.label()));
             if response.clicked() {
                 *chosen = Some(StartMenuChoice::App(icon.app()));
+            }
+            // A right click opens the app menu of the tile (`startMenuIconContextMenu`); the start
+            // menu itself stays open behind it, like the reference overlay.
+            if response.secondary_clicked() {
+                if let Some(pos) = response.interact_pointer_pos() {
+                    *menu = Some(crate::desktop::TaskbarMenu {
+                        app: icon.app(),
+                        pos,
+                        from_tile: true,
+                    });
+                }
             }
         }
     }
@@ -1658,6 +1835,7 @@ fn start_menu_panel(
         );
         right = rect.left() - 6.0;
         let active = index == 2 && state.power_open();
+        crate::parity::record("start-footer", id, rect);
         if start_footer_button(ui, theme, focus, rect, icon, id, active) {
             match index {
                 0 => *chosen = Some(StartMenuChoice::Fullscreen),
@@ -1753,16 +1931,28 @@ fn shell_row(
     activated
 }
 
+/// Theme and panel finish of the start menu card.
+#[derive(Clone, Copy)]
+pub struct StartMenuLook<'a> {
+    /// Resolved theme.
+    pub theme: &'a Theme,
+    /// Blur of the panel in pixels, `0`–`20`.
+    pub blur: u8,
+}
+
 /// Draws the start menu with its power flyout and returns the chosen entry.
+#[allow(clippy::too_many_arguments)]
 pub fn start_menu(
     ctx: &Context,
-    theme: &Theme,
+    look: StartMenuLook<'_>,
     texts: &UiTexts,
     focus: &mut FocusState,
     state: &mut StartMenu,
     icons: &IconGrid,
     header: StartMenuHeader<'_>,
+    menu: &mut Option<crate::desktop::TaskbarMenu>,
 ) -> Option<StartMenuChoice> {
+    let theme = look.theme;
     if !state.is_open() {
         return None;
     }
@@ -1802,14 +1992,17 @@ pub fn start_menu(
             Vec2::new(START_MENU_INSET, -(TASKBAR_HEIGHT + 8.0)),
         )
         .show(ctx, |ui| {
-            start_frame(theme).show(ui, |ui| {
+            // Keep the card inside the host: on a 360 px panel the fixed 342 px width plus the
+            // left inset would otherwise paint a few pixels past the edge.
+            ui.set_max_width((ctx.screen_rect().width() - 2.0 * START_MENU_INSET).max(220.0));
+            start_frame(theme, look.blur).show(ui, |ui| {
                 let draw = StartMenuDraw {
                     theme,
                     texts,
                     icons,
                     header: &header,
                 };
-                start_menu_panel(ui, &draw, focus, state, &mut chosen);
+                start_menu_panel(ui, &draw, focus, state, &mut chosen, menu);
             });
         });
     let mut flyout_rect = None;
@@ -1836,6 +2029,14 @@ pub fn start_menu(
                     ui.add_space(4.0);
                     for (index, (action, label_key, icon)) in POWER_ITEMS.iter().enumerate() {
                         let row_id = Id::new(("socdof-power-item", *label_key));
+                        crate::parity::record(
+                            "power",
+                            label_key,
+                            Rect::from_min_size(
+                                ui.cursor().min,
+                                Vec2::new(ui.available_width(), 32.0),
+                            ),
+                        );
                         if shell_row(
                             ui,
                             theme,
@@ -1863,6 +2064,263 @@ pub fn start_menu(
     chosen
 }
 
+/// Header row of the palette: search icon, frameless field and the shortcut/clear chip.
+fn palette_search_row(
+    ui: &mut Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut CommandPalette,
+    width: f32,
+) {
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+        Icon::Search.draw(
+            ui.painter(),
+            Rect::from_center_size(icon_rect.center(), Vec2::splat(18.0)),
+            theme.accent.base,
+            2.0,
+        );
+        ui.add_space(4.0);
+        let field_width = (width - 32.0 - 64.0).max(120.0);
+        let response = ui.add_sized(
+            Vec2::new(field_width, 36.0),
+            egui::TextEdit::singleline(&mut state.query)
+                .hint_text(texts.get("palette_placeholder"))
+                .frame(false)
+                .desired_width(f32::INFINITY)
+                .text_color(theme.palette.text),
+        );
+        let focused = focus.register(response.id);
+        if response.clicked() {
+            focus.set_focus(Some(response.id));
+        }
+        if focused {
+            ui.memory_mut(|memory| memory.request_focus(response.id));
+        } else {
+            ui.memory_mut(|memory| memory.surrender_focus(response.id));
+        }
+        if response.changed() {
+            state.set_query(state.query.clone());
+        }
+        // Right chip: the shortcut while the field is empty, a clear button while typing.
+        let (chip_rect, chip) = ui.allocate_exact_size(Vec2::new(52.0, 24.0), Sense::click());
+        let empty = state.query.trim().is_empty();
+        ui.painter().rect(
+            chip_rect,
+            egui::Rounding::same(6.0),
+            theme.palette.surface_muted,
+            Stroke::new(1.0_f32, theme.palette.border),
+        );
+        ui.painter().text(
+            chip_rect.center(),
+            Align2::CENTER_CENTER,
+            if empty {
+                texts.get("palette_shortcut_chip")
+            } else {
+                "×"
+            },
+            FontId::proportional(10.5),
+            theme.palette.text_muted,
+        );
+        if chip.clicked() && !empty {
+            state.set_query("");
+        }
+    });
+    ui.add_space(6.0);
+}
+
+/// One result row: colored tile, title, description, chip and the enter marker.
+fn palette_row(
+    ui: &mut Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    id: Id,
+    item: &PaletteItem,
+    selected: bool,
+) -> bool {
+    let focused = focus.register(id);
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
+    if response.clicked() {
+        focus.set_focus(Some(id));
+    }
+    let activated = response.clicked() || focus.activate(id);
+    let painter = ui.painter();
+    // Only one row carries the accent fill. The focus of the trap is drawn as a ring so the row the
+    // keyboard sits on never competes with the selected row.
+    if selected {
+        painter.rect(
+            rect,
+            egui::Rounding::same(10.0),
+            theme.accent.base,
+            Stroke::NONE,
+        );
+    } else if response.hovered() {
+        painter.rect(
+            rect,
+            egui::Rounding::same(10.0),
+            theme.accent.light,
+            Stroke::NONE,
+        );
+    } else if focused {
+        painter.rect(
+            rect,
+            egui::Rounding::same(10.0),
+            Color32::TRANSPARENT,
+            Stroke::new(1.0_f32, theme.accent.base),
+        );
+    }
+    // 32 point tile with the app colour, white glyph like the reference rows.
+    let tile = Rect::from_min_size(
+        Pos2::new(rect.left() + 8.0, rect.center().y - 16.0),
+        Vec2::splat(32.0),
+    );
+    painter.rect_filled(
+        tile,
+        egui::Rounding::same(8.0),
+        if selected {
+            crate::tokens::with_alpha(Color32::WHITE, 32)
+        } else {
+            item.tint.unwrap_or(theme.accent.light)
+        },
+    );
+    let glyph = if selected || item.tint.is_some() {
+        Color32::WHITE
+    } else {
+        theme.accent_text()
+    };
+    item.icon.draw(
+        painter,
+        Rect::from_center_size(tile.center(), Vec2::splat(18.0)),
+        glyph,
+        1.7,
+    );
+    let title_color = if selected {
+        Color32::WHITE
+    } else {
+        theme.palette.text
+    };
+    let muted = if selected {
+        crate::tokens::with_alpha(Color32::WHITE, 205)
+    } else {
+        theme.palette.text_muted
+    };
+    let text_left = tile.right() + 10.0;
+    let text_width = (rect.right() - 12.0 - text_left).max(60.0);
+    let title = fitted_label(
+        painter,
+        &item.label,
+        FontId::new(12.5, crate::theme::semibold()),
+        title_color,
+        text_width,
+    );
+    let title_y = if item.detail.is_empty() {
+        rect.center().y - title.size().y / 2.0
+    } else {
+        rect.center().y - 13.0
+    };
+    painter.galley(Pos2::new(text_left, title_y), title.clone(), title_color);
+    if let Some(badge) = item.badge.as_ref() {
+        let galley = painter.layout_no_wrap(badge.clone(), FontId::proportional(9.5), muted);
+        let chip = Rect::from_min_size(
+            Pos2::new(
+                text_left + title.size().x + 8.0,
+                title_y + (title.size().y - (galley.size().y + 2.0)) / 2.0,
+            ),
+            galley.size() + Vec2::new(9.0, 2.0),
+        );
+        painter.rect_filled(
+            chip,
+            egui::Rounding::same(4.0),
+            if selected {
+                crate::tokens::with_alpha(Color32::WHITE, 48)
+            } else {
+                theme.accent.light
+            },
+        );
+        painter.galley(chip.min + Vec2::new(4.5, 1.0), galley, muted);
+    }
+    if !item.detail.is_empty() {
+        let detail = fitted_label(
+            painter,
+            &item.detail,
+            FontId::proportional(11.0),
+            muted,
+            text_width,
+        );
+        painter.galley(Pos2::new(text_left, rect.center().y + 3.0), detail, muted);
+    }
+    activated
+}
+
+/// Empty result block of the palette, naming the query like the reference does.
+fn palette_empty_state(ui: &mut Ui, theme: &Theme, texts: &UiTexts, query: &str) {
+    ui.add_space(24.0);
+    ui.vertical_centered(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
+        Icon::Search.draw(
+            ui.painter(),
+            Rect::from_center_size(rect.center(), Vec2::splat(30.0)),
+            crate::tokens::with_alpha(theme.palette.text_muted, 110),
+            1.6,
+        );
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(format!(
+                "{} \"{}\"",
+                texts.get("palette_no_results"),
+                query.trim()
+            ))
+            .size(FONT_SMALL)
+            .color(theme.palette.text_muted),
+        );
+    });
+    ui.add_space(24.0);
+}
+
+/// Footer of the palette with the key hints and the product name of the reference.
+///
+/// The footer is painted instead of laid out: on a narrow host the hints of three languages do not
+/// fit next to the product name, and a laid-out row would widen the card past the screen edge. The
+/// hint line is truncated with an ellipsis, the product name stays right-aligned.
+fn palette_footer(ui: &mut Ui, theme: &Theme, texts: &UiTexts) {
+    ui.add_space(4.0);
+    start_rule(ui, theme);
+    ui.add_space(5.0);
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 18.0), Sense::hover());
+    let painter = ui.painter();
+    let color = theme.palette.text_muted;
+    let name = texts.get("palette_spotlight");
+    let name_galley = painter.layout_no_wrap(name.to_string(), FontId::proportional(10.0), color);
+    let right = rect.right() - 2.0;
+    painter.galley(
+        Pos2::new(
+            right - name_galley.size().x,
+            rect.center().y - name_galley.size().y / 2.0,
+        ),
+        name_galley.clone(),
+        color,
+    );
+    let hints = format!(
+        "↑↓ {} · Enter {} · Esc {}",
+        texts.get("palette_navigate"),
+        texts.get("palette_select"),
+        texts.get("palette_close")
+    );
+    let max = (right - rect.left() - name_galley.size().x - 14.0).max(80.0);
+    let galley = fitted_label(painter, &hints, FontId::proportional(10.5), color, max);
+    painter.galley(
+        Pos2::new(rect.left() + 1.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        color,
+    );
+    ui.add_space(4.0);
+}
+
 /// Draws the command palette and returns the chosen command.
 pub fn command_palette(
     ctx: &Context,
@@ -1886,90 +2344,49 @@ pub fn command_palette(
     let mut chosen = None;
     let panel = egui::Area::new(key.with("panel"))
         .order(egui::Order::Foreground)
-        .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 96.0))
+        .anchor(Align2::CENTER_TOP, Vec2::new(0.0, PALETTE_TOP))
         .show(ctx, |ui| {
-            panel_frame(theme).show(ui, |ui| {
-                // A fixed 460 px palette reached 458 px and started at -26 px on the phone.
-                let width = 460.0_f32.min((ui.ctx().screen_rect().width() - 48.0).max(280.0));
-                ui.set_width(width);
-                ui.horizontal(|ui| {
-                    let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
-                    ui.painter()
-                        .circle_filled(icon_rect.center(), 14.0, theme.accent.light);
-                    Icon::Search.draw(
-                        ui.painter(),
-                        Rect::from_center_size(icon_rect.center(), Vec2::splat(16.0)),
-                        theme.accent_text(),
-                        1.7,
-                    );
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new(texts.get("palette_title"))
-                                .size(FONT_HEADING)
-                                .family(crate::theme::semibold()),
-                        );
-                    });
-                });
-                ui.add_space(10.0);
-                ui.separator();
-                ui.add_space(8.0);
-                search_field(
-                    ui,
-                    theme,
-                    focus,
-                    &mut state.query,
-                    texts.get("palette_placeholder"),
-                );
-                ui.add_space(4.0);
-                let query = state.query().trim().to_lowercase();
-                let mut items = palette_command_results(state, texts, icons);
-                items.extend(palette_quick_action_results(&query, texts, icons));
-                for icon in icons.icons() {
-                    if items.iter().any(|item| {
-                        matches!(item.action, ShellAction::OpenApp(app) if app == icon.app())
-                    }) || fuzzy_score(&query, icon.label()).is_none()
-                    {
-                        continue;
-                    }
-                    items.push(PaletteItem {
-                        label: icon.label().to_string(),
-                        detail: String::new(),
-                        action: ShellAction::OpenApp(icon.app()),
-                        icon: icon.icon(),
-                    });
-                }
-                match palette_record_results(store, icons, &query) {
-                    Ok(records) => {
-                        state.search_error = false;
-                        items.extend(records);
-                    }
-                    Err(_) => state.search_error = true,
-                }
-                if state.search_error {
-                    ui.label(
-                        RichText::new(texts.get("palette_search_error"))
-                            .size(FONT_SMALL)
-                            .color(theme.palette.danger),
-                    );
-                }
-                egui::ScrollArea::vertical()
-                    .max_height((ctx.screen_rect().height() - 190.0).max(120.0))
-                    .show(ui, |ui| {
-                        if items.is_empty() {
-                            ui.label(
-                                RichText::new(texts.get("palette_empty"))
-                                    .size(FONT_SMALL)
-                                    .color(theme.palette.text_muted),
-                            );
-                            return;
+            egui::Frame::none()
+                .fill(theme.palette.surface)
+                .stroke(Stroke::new(1.0_f32, theme.palette.border))
+                .rounding(egui::Rounding::same(16.0))
+                .show(ui, |ui| {
+                    // The reference spotlight is a `max-w-2xl` card (672 points); narrow hosts keep
+                    // a margin instead of squeezing the rows.
+                    let width =
+                        PALETTE_WIDTH.min((ui.ctx().screen_rect().width() - 32.0).max(280.0));
+                    ui.set_width(width);
+                    palette_search_row(ui, theme, texts, focus, state, width);
+                    start_rule(ui, theme);
+                    let query = state.query().trim().to_lowercase();
+                    // Apps first, like the reference list; the shell commands and the create actions
+                    // follow, and records only join from two characters on.
+                    let mut items = palette_app_results(&query, texts, icons);
+                    items.extend(palette_command_results(state, texts, icons));
+                    items.extend(palette_quick_action_results(&query, texts, icons));
+                    match palette_record_results(store, texts, icons, &query) {
+                        Ok(records) => {
+                            state.search_error = false;
+                            items.extend(records);
                         }
-                        let (down, up) = ui.input(|input| {
-                            (
-                                input.key_pressed(Key::ArrowDown),
-                                input.key_pressed(Key::ArrowUp),
-                            )
-                        });
-                        let mut navigated = false;
+                        Err(_) => state.search_error = true,
+                    }
+                    if state.search_error {
+                        ui.label(
+                            RichText::new(texts.get("palette_search_error"))
+                                .size(FONT_SMALL)
+                                .color(theme.palette.danger),
+                        );
+                    }
+                    ui.add_space(6.0);
+                    let (down, up) = ui.input(|input| {
+                        (
+                            input.key_pressed(Key::ArrowDown),
+                            input.key_pressed(Key::ArrowUp),
+                        )
+                    });
+                    let mut navigated = false;
+                    if !items.is_empty() {
                         if down {
                             state.move_selection(1, items.len());
                             navigated = true;
@@ -1978,48 +2395,41 @@ pub fn command_palette(
                             state.move_selection(-1, items.len());
                             navigated = true;
                         }
-                        let selected = state.selected().min(items.len() - 1);
-                        state.select(selected);
-                        for (position, item) in items.iter().enumerate() {
-                            let row_id = Id::new(("socdof-palette-item", position, &item.label));
-                            if navigated && position == selected {
-                                focus.set_focus(Some(row_id));
+                    }
+                    let selected = if items.is_empty() {
+                        0
+                    } else {
+                        state.selected().min(items.len() - 1)
+                    };
+                    state.select(selected);
+                    // Header, footer and the card offset come off the screen height, so the list never
+                    // pushes the footer of the card past the bottom edge.
+                    let list_height = (ctx.screen_rect().height() - PALETTE_TOP - 190.0).max(140.0);
+                    egui::ScrollArea::vertical()
+                        .max_height(list_height)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            if items.is_empty() {
+                                palette_empty_state(ui, theme, texts, &query);
+                                return;
                             }
-                            let label = if item.detail.is_empty() {
-                                item.label.clone()
-                            } else {
-                                format!("{} · {}", item.label, item.detail)
-                            };
-                            if shell_row(
-                                ui,
-                                theme,
-                                focus,
-                                row_id,
-                                Some(item.icon),
-                                &label,
-                                position == selected,
-                            ) {
-                                chosen = Some(item.action);
+                            for (position, item) in items.iter().enumerate() {
+                                let row_id =
+                                    Id::new(("socdof-palette-item", position, &item.label));
+                                if navigated && position == selected {
+                                    focus.set_focus(Some(row_id));
+                                }
+                                if palette_row(ui, theme, focus, row_id, item, position == selected)
+                                {
+                                    chosen = Some(item.action);
+                                }
                             }
-                        }
-                        if ui.input(|input| input.key_pressed(Key::Enter)) && chosen.is_none() {
-                            chosen = items.get(selected).map(|item| item.action);
-                        }
-                    });
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("↑ ↓")
-                            .family(crate::theme::semibold())
-                            .color(theme.accent_text()),
-                    );
-                    ui.label(
-                        RichText::new(texts.get("palette_hint"))
-                            .size(FONT_SMALL)
-                            .color(theme.palette.text_muted),
-                    );
+                        });
+                    if ui.input(|input| input.key_pressed(Key::Enter)) && chosen.is_none() {
+                        chosen = items.get(selected).map(|item| item.action);
+                    }
+                    palette_footer(ui, theme, texts);
                 });
-            });
         });
     focus.collecting(false);
     if state.is_open() && pointer_clicked_outside(ctx, panel.response.rect) {
@@ -2376,11 +2786,14 @@ mod tests {
             currency_symbol: "€".to_string(),
             note: None,
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Consulting".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(10_000),
                 tax_rate_bp: 1_900,
+                discount_bp: 0,
             }],
         };
         store.insert_invoice(&invoice).expect("insert invoice");
@@ -2390,7 +2803,13 @@ mod tests {
             DesktopIcon::new(AppId::new("products"), "Products", Icon::Package),
             DesktopIcon::new(AppId::new("invoices"), "Invoices", Icon::Receipt),
         ]);
-        let results = palette_record_results(&store, &icons, "acme").expect("search records");
+        let texts = UiTexts::embedded(Language::En).expect("catalogue");
+        let results =
+            palette_record_results(&store, &texts, &icons, "acme").expect("search records");
+        // Records only join from two characters on, like the reference spotlight.
+        assert!(palette_record_results(&store, &texts, &icons, "a")
+            .expect("one letter")
+            .is_empty());
         assert!(results.iter().any(|result| result.label == "Acme"
             && result.action == ShellAction::OpenApp(AppId::new("contacts"))));
         assert!(results.iter().any(|result| result.label == "Acme Widget"
@@ -2406,7 +2825,8 @@ mod tests {
         contact.name = Some("Acme".to_string());
         store.insert_contact(&contact).expect("insert contact");
 
-        let results = palette_record_results(&store, &IconGrid::new(Vec::new()), "acme")
+        let texts = UiTexts::embedded(Language::En).expect("catalogue");
+        let results = palette_record_results(&store, &texts, &IconGrid::new(Vec::new()), "acme")
             .expect("search with no visible apps");
         assert!(results.is_empty());
     }
@@ -2487,7 +2907,10 @@ mod tests {
                 theme.apply(ctx);
                 start_menu(
                     ctx,
-                    &theme,
+                    StartMenuLook {
+                        theme: &theme,
+                        blur: 0,
+                    },
                     &texts,
                     &mut focus,
                     &mut start,
@@ -2497,6 +2920,7 @@ mod tests {
                         user: "Anna Weber",
                         role: "Administrator",
                     },
+                    &mut None,
                 );
                 focus.finish_frame();
             })

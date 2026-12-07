@@ -10,6 +10,7 @@
 //! all painting uses the design tokens.
 
 use egui::{Context, ProgressBar, RichText};
+use socdof_core::domain::settings::Language;
 use socdof_core::money::Money;
 use socdof_core::store::reports::{status_index, Report, STATUS_ORDER};
 use socdof_core::store::Store;
@@ -62,6 +63,8 @@ pub struct ReportsState {
     pub status: Option<&'static str>,
     /// Set when the back button was activated.
     pub back: bool,
+    /// Fixed clock for deterministic renders; `None` follows the frame clock.
+    pub pinned_now: Option<i64>,
     loaded: Option<(usize, i64)>,
 }
 
@@ -86,6 +89,7 @@ impl ReportsState {
 
     /// Reloads the report when the period changed or a new day started.
     pub fn refresh(&mut self, store: &Store, now: i64) -> socdof_core::CoreResult<()> {
+        let now = self.pinned_now.unwrap_or(now);
         let day = now.div_euclid(DAY_MS);
         if self.loaded == Some((self.period, day)) && self.report.is_some() {
             return Ok(());
@@ -139,6 +143,17 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
         month_index - 9
     } as u32;
     (if month <= 2 { year + 1 } else { year }, month, day)
+}
+
+/// Tracked minutes as decimal hours in the separator of the interface language.
+fn format_hours(texts: &UiTexts, minutes: i64) -> String {
+    let hours = format!("{:.2}", minutes as f64 / 60.0);
+    let hours = if texts.language() == Language::En {
+        hours
+    } else {
+        hours.replace('.', ",")
+    };
+    format!("{hours} h")
 }
 
 fn money(value: Money) -> String {
@@ -355,7 +370,9 @@ fn body(
         ),
         (
             texts.get("reports_kpi_hours").to_string(),
-            format!("{:.2} h", report.summary.minutes as f64 / 60.0),
+            // The reference prints tracked time with the locale decimal separator; the German,
+            // French and Spanish interface writes `0,00 h`, the English one `0.00 h`.
+            format_hours(texts, report.summary.minutes),
         ),
     ];
     crate::components::kpi_cards(ui, theme, &kpis);
@@ -431,29 +448,49 @@ fn body(
             }
             return;
         }
-        egui::Grid::new("socdof-reports-table")
-            .num_columns(5)
-            .spacing(egui::vec2(16.0, 8.0))
-            .show(ui, |ui| {
-                for key in [
-                    "reports_col_number",
-                    "reports_col_contact",
-                    "reports_col_date",
-                    "reports_col_status",
-                    "reports_col_gross",
-                ] {
+        // A grid shrinks to its widest cell, which left the table in a narrow column next to the
+        // full-width status card. The fixed fractions span the card like the invoice journal.
+        let gap = 16.0;
+        let widths = crate::components::table_columns(
+            ui.available_width(),
+            &[0.18, 0.28, 0.16, 0.20, 0.18],
+            gap,
+        );
+        ui.spacing_mut().item_spacing.x = gap;
+        ui.horizontal(|ui| {
+            for (key, width) in [
+                "reports_col_number",
+                "reports_col_contact",
+                "reports_col_date",
+                "reports_col_status",
+                "reports_col_gross",
+            ]
+            .into_iter()
+            .zip(widths.iter())
+            {
+                crate::components::table_cell(ui, *width, |ui| {
                     ui.label(
                         RichText::new(texts.get(key))
                             .size(FONT_SMALL)
                             .strong()
                             .color(theme.palette.text_muted),
                     );
-                }
-                ui.end_row();
-                for row in &report.rows {
+                });
+            }
+        });
+        ui.add_space(4.0);
+        for row in &report.rows {
+            ui.horizontal(|ui| {
+                crate::components::table_cell(ui, widths[0], |ui| {
                     ui.label(&row.number);
+                });
+                crate::components::table_cell(ui, widths[1], |ui| {
                     ui.label(&row.contact);
+                });
+                crate::components::table_cell(ui, widths[2], |ui| {
                     ui.label(format_date(row.issued_at));
+                });
+                crate::components::table_cell(ui, widths[3], |ui| {
                     badge(
                         ui,
                         theme,
@@ -464,10 +501,15 @@ fn body(
                             _ => Tone::Accent,
                         },
                     );
-                    ui.label(money(row.gross));
-                    ui.end_row();
-                }
+                });
+                crate::components::table_cell(ui, widths[4], |ui| {
+                    let text = money(row.gross);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(text);
+                    });
+                });
             });
+        }
     });
 }
 

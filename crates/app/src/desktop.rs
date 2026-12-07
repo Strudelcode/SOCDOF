@@ -1131,6 +1131,8 @@ impl DesktopState {
             currency_symbol: store.company_profile()?.currency,
             note: (!input.note.trim().is_empty()).then(|| input.note.trim().to_string()),
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             cash_given: input.cash_given_cents.map(Money::from_cents),
             discount_bp: 0,
             lines: input
@@ -1142,6 +1144,7 @@ impl DesktopState {
                     quantity_milli: line.quantity_milli,
                     unit_price: Money::from_cents(line.unit_price_cents),
                     tax_rate_bp: line.tax_rate_bp,
+                    discount_bp: 0,
                 })
                 .collect(),
             legacy_id: None,
@@ -2071,6 +2074,7 @@ impl DesktopState {
                     quantity_milli: task.logged_hours_milli,
                     unit_price_cents: rate,
                     tax_rate_bp: 1900,
+                    discount_bp: 0,
                 })
                 .collect();
             (
@@ -2372,6 +2376,8 @@ impl DesktopState {
                 currency_symbol: currency.clone(),
                 note: Some(note.clone()),
                 tax_total_override_cents: Some(paid.tax_total_cents),
+                subject: None,
+                sdi: Default::default(),
                 lines: paid
                     .items
                     .iter()
@@ -2380,6 +2386,7 @@ impl DesktopState {
                         quantity_milli: item.qty * 1_000,
                         unit_price: Money::from_cents(item.price_cents),
                         tax_rate_bp: item.tax_rate_bp,
+                        discount_bp: 0,
                     })
                     .collect(),
             };
@@ -2397,6 +2404,8 @@ impl DesktopState {
                 currency_symbol: currency,
                 note: Some(note),
                 tax_total_override_cents: Some(paid.tax_total_cents),
+                subject: None,
+                sdi: Default::default(),
                 cash_given: if input.payment_method == "cash" {
                     cash_tendered.map(Money::from_cents)
                 } else {
@@ -2412,6 +2421,7 @@ impl DesktopState {
                         quantity_milli: item.qty * 1_000,
                         unit_price: Money::from_cents(item.price_cents),
                         tax_rate_bp: item.tax_rate_bp,
+                        discount_bp: 0,
                     })
                     .collect(),
                 legacy_id: None,
@@ -2740,6 +2750,7 @@ impl DesktopState {
                     quantity_milli: line.quantity_milli,
                     unit_cost: Money::from_cents(line.unit_cost_cents),
                     tax_rate_bp: line.tax_rate_bp,
+                    discount_bp: 0,
                 })
             })
             .collect::<CoreResult<Vec<_>>>()?;
@@ -2983,6 +2994,7 @@ fn pos_view(order: &PosOrder) -> PosView {
                 quantity_milli: line.quantity_milli,
                 unit_price_cents: line.unit_price.cents(),
                 tax_rate_bp: line.tax_rate_bp,
+                discount_bp: 0,
                 gross_cents: line.gross().cents(),
             })
             .collect(),

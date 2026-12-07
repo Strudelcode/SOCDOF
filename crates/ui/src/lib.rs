@@ -111,15 +111,21 @@ pub use dashboard::{
     dashboard, DashboardAction, DashboardData, DashboardState, Period, SAMPLE_NOW_MS,
 };
 pub use desktop::{
-    default_window_rect, desktop, desktop_with_content, format_clock, format_clock_12h,
-    format_clock_seconds, work_area, AppId, DesktopFrame, DesktopIcon, DesktopOutcome, IconGrid,
-    OpenOutcome, SnapEdge, Window, WindowManager,
+    app_window_rect, default_window_rect, desktop, desktop_with_content, format_clock,
+    format_clock_12h, format_clock_seconds, work_area, AppId, DesktopFrame, DesktopIcon,
+    DesktopOutcome, IconGrid, OpenOutcome, SnapEdge, Window, WindowManager,
 };
 pub use editor::{
     editor, seed_documents, DocumentDraft, EditorState, SAMPLE_NOW_MS as EDITOR_SAMPLE_NOW_MS,
 };
 pub use fleet::{fleet, FleetState, FleetView};
 pub use focus::{focus_ring, FocusState};
+
+/// Set when the desktop X asked to end the application.
+///
+/// The browser host has no native window, so it watches this flag and closes the tab itself.
+pub static CLOSE_REQUESTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 pub use form::{CloseDecision, Field, FormState, UnsavedGuard};
 pub use gallery::{gallery, GalleryState};
 pub use i18n::{UiTexts, UI_KEYS};

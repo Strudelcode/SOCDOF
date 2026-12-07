@@ -807,6 +807,8 @@ pub(crate) fn quit_gate_modal(
     }
     if close_app {
         gate.confirm = false;
+        // The browser has no native window; the host paints its shutdown screen from this flag.
+        crate::CLOSE_REQUESTED.store(true, std::sync::atomic::Ordering::Relaxed);
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 }
@@ -866,15 +868,15 @@ pub(crate) fn window_controls(
                     crate::desktop::toggle_fullscreen(ui.ctx());
                 }
                 // The close button asks before it ends the application.
-                if crate::components::icon_button(
+                let close = crate::components::icon_button(
                     ui,
                     theme,
                     focus,
                     Icon::Close,
                     texts.get("desktop_close_app"),
-                )
-                .activated
-                {
+                );
+                crate::parity::record("auth-window", "close", close.response.rect);
+                if close.activated {
                     state.quit_gate.request(now);
                 }
             });

@@ -408,6 +408,138 @@ pub fn catalogue_modules() -> [AppModule; 20] {
     ALL_MODULES
 }
 
+/// Accent colour of a store bundle; the UI resolves it into theme colours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BundleAccent {
+    /// Blue, for education.
+    Blue,
+    /// Indigo, for trade and ERP.
+    Indigo,
+    /// Amber, for hospitality.
+    Amber,
+    /// Teal, for office work.
+    Teal,
+}
+
+/// One installable app bundle of the store.
+///
+/// The bundle only names modules: whether a module of the bundle is already installed is read from
+/// the persisted activation state, so a bundle never carries a copy of it.
+#[derive(Debug, Clone, Copy)]
+pub struct StoreBundle {
+    /// Stable bundle identifier.
+    pub id: &'static str,
+    /// Catalogue key of the bundle title.
+    pub title_key: &'static str,
+    /// Catalogue key of the one-line tagline.
+    pub tagline_key: &'static str,
+    /// Catalogue key of the description.
+    pub description_key: &'static str,
+    /// Catalogue key of the audience badge.
+    pub badge_key: &'static str,
+    /// Modules the bundle switches on.
+    pub modules: &'static [AppModule],
+    /// Accent of the bundle card.
+    pub accent: BundleAccent,
+}
+
+/// The bundles of the reference store, mapped onto the Rust module catalogue.
+///
+/// `AppStoreModule.tsx:381-450` ships four bundles; the calculator, widgets and `ios_billing`
+/// modules of the legacy app have no Rust counterpart, so the education and hospitality bundles
+/// use the closest catalogue modules instead (spreadsheet, documentation, quick billing).
+pub const BUNDLES: [StoreBundle; 4] = [
+    StoreBundle {
+        id: "school_bundle",
+        title_key: "app_store_bundle_school_title",
+        tagline_key: "app_store_bundle_school_tagline",
+        description_key: "app_store_bundle_school_desc",
+        badge_key: "app_store_bundle_school_badge",
+        modules: &[
+            AppModule::Spreadsheet,
+            AppModule::Calendar,
+            AppModule::Documentation,
+            AppModule::Editor,
+            AppModule::Contacts,
+        ],
+        accent: BundleAccent::Blue,
+    },
+    StoreBundle {
+        id: "business_bundle",
+        title_key: "app_store_bundle_business_title",
+        tagline_key: "app_store_bundle_business_tagline",
+        description_key: "app_store_bundle_business_desc",
+        badge_key: "app_store_bundle_business_badge",
+        modules: &[
+            AppModule::Invoices,
+            AppModule::Accounting,
+            AppModule::Contacts,
+            AppModule::Products,
+            AppModule::Purchases,
+        ],
+        accent: BundleAccent::Indigo,
+    },
+    StoreBundle {
+        id: "gastro_bundle",
+        title_key: "app_store_bundle_gastro_title",
+        tagline_key: "app_store_bundle_gastro_tagline",
+        description_key: "app_store_bundle_gastro_desc",
+        badge_key: "app_store_bundle_gastro_badge",
+        modules: &[
+            AppModule::Restaurant,
+            AppModule::QuickBilling,
+            AppModule::Pos,
+            AppModule::Products,
+        ],
+        accent: BundleAccent::Amber,
+    },
+    StoreBundle {
+        id: "office_bundle",
+        title_key: "app_store_bundle_office_title",
+        tagline_key: "app_store_bundle_office_tagline",
+        description_key: "app_store_bundle_office_desc",
+        badge_key: "app_store_bundle_office_badge",
+        modules: &[
+            AppModule::Calendar,
+            AppModule::Projects,
+            AppModule::Support,
+            AppModule::Documentation,
+        ],
+        accent: BundleAccent::Teal,
+    },
+];
+
+/// Number of modules of a bundle that are currently usable.
+pub fn bundle_active_count(store: &Store, bundle: &StoreBundle) -> CoreResult<usize> {
+    let catalogue = modules(store)?;
+    Ok(bundle
+        .modules
+        .iter()
+        .filter(|module| {
+            catalogue
+                .iter()
+                .any(|entry| entry.module == **module && entry.active)
+        })
+        .count())
+}
+
+/// Activates every inactive, licensed module of a bundle and returns how many were switched on.
+pub fn install_bundle(store: &Store, bundle: &StoreBundle) -> CoreResult<usize> {
+    let catalogue = modules(store)?;
+    let mut installed = 0;
+    for module in bundle.modules {
+        let Some(entry) = catalogue.iter().find(|entry| entry.module == *module) else {
+            continue;
+        };
+        if entry.active || !entry.can_toggle() {
+            continue;
+        }
+        set_active(store, module.as_str(), true)?;
+        installed += 1;
+    }
+    Ok(installed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

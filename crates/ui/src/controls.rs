@@ -686,6 +686,146 @@ pub fn text_field(
     .inner
 }
 
+/// Open state and calendar page of one date field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DateFieldState {
+    /// Whether the calendar popup is open.
+    pub open: bool,
+    /// Month page the popup shows.
+    pub calendar: CalendarState,
+}
+
+impl Default for DateFieldState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            calendar: CalendarState::new(2026, 1, 1),
+        }
+    }
+}
+
+/// Translated labels the date picker needs.
+#[derive(Debug, Clone, Copy)]
+pub struct DateFieldLabels<'a> {
+    /// Seven weekday names, Monday first.
+    pub weekdays: [&'a str; 7],
+    /// Twelve month names, January first.
+    pub months: [&'a str; 12],
+    /// Accessible label of the previous-month button.
+    pub previous: &'a str,
+    /// Accessible label of the next-month button.
+    pub next: &'a str,
+}
+
+/// Draws a labelled date field with the reference date picker behind the calendar button.
+///
+/// The value stays the `TT.MM.JJJJ` text the form and the storage layer already use; typing stays
+/// possible, and picking a day writes the same format. Returns whether the value changed.
+#[allow(clippy::too_many_arguments)]
+pub fn date_field(
+    ui: &mut Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    state: &mut DateFieldState,
+    value: &mut String,
+    label: &str,
+    placeholder: &str,
+    labels: &DateFieldLabels<'_>,
+) -> bool {
+    let mut changed = false;
+    ui.vertical(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(FONT_SMALL)
+                .family(crate::theme::semibold())
+                .color(theme.palette.text_muted),
+        );
+        ui.add_space(SETTINGS_LABEL_GAP);
+        let mut open = state.open;
+        ui.horizontal(|ui| {
+            let button_width = FIELD_HEIGHT;
+            let width = (ui.available_width() - button_width - 8.0).max(80.0);
+            let response = ui.add_sized(
+                Vec2::new(width, FIELD_HEIGHT),
+                TextEdit::singleline(value)
+                    .hint_text(placeholder)
+                    .margin(FIELD_PADDING)
+                    .desired_width(f32::INFINITY)
+                    .text_color(theme.palette.text),
+            );
+            let focused = focus.register(response.id);
+            if response.clicked() {
+                focus.set_focus(Some(response.id));
+            }
+            if focused {
+                ui.memory_mut(|memory| memory.request_focus(response.id));
+                focus_ring(ui, theme, response.rect);
+            } else {
+                ui.memory_mut(|memory| memory.surrender_focus(response.id));
+            }
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, label));
+            ui.add_space(8.0);
+            if icon_button(ui, theme, focus, Icon::Calendar, label).activated {
+                open = !open;
+                if open {
+                    if let Some(calendar) = parse_dot_date(value) {
+                        state.calendar = calendar;
+                    }
+                }
+            }
+        });
+        state.open = open;
+        if state.open {
+            let id = ui.make_persistent_id(("date-popup", label));
+            let anchor = ui.min_rect().right_bottom();
+            let mut close = false;
+            egui::Area::new(id)
+                .order(egui::Order::Foreground)
+                .fixed_pos(anchor + Vec2::new(0.0, 4.0))
+                .show(ui.ctx(), |ui| {
+                    let frame = egui::Frame::popup(ui.style())
+                        .fill(theme.palette.surface)
+                        .stroke(Stroke::new(1.0_f32, theme.palette.border));
+                    frame.show(ui, |ui| {
+                        let calendar_labels = crate::controls::CalendarLabels {
+                            weekdays: labels.weekdays,
+                            months: labels.months,
+                            previous: labels.previous,
+                            next: labels.next,
+                        };
+                        if calendar(ui, theme, focus, &mut state.calendar, &calendar_labels) {
+                            *value = state.calendar.formatted();
+                            changed = true;
+                            close = true;
+                        }
+                        if ui.input(|input| input.key_pressed(Key::Escape)) {
+                            close = true;
+                        }
+                    });
+                });
+            if close {
+                state.open = false;
+            }
+        }
+    });
+    changed
+}
+
+/// Reads `TT.MM.JJJJ` into a calendar page, if the text is a real day.
+fn parse_dot_date(text: &str) -> Option<CalendarState> {
+    let mut parts = text.trim().split('.');
+    let day: u32 = parts.next()?.parse().ok()?;
+    let month: u32 = parts.next()?.parse().ok()?;
+    let year: i32 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !(1..=12).contains(&month) {
+        return None;
+    }
+    if day < 1 || day > days_in_month(year, month) {
+        return None;
+    }
+    Some(CalendarState::new(year, month, day))
+}
+
 /// Draws a labelled single line password field with masked input.
 pub fn password_field(
     ui: &mut Ui,
@@ -1271,5 +1411,21 @@ mod keyboard_confirm_tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod date_field_tests {
+    use super::parse_dot_date;
+
+    #[test]
+    fn parses_german_dates_and_rejects_partial_input() {
+        let date = parse_dot_date("24.12.2026").expect("date");
+        assert_eq!((date.year, date.month, date.day), (2026, 12, 24));
+        let date = parse_dot_date("1.2.2026").expect("date");
+        assert_eq!((date.year, date.month, date.day), (2026, 2, 1));
+        assert!(parse_dot_date("24.12").is_none());
+        assert!(parse_dot_date("31.02.2026").is_none());
+        assert!(parse_dot_date("").is_none());
     }
 }

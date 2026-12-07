@@ -77,12 +77,14 @@ fn invoice_input(contact_id: Uuid) -> InvoiceInput {
                 quantity_milli: 2_500,
                 unit_price_cents: 8_000,
                 tax_rate_bp: 1_900,
+                discount_bp: 0,
             },
             InvoiceItemInput {
                 description: "Material".to_string(),
                 quantity_milli: 1_000,
                 unit_price_cents: 1_250,
                 tax_rate_bp: 700,
+                discount_bp: 0,
             },
         ],
     }
@@ -221,6 +223,7 @@ fn updates_positions_status_and_dates() {
         quantity_milli: 3_000,
         unit_price_cents: 4_500,
         tax_rate_bp: 1_900,
+        discount_bp: 0,
     }];
     let updated = state.save_invoice(&changed).expect("invoice updates");
 

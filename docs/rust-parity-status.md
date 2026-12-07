@@ -31,10 +31,10 @@ Sie ergänzt die Detaildokumente:
 | Virtuelle Desktops und vollständige Task-Ansicht (Fenster je Desktop, Verschieben, Anlegen/Löschen/Umbenennen, `Ctrl+Alt+←/→`, `Ctrl+Shift+D`) | `rust-37`…`rust-40` |
 | Sperrbildschirm (Uhr, Datum, Avatar, Passwortfeld, Wiederherstellungs-Hinweis, Kontowechsel-Kacheln) | `rust-02` |
 | Ersteinrichtung: fünf Schritte (Willkommen, Konto, Erscheinungsbild, Apps, Abschluss), Sprachwahl, Kontotyp, Vorlagen, Passwortstärke, Swatches, Wallpaper-Upload | `rust-09` |
-| Command Palette, Toasts, gebündelte Source-Sans-3-Schriften, F11 / `Ctrl+K` / `Ctrl+L` / `Escape` | `docs/parity` (Command Palette light/dark ≥98 %) |
-| Fensterverwaltung mit gespeicherter Geometrie je Benutzer, 19 Launcher-Einträge als eigene Fenster | Tests in `crates/ui/src/desktop.rs` |
+| Command Palette als Spotlight-Suche: 672-Punkte-Karte 80 Punkte unter dem Rand, Kopfzeile mit Lupensymbol/rahmenlosem Feld/Strg-K-Chip, Zeilen mit farbiger Kachel, Titel, Beschreibung und Chip, genau eine Akzentauswahl, Fußzeile „↑↓ Navigieren · Enter Auswählen · Esc Schließen“ mit „SOCDOF Spotlight“, Leerzustand mit Begriff, Datensätze ab zwei Zeichen; Toasts, gebündelte Source-Sans-3-Schriften, F11 / `Ctrl+K` / `Ctrl+L` / `Escape` | `rust-85`, `docs/parity` (Command Palette light/dark ≥98 %) |
+| Fensterverwaltung mit gespeicherter Geometrie je Benutzer, 19 Launcher-Einträge als eigene Fenster; Modulfenster in der Referenzgröße (`app_window_rect`: 1140 × 750, min. 680 × 480, Rechner 380 × 560), Inhalt auf den Rahmen beschnitten | Tests in `crates/ui/src/desktop.rs`, `r101` |
 
-### Einstellungen (14 Sektionen)
+### Einstellungen (16 Sektionen)
 
 Anzeige, Allgemein, Zahlungen & Bankverbindung, Briefkopf, Sprache, Personalisierung, **Sound &
 Lautstärke**, Sicherheit, Sicherung, Benutzer, Rollen, Updates, Portable, Tastenkombinationen.
@@ -44,6 +44,17 @@ Lautstärke**, Sicherheit, Sicherung, Benutzer, Rollen, Updates, Portable, Taste
   Sektion ist entfernt. Text- und Auswahlfelder sind 34 Punkte hoch (Referenz `px-3 py-2
   text-xs`), die Suche in Benutzer/Rollen ebenso; im Telefonpanel stapeln die Feldpaare der
   Sektion Allgemein. Belege `settings-section-*-{desktop-light,desktop-dark,phone-light}.png`.
+- **Personalisierung & Farben** (2026-12-05): Hintergrundbild-Unschärfe 0–30 px mit den Presets der
+  Vorlage (0/6/14/24), Startmenü-Unschärfe 0–20 px, Taskbar-Tönung Standard/Akzent/Glas/Dunkel und
+  Schriftgröße 90–150 %; gespeichert in `native_personalization_settings_v1`, beim Start gelesen und
+  sofort angewandt. Die Schriftgröße skaliert die Textstile (`theme::apply_text_scale`), nicht den
+  egui-Zoom — ein Zoom verkleinert auch den Punktraum, im Browser schob er Taskbar und Fenster aus
+  dem Bild. Belege `r88-personalization-*.png`, `r88-start-menu-blur.png`.
+- **Werksreset** (2026-12-05): echte Sektion mit Rückfrage statt gedimmter Zeile; setzt Theme,
+  Skalierung, Nachtlicht, Such-/Kürzel-/Tray-Optionen, Ton und Personalisierung auf die Defaults der
+  Vorlage zurück und lässt Portable-Ordner und `location.json` stehen. Beleg `r88-reset-*.png`.
+- **Keine gedimmten Attrappen mehr** (2026-12-05): `NavEntry::Unavailable` und `unavailable_row`
+  gelöscht; „Verbindungen“, „Kalender“ und die Windows-Zeile gibt es nicht mehr als Eintrag.
 - **Sound & Lautstärke** (neu, 2026-11-27): Stummschalter, Master-Lautstärke mit Prozent-Pille,
   0 %/100 %-Enden, Schnellwahl 15/35/60/85/100 %, sofortiges Speichern, Telefon-Layout — `rust-41`.
 - Anzeige-Skalierung (75–200 %) wird validiert, gespeichert und auf egui angewendet; Nachtlicht ist
@@ -89,12 +100,32 @@ vCard, iCal, PDF/DOCX-Erzeugung, FatturaPA, Z-Bericht, Mahnwesen.
 Diese Module laufen, haben Tests und eigene Fenster, sind aber noch nicht Bild-für-Bild gegen die
 TS-Vorlage abgenommen:
 
-Dashboard, Kontakte, Produkte (inkl. Journal/Stock-Moves), Projekte, Flotte, Restaurant, Rechnungen
-(inkl. Vorlagen, Druck, E-Mail), Buchhaltung, Einkauf, POS/Kasse, Kalender, Benutzer, Editor,
-Textwerk, App Store, Support, Reports, Therapie.
+Produkte (inkl. Journal/Stock-Moves), Projekte, Flotte, Restaurant, Buchhaltung, Einkauf,
+POS/Kasse, Kalender, Benutzer, Editor, Textwerk, App Store, Support, Reports, Therapie.
 
 Für Dashboard, Rechnungen, Kontakte, Einstellungen und Command Palette liegen bereits TS/Rust-Paare
 mit ≥98 % Pixel-Übereinstimmung und ≥0,90 SSIM vor (`docs/parity`); die übrigen Modulpaare fehlen.
+
+**Runde 101 (2026-12-07)**: Die Modulfenster selbst sind jetzt so groß wie in der Vorlage
+(`openWindow`: 1140 × 750, mindestens 680 × 480, Rechner 380 × 560, zentriert mit 25-Punkt-Kaskade)
+statt 680 × 460; App Store, Einstellungen, Dashboard, Kontakte und Kalender zeigen dadurch ihre
+echten zweispaltigen Layouts. Der Fensterrumpf wird auf sein Inhaltsrechteck beschnitten, das
+Startmenü schließt beim Öffnen einer App, und die zehn Handbuch-Kapitel samt fünf Kategorien sind in
+allen vier Sprachen übersetzt (vorher standen dort rohe Katalogschlüssel). Belege
+`docs/artifacts/gui-parity/r101-*`.
+
+**Runde 102 (2026-12-07)**: Zwei Unterschiede aus den App-Bildern sind behoben — der Kalender
+öffnet den heutigen Monat statt des Monats der Beispieldaten (`AppointmentsState::default` liest
+`now_millis()`; Tests und Snapshot pinnen den Beispielmonat), und die Karte „Tageskalender &
+Agenda“ im Widgets-Modul nennt Wochentag und Monat in der Sprache der Oberfläche (vorher fest
+„Monday“/„DEC“). Die 88 Goldens sind vollständig neu erzeugt und geprüft (`--test visual` 2).
+
+**Runde 82 (2026-12-04)**: Dashboard und Kontakte sind paarweise aufgenommen (896/432, hell/dunkel,
+0 Konsolenfehler) und liegen auf dem Referenzaufbau (`docs/artifacts/gui-parity/r83-*`). Neu sind der
+echte Datumswähler (`controls::date_field`) im Rechnungsformular und im benutzerdefinierten Zeitraum
+sowie das Stammdaten-Hinweisband unter der Bedingung der Vorlage (Straße, PLZ/Ort und Steuer-ID oder
+IBAN). Bewusst offen: die Dashboard-Spalte „Letzte Lagerbuchungen“ (keine Datenquelle in
+`DashboardData`) und die kleinen Status-Icons der KPI-Fußzeilen.
 
 ## 3. Was noch offen ist
 
@@ -115,7 +146,9 @@ mit ≥98 % Pixel-Übereinstimmung und ≥0,90 SSIM vor (`docs/parity`); die üb
 - [ ] Benutzer-Avatare, Kontotyp-Anzeige, Wiederherstellungsfragen pro Benutzer
 - [ ] Eigene Sprachpakete / Sprachpaket-Import
 - [ ] Vollständiger System-Reset (destruktiver Reset aller Daten)
-- [ ] Google-Calendar-/iCal-Verbindungen (nur lokaler iCal-Export vorhanden)
+- [ ] Google-Calendar-/iCal-Verbindungen (nur lokaler iCal-Export vorhanden; die Navigationszeile der
+      Vorlage ist deshalb entfernt statt gedimmt stehen gelassen)
+- [ ] Schriftgröße 150 %: der Speichern-Knopf der Sektion liegt knapp unter dem Fensterrand
 
 ### Module
 
@@ -191,9 +224,10 @@ der Filter ist ein Substring der Szenen-ID.
 ## 6. Zahlen
 
 - 14 Einstellungs-Sektionen, 20 Launcher-Module (vollständig, `table` ist neu)
-- 2.782 i18n-Keys je Sprache (de/en/fr/es), `catalogue-keys.json` generiert
+- 3.079 i18n-Keys je Sprache (de/en/fr/es), `catalogue-keys.json` generiert
 - `cargo test -p socdof-core --lib`: 446 Tests, 0 Fehler
-- `cargo test -p socdof-ui --lib`: 476 Tests, 0 Fehler; `cargo test -p socdof-ui --test visual`: 2/2
+- `cargo test -p socdof-ui --lib`: 497 Tests, 0 Fehler; `cargo test -p socdof-ui --test visual`: 2/2;
+  `--test taskbar_menu`: 6/6
 - Telefon-Sweep: 1.464 Fälle (360/390/412/432 px × Light/Dark) ohne Überlauf
 - `cargo fmt --check` und `cargo clippy --all-targets -D warnings` sauber (2026-11-28)
 - Belege: `docs/artifacts/gui-parity/rust-01`…`rust-54`
@@ -990,3 +1024,361 @@ Werten.
 - **Offen**: Die funktionalen Lücken der Sektion bleiben (Werksreset, Monitor-Layout schreiben,
   Briefkopf in allen Renderern, echtes Nachtlicht); die Systemstatus-Karte der Referenz-Seitenleiste
   fehlt bewusst (kein Netzaufruf).
+
+## Rechnungsliste auf der gemeinsamen Werkzeugleiste (2026-12-03)
+- **Referenz**: `InvoicesModule.tsx` — Filtertabs, Suche, Vorlagen/Neu, Journal mit sieben Spalten und leerem Zustand.
+- **Fertig**: Gemeinsame `compact_toolbar` für Einstellungen und Rechnungen; Segmentfilter mit Zählern, Suche, Icon-Knöpfe, Journal-Kopf, Statusbadges, Fälligkeit, Aktionen, zentrierter Leerzustand; »Offen« statt »Versendet«.
+- **Belege**: `20-invoices.png` (leer), `21-invoices-list.png` (mit Daten), `22-invoice-detail.png`, `24-invoices-side-by-side.png`; alle 896 × 961, DPR 2, 0 Konsolenfehler.
+- **Grün**: `cargo fmt --check`, clippy ui `-D warnings`, `--lib invoices` 14, `--lib i18n` 12, `settings_parity` 9, `phone` 17, `visual` 2 (8 Rechnungs-Goldens bewusst neu), Knopf-Runde 45/45, `trunk build --release`.
+- **Offen**: XML-/FatturaPA-Import, Stammdaten-Hinweisband, Formularzeile bei 896.
+
+## Einkauf-Liste auf Referenzstand (2026-12-04)
+
+- **Hero**: Kachel, Titel „Einkauf & Beschaffung“ und Untertitel wie `PurchasesModule.tsx`, rechts die beiden
+  gestapelten Aktionen (orange „Nachbestellen (Amazon)“, violett „+ Neue Bestellung anlegen“); unter 560
+  Punkten rutschen die Aktionen unter den Text.
+- **Karten**: 2×2-Raster mit Beschriftung oben, farbigem Wert (neutral, Akzent, Erfolg, Warnung) und
+  Icon-Kachel rechts; unter 640 Punkten eine Karte je Zeile.
+- **Werkzeugleiste**: eine Karte mit Suchfeld und Status-Chips „Alle / Entwurf (n) / Bestellt (n) /
+  Geliefert (n)“, Zähler aus der ungefilterten Liste.
+- **Journal**: sieben Spalten (Nummer, Lieferant, Bestellt am, Lieferung, Brutto, Status, Aktionen), Badge je
+  Zeile, Bearbeiten- und Löschen-Symbol; leerer Filter zeigt Warenkorb-Icon und
+  „Keine Bestellungen in diesem Filter vorhanden.“
+- **Belege**: `target/auth-final/30-purchases.png`, `31-purchases-filter-empty.png`,
+  `32-purchases-side-by-side.png`; Rechnungsformular-Vergleich `25-invoice-form-side-by-side.png`.
+- **Offen**: Amazon-Kanal nicht angebunden, Lieferantenfilter der Vorlage nicht in der Leiste, Formularfelder
+  Datum/Betreff/Rabatt/SdI fehlen weiterhin im Rust-Entwurf.
+
+## Rechnungsformular und Einkauf nebeneinander (2026-12-04)
+
+- **Formular als Seite**: Das Rechnungsformular füllt jetzt das Rechnungsfenster wie `InvoicesModule.tsx` (Icon-Kachel, scrollender Körper, Aktionsleiste unten) statt eines zentrierten Modals über abgedunkelter Seite. Reihenfolge wie die Vorlage: Kunde, Datumszeile `TT.MM.JJJJ` (ISO wird beim Speichern akzeptiert), Betreffzeile, Positionen mit Rabattspalte, SdI-Karte, Notiz und Summen; unter 640 Punkten stapeln Positionskopf und SdI-Kopf, die Summen bleiben rechtsbündig.
+- **Einkauf**: Hero ohne Karte (24-Punkt-Icon links, 20-Punkt-Titel, Untertitel auf der Seite), beide Aktionen in jeder Breite gestapelt; KPI-Werte 18 Punkte, Icon-Kacheln 34 Punkte mit ihrer eigenen semantischen Tönung; Journal-Köpfe wie die Vorlage (`Bestell-Nr.`, `Bestelldatum`, `Liefertermin`, `Gesamt (Brutto)`, `Lieferant`) in de/en/fr/es.
+- **Belege**: `docs/artifacts/gui-parity/r82-purchases-{896,432}-{light,dark}.png` und `r82-invoice-form-{896,432}-{light,dark}.png` (TS links, Rust rechts), jeweils 0 Konsolenfehler.
+- **Grün**: `cargo fmt --all -- --check`, clippy `-p socdof-ui --all-targets -D warnings`, `--lib` 484, `--test forms` 8, `--test settings_parity` 9, `--test visual` 2 (24 Goldens bewusst neu: Einkauf, Rechnungen, Dashboard), `trunk build --release`, Vorschau `http://127.0.0.1:3001/rust/` 200.
+- **Offen**: dritter Fußknopf „Rechnung freigeben & Buchen (Post)“ braucht einen Buchungsschritt im Core; die Vorlage nutzt einen Datumswähler, Rust ein Textfeld; das Stammdaten-Hinweisband erscheint nur bei unvollständigem Profil.
+
+## Anmeldung, Browser-Leinwand und Wizard-Vorlieben (2026-12-05)
+
+- **Übergang**: Die Vorlage blendet ihre Anmeldeseite nur ein (`animate-fade-in`); der Rust-Host schob
+  dazwischen einen eigenen Bildschirm „Desktop wird vorbereitet“ (900 ms, Karte, Fortschrittsbalken). Er ist
+  ersatzlos weg: `auth::desktop_fade(ctx, theme, progress)` legt für `DESKTOP_TRANSITION_MS = 260` einen
+  Schleier über den Desktop, in `gallery.rs` und im Web-Host gleich lang. Vorschau-Szene `AuthTransition`,
+  `GalleryState::transition_preview`, der i18n-Key `desktop_preparing` (de/en/fr/es) und die Goldens
+  `chrome-transition-{light,dark}.txt` sind entfernt; Test `the_sign_in_fades_into_the_desktop` hält fest,
+  dass keine eigene Fläche gemalt wird.
+- **Leinwand**: `crates/web/src/lib.rs` setzt die CSS-Box der Leinwand bei jedem Frame auf `100%` zurück und
+  führt den Backing-Store über `ctx.pixels_per_point()` (Anzeige-Skalierung inklusive). eframe pinnt die Box
+  auf die Punktgröße des zuletzt vermessenen Frames; nach einer Größenänderung des Panels blieb sie stehen,
+  die App malte in der linken oberen Ecke und Klicks neben den Zielen. Die Einstellungen setzen den Zoom nur
+  noch, wenn er abweicht.
+- **Einrichtung**: `AuthState::create_account` speichert Sprache, Akzent und Darstellung zusätzlich als
+  Vorlieben des neuen Kontos. Bisher landeten sie nur im Firmenprofil; der Arbeitsbereich startete nach der
+  folgenden Anmeldung deshalb immer auf Deutsch.
+- **Live geprüft** (1440 × 900, DPR 1,5, Browser): Assistent → Konto → Anmeldung → Desktop füllt das Panel,
+  Startmenü öffnet, Suche `kont` filtert auf „Kontakte“, Enter öffnet die Kontakte-App, Escape führt zurück.
+  Belege `docs/artifacts/gui-parity/r84-{desktop3,startmenu3,search2,contacts}.png`.
+- **Grün**: `cargo fmt --all`, clippy `-p socdof-ui -p socdof-web --all-targets -D warnings`, `--lib` 486,
+  `--test desktop_chrome` 7, Katalog 3.020 Keys, `trunk build --release` (zig-Wrapper `target/wasm-cc.bat`
+  und `target/wasm-ar.bat`).
+- **Offen**: „Abmelden“ im Energie-Menü des Startmenüs reagierte im Vorschaufenster nicht auf die gefahrenen
+  Mausklicks (Hover und die übrigen Fußknöpfe schon) — der Pfad ist nur über Unit-/Gallery-Tests abgedeckt.
+  Die Vorlieben-Korrektur wurde nach diesem Lauf gebaut, ist also im ausgelieferten Bundle noch nicht
+  enthalten. Die Einstellungen sind in dieser Runde nicht Abschnitt für Abschnitt durchgeklickt.
+
+## Datenverwaltung und Portable-Version (2026-12-05)
+
+- **Ziel**: Datenordner in der Oberfläche wählen, Daten wirklich dorthin verschieben, beim nächsten Start
+  von dort lesen, ungültige oder nicht beschreibbare Pfade ohne Datenverlust abfangen.
+- **Neu im Core**: `crates/core/src/data_folder.rs` mit `validate_path_text` (leer, relativ, gleicher
+  Ordner), `check_target` (Schreibprobe), `migrate` (Kopieren in `.socdof-part-*`, Größenvergleich,
+  Umbenennen, erst dann Zeiger; bei Fehler Rücknahme) und dem Zeiger `location.json` im Standardordner.
+  `DataPaths` trägt `portable` und benutzt den Zeiger nur, wenn dort wirklich `SOCDOF.db` liegt.
+- **Oberfläche**: Der Abschnitt Portable zeigt den aktiven Datenordner mit Marke `Portable`/`Standard`,
+  ein Ordnerfeld, `Ordner wählen …`, `Daten dorthin verschieben` und `Speichern`; Meldungen für Arbeit,
+  Fehler und Erfolg stehen unter den Knöpfen. Nach einem erfolgreichen Verschieben steht der Schalter auf
+  an und der Ordner ist für den nächsten Start gemerkt.
+- **Browser**: `crates/web/src/storage.rs` legt je Ordner einen IndexedDB-Eintrag `folder:<pfad>` an, hält
+  den alten `sqlite`-Eintrag als Rückfall und schreibt den Zeiger erst, wenn IndexedDB den Schreibvorgang
+  bestätigt hat.
+- **Live belegt** (1440 × 900): `/SOCDOF` → `/Portable/SOCDOF` verschoben („Daten kopiert · 1 Datei“),
+  Marke springt auf Portable, nach Neuladen und erneuter Anmeldung liegen dieselben Daten im neuen Ordner;
+  relativer Pfad und fremder Ordner ohne Schreibrecht melden ihren Text und lassen den aktiven Ordner
+  stehen. Nach dem Neuladen nennt `localStorage` den Ordner `/Portable/SOCDOF-Daten` und IndexedDB hält
+  `folder:/SOCDOF`, `folder:/Portable/SOCDOF` und `folder:/Portable/SOCDOF-Daten` mit je 1 212 416 B –
+  die Anmeldung nach dem Neustart kam also aus dem verschobenen Ordner. Belege
+  `docs/artifacts/gui-parity/r86-portable-{active,moved,error}.png`.
+- **Grün**: `cargo fmt --all --check`, Clippy `-p socdof-ui -p socdof-core --all-targets -D warnings`,
+  `--lib` Core 456, `--lib` UI, Katalog 3.054 Keys, `trunk build --release`.
+- **Offen**: Der native Ordnerdialog (`rfd`) lässt sich in der Vorschau nicht bedienen; er ist über die
+  Core-Tests und den Desktop-Pfad abgedeckt. Der alte Ordner bleibt als Sicherung liegen, im Browser
+  verdoppelt das den IndexedDB-Platz.
+
+## Einstellungen: Anzeige und Ton wirklich wirksam (2026-12-05)
+
+- **Ziel**: Jede Einstellung soll sofort wirken, gespeichert werden und nach einem Neuladen wieder
+  angewandt sein — nicht nur gemalt, sondern wirklich benutzt.
+- **Anzeige**: Skalierung und Nachtlicht liegen in `native_display_settings_v1`. Vorher wandte sie nur
+  der native Vorschau-Host an, im Browser galten sie nur bei geöffnetem Display-Tab. Jetzt liest der
+  Host sie beim Start (`SettingsState::load_display_effects`) und setzt Zoom und Nachtlicht-Overlay in
+  jedem Frame — auf Anmeldebildschirm, Desktop und in den Einstellungen.
+- **Fehler dabei gefunden und behoben**: Die Leinwand nahm ihre Gerätegröße aus
+  `ctx.pixels_per_point()`. Dieser Faktor enthält den Zoom bereits, deshalb malte die App bei 125 % nur
+  80 % eines zu großen Canvas in die linke obere Ecke. `sync_canvas_size` nimmt jetzt
+  `window.devicePixelRatio()`; jede Skalierungsstufe füllt das Panel.
+- **Ton**: `crates/web/src/audio.rs` ist eine echte Web-Audio-Engine (ein wiederverwendeter Kontext,
+  880 Hz, 70 ms Ausblenden, Lautstärke aus den Kontovorlieben, stumm bei `sound_enabled = false`).
+  Klick beim Öffnen einer App und „Probehören“ im Sound-Tab; nativ bleibt der Knopf aus und der Hinweis
+  „kein Audio-Backend“ steht nur noch dort, wo er stimmt.
+- **Toter Schalter entfernt**: „Seitenleiste eingeklappt“ hatte keine Entsprechung in der Vorlage;
+  Schalter, Textschlüssel und vier Locale-Einträge sind gelöscht (Katalog 3 053).
+- **Live belegt** (1440 × 900): Skala 125 % und Nachtlicht gespeichert, Seite neu geladen — Anmelde-
+  bildschirm, Desktop und Einstellungen kommen mit 125 % und warmem Tint, Lautstärke 80 % und
+  „Aktiviert“ bleiben stehen, „Probehören“ startet einen Ton, Strg+K öffnet die Suche. Belege
+  `docs/artifacts/gui-parity/r87-settings-{display-saved,shortcuts,audio-after-reload,after-reload-login}.png`,
+  `r87-after-reload-desktop.png`, `r87-shortcut-ctrl-k.png`.
+- **Grün**: `cargo fmt --all --check`, Clippy UI/Core `-D warnings`, Clippy Web (wasm32) `-D warnings`,
+  `--lib` UI 491, Core 456, `--test settings_parity` 10, `trunk build --release`.
+- **Offen**: Personalisierung wie die Vorlage (Hintergrundbild-Effekte, Startmenü-Optik, Schriftgröße),
+  Werksreset, Monitor-Layout schreiben, Briefkopf in allen Renderern, Verbindungen & Kalender.
+
+## Runde 79 · Anmeldung führt in den Desktop (2026-12-06)
+
+- **Symptom**: Nach der Anmeldung — und genauso nach dem Entsperren eines automatisch gesperrten
+  Arbeitsplatzes — blieb die Konto-Karte „Angemeldet · Aktiv“ mit „Jetzt sperren“/„Abmelden“ stehen,
+  statt dass der Desktop erschien.
+- **Ursache**: `auth()` las die Ansicht des Bildes erst **nach** `tick_sign_in`, also dem Abschluss
+  der Anmeldung. Genau das Anmeldebild sprang damit auf `Unlocked` um und malte die Konto-Karte. Der
+  Desktop kam erst im nächsten Bild — und dieses Bild forderte niemand an: das native Fenster zeichnet
+  regulär erst nach 15 Sekunden neu, im Browser hängt es an Eingaben und Tab-Frames. Die Karte war
+  also der letzte gezeichnete Frame und blieb sichtbar.
+- **Fix**: Die Ansicht des Frames wird vor `tick_sign_in` genommen (und der Bild-Themewechsel benutzt
+  dieselbe Ansicht), damit ein fertiges Anmeldebild das Anmeldeformular zeichnet statt der Karte. Für
+  ein angemeldetes Konto überspringt `gallery()` die Karte (`takes_over_desktop`), fällt in denselben
+  Frame in den Desktop-Zweig und fordert `ctx.request_repaint()` an. Der Web-Host setzt einen
+  wiederhergestellten Zustand ohne Konto auf den Anmeldebildschirm zurück, statt eine Karte ohne Namen
+  zu malen.
+- **Tests**: `a_signed_in_session_paints_the_desktop_instead_of_the_account_card` und
+  `a_sign_in_that_finishes_in_the_frame_does_not_paint_the_account_card` (UI `--lib`) lesen die
+  gemalten Texte: Desktop-Icons vorhanden, „Angemeldet“ nicht.
+- **Live belegt** (Browser, `/rust/`): Anmeldung → sofort Desktop ohne Konto-Karte im Bild davor.
+  Belege `docs/artifacts/gui-parity/r89-login-before-signin.png`,
+  `r89-before-fix-signin-card.png` (Zustand vor dem Fix), `r89-after-signin-desktop.png` (nach dem Fix).
+- **Grün**: `cargo fmt --all --check`, Clippy UI/Web `-D warnings`, `--lib` UI 497, `--test
+  desktop_chrome` 7, `--test visual` 2 (Goldens unverändert), `--test settings_parity` 12,
+  `trunk build --release`.
+- **Offen**: Die Konto-Karte selbst bleibt als Snapshot-Szene (`Unlocked`) für die Belegbilder
+  bestehen; im laufenden Programm erscheint sie nicht mehr.
+
+## Leinwandgröße, Geräteskalierung und der Desktop (2026-12-06)
+
+- **Symptom**: Bei 1440 × 900 mit Geräteskalierung 2 stand nach einer Größenänderung der Vorschau ein
+  eingefrorenes, gestrecktes Bild: acht Icons in einer Spalte statt 2 × 6, keine Taskbar im sichtbaren
+  Bereich. Ein Klick oder eine neue Fenstergröße reparierte es, bis zur nächsten Änderung.
+- **Ursache**: Nicht das Layout, sondern der Host. Die Leinwand ist eine CSS-Box von `100 % × 100 %`;
+  der Browser setzt sie bei jeder Panel-, Split- oder Devtools-Änderung selbst neu, ohne ein
+  Fenster-`resize` auszulösen. eframe misst die Fläche aber nur, wenn es zeichnet — es zeichnete nicht,
+  also blieb die Bitmap der alten Größe über die neue Box gestreckt (und `ctx.screen_rect()` beschrieb
+  die alte Fläche). Genau der Zustand, den ein Nutzer als „Raster in falschen Spalten, Taskbar
+  daneben“ sieht.
+- **Fix**: `observe_canvas_size` in `crates/web/src/lib.rs` beobachtet die Box mit einem
+  `ResizeObserver` und stößt jeden Wechsel als `ctx.request_repaint()` an; `sync_canvas_size` gibt
+  zurück, ob der Backing-Store nachziehen musste, und der Host fordert dann ebenfalls sofort einen Frame
+  an. Damit liegen Fläche (`client × devicePixelRatio`), Punkte (`screen_rect`) und Gerätepixel im
+  selben Bild zusammen. Kein Sonderfall für eine Auflösung: jede Box-Änderung, jedes Panel, jede
+  Skalierung geht denselben Weg.
+- **Messbar von innen**: `publish_view` legt pro geändertem Frame `screen`, `pixelsPerPoint`, `zoom`,
+  `canvas`, `client` und `dpr` auf `window.socdofView`. Ein Screenshot des Vorschau-Panels skaliert auf
+  die Panelgröße und taugt nicht als Maß; die Zahlen aus der Seite schon.
+- **Gemessen** (Browser, `/rust/`, angemeldet als yYuri): 1440 × 900 DPR 2 → Screen 1440 × 900,
+  PPP 2, Canvas 2880 × 1800, Client 1440 × 900; 1280 × 800 DPR 2 → 1280 × 800 / 2 / 2560 × 1600;
+  720 × 520 DPR 2 → 720 × 520 / 2 / 1440 × 1040.
+- **Belege**: `docs/artifacts/gui-parity/r90-1440x900-dpr2-desktop.png` (Raster 2 × 6, Taskbar mit
+  Suche, Web-Vorschau, DE, Ton, Nachtlicht, Vollbild und Uhr vollständig), `-1280x800-dpr2-desktop.png`,
+  `-720x520-dpr2-desktop.png`, `-1440x900-dpr2-login.png` und `-720x520-dpr2-login.png`. Für die
+  Aufnahmen ist die Seite nur zum Abfotografieren per CSS-Transformation verkleinert — auf 70 % bei
+  1440 × 900 und auf 85 % bei 1280 × 800 —, weil das Vorschau-Panel nur 1280 × 720 CSS-Punkte zeigt;
+  720 × 520 wurde unskaliert aufgenommen. Die App rechnet dabei weiter mit der echten Größe (durch
+  `socdofView` belegt), nur die Anzeige ist kleiner — sonst schneidet der Screenshot die Taskbar ab.
+- **Grün**: `cargo fmt --all --check`, Clippy UI/Web `-D warnings`, `--lib` UI 497,
+  `--test desktop_chrome` 7, `--test visual` 2 (Goldens unverändert), `--test settings_parity` 12,
+  `trunk build --release`.
+- **Anmeldung live durchgeklickt**: Im Browser bei echter 1440 × 900-Fläche (kein CSS-Trick) das
+  Passwort eingegeben und abgeschickt. Nach dem Ladebild ist der **nächste gemalte Frame** der Desktop:
+  `socdof_parity()` meldet `signedIn: true`, 22 Regionen, das Raster in zwei Spalten (x = 24 und 128),
+  die Taskbar bei y = 859–891 innerhalb der 900 Punkte; `window.socdofView` meldet `screen 1440 × 900`
+  und `canvas = client × devicePixelRatio`. Der Host schloss die Anmeldung vorher erst im Anmelde-Zweig
+  ab und malte deshalb noch einen Frame des geleerten Formulars; `WebApp::update` ruft `tick_sign_in`
+  jetzt vor der Bildschirmwahl auf.
+- **Geräteskalierung erzwungen, Übergang bei DPR 2 gemessen**: Das Vorschaufenster des Editors meldet je
+  nach Monitor 2,0, 1,5 oder 1,0 — eine Messung „bei Skalierung 2“ ist damit nicht reproduzierbar.
+  `scripts/gui-parity/login-transition-capture.mjs` startet deshalb ein eigenes Chromium über Playwright,
+  pinnt die Metriken mit `Emulation.setDeviceMetricsOverride` (1440 × 900, `deviceScaleFactor: 2`) und
+  bricht ab, wenn `window.devicePixelRatio !== 2` ist; danach setzt es per echtem Mausklick ins
+  Passwortfeld und `keyboard.type` die Zugangsdaten und tastet `socdof_parity()` in jedem
+  `requestAnimationFrame` ab.
+  Gemessen (`target/login-transition-summary.json`, Lauf vom 6.12.): Start **und** nach der Anmeldung
+  `dpr 2`, `socdofView = { screen 1440 × 900, pixelsPerPoint 2, zoom 1, canvas 2880 × 1800,
+  client 1440 × 900 }`. Frame-Folge nach dem Absenden: `auth-window` × 2 (Formular, während der Klick
+  noch läuft) → `gate-empty` × 26 (Ladebild) → `desktop`. Danach **kein** `auth-window` mehr
+  (`formFramesAfterLoading: 0`): die geleerte Konto-Karte erscheint nicht erneut, und der Desktop braucht
+  genau **einen** Frame hinter dem Ladebild (`framesUntilDesktop: 1`). Desktop: `signedIn: true`,
+  22 Regionen, 8 Kacheln in zwei Spalten (x = 24 und 128, y = 24 … 604), Taskbar `start [12, 859, 36, 36]`,
+  `taskview [162, 859, 36, 36]`, `sound [1227, 863, 28, 28]`, `theme [1261, 863, 28, 28]`,
+  `fullscreen [1295, 863, 28, 28]` — Unterkanten 891 bzw. 895, also innerhalb der 900 Punkte.
+- **Belegdateien und ihr Verhältnis**: `docs/artifacts/gui-parity/r90-1440x900-dpr2-login-to-desktop.png`
+  ist die neue Aufnahme aus dem erzwungenen DPR-2-Durchlauf (2880 × 1800 Bildpunkte = 1440 × 900 Punkte
+  bei Verhältnis 2, ohne CSS-Transformation). `docs/artifacts/gui-parity/r90-1440x900-login-to-desktop.png`
+  ist die ältere Aufnahme desselben Übergangs aus dem Vorschaufenster; die Datei hat 2160 × 1350
+  Bildpunkte, also 1440 × 900 Punkte bei Verhältnis **1,5**. Sie bleibt als Zwischenstand liegen, belegt
+  den Übergang bei Skalierung 2 aber nicht.
+- **Offen**: Das native Fenster wurde nicht geprüft (dort gibt es kein Canvas-Resize, nur echte
+  Fenstergrößen); der Hook `window.socdofView` bleibt als Messhilfe im Web-Build.
+- **Desktop-Menüs und Taskleiste (2026-12-06)**: Drei Bedienelemente waren tot, obwohl der Code dafür
+  existierte. (1) Die Sprachwahl der Taskleiste setzte nur `shell.language_modal`; `draw_language_modal`
+  lief innerhalb der Schleife über die offenen Fenster — auf einem leeren Desktop erschien die Karte
+  deshalb nie. Der Aufruf steht jetzt hinter der Schleife, und `Escape` schließt die Karte. (2) Das
+  Wandpapier-Menü wird in `Order::Tooltip` gemalt und blieb über Startmenü, Befehlspalette, Task-Ansicht
+  und Sprachwahl stehen; seine Fläche fing die Klicks der Knöpfe darunter ab, was wie „die Taskleiste
+  tut nichts“ aussah. Ein Rechtsklick auf dem Wandpapier schließt jetzt zuerst alle Shell-Overlays, und
+  jedes offene Overlay schließt die Desktop-Menüs — zwei Menüs stehen nie übereinander. (3) Der
+  Lautsprecher war für jeden Host als nicht verfügbar gezeichnet, obwohl die Browser-Edition echten Ton
+  hat (`crates/web/src/audio.rs`). `DesktopAppearance` trägt jetzt `sound_available` und
+  `sound_enabled`; im Browser zeigt das Symbol den gespeicherten Zustand und ein Klick schaltet um
+  (`preferences.sound_enabled`, dieselbe Ablage wie der Ton-Abschnitt der Einstellungen). Das native
+  Fenster hat weiterhin kein Audio-Backend und zeigt den Lautsprecher deshalb als Status.
+- **Bellage**: Live im Browser (Playwright, 1440 × 900, DPR 2, echte Maus- und Tastaturereignisse)
+  geprüft: Sprachwahl öffnet auf leerem Desktop und schließt mit Escape, Startmenü verdrängt das
+  Kontextmenü, Lautsprecher wechselt zwischen stumm und grün. Bilder
+  `docs/artifacts/gui-parity/r91-desktop-menu-light.png`, `r91-desktop-menu-dark.png` und
+  `r91-language-picker.png`.
+- **Taskleisten-Fenstermenü und klickbare Overlays (2026-12-06)**: Der Rechtsklick auf einen
+  angehefteten Knopf zeigte gar kein Menü; die Menüs, die es gab, reagierten nicht auf Klicks.
+  (1) Die Taskleiste bekommt jetzt `taskbar_app_menu` mit `taskbar_menu_entries`: laufendes Fenster →
+  Wiederherstellen/Fokussieren, Minimieren, Schließen; geschlossene App → nur „App öffnen“. Das Menü
+  sitzt über der Leiste, verdeckt keinen Knopf und wird von `activate_pin`/`WindowManager` wirklich
+  ausgeführt. (2) Alle Overlay-Flächen (Taskleisten-Menü, Wandpapier-Menü, Ordner-Menü, Ordner-Dialog
+  samt Hintergrund, Task-Ansicht) malten in `Order::Tooltip`; solche Flächen sind nicht trefferfähig,
+  die Zeilen wurden gezeichnet, reagierten aber nie. Sie malen jetzt in `Order::Foreground`.
+  (3) Die Leiste löschte ihr Menü bei jedem Primärklick, also auch bei dem Klick auf eine Menüzeile
+  darüber; jetzt nur noch, wenn der Klick wirklich auf der Leiste landet. Menüzeilen melden ihr Rechteck
+  an den Parity-Hook (`menu-entry`), damit Tests und Sonden sie über ihre Beschriftung treffen.
+- **Beilage**: `--test taskbar_menu` (4 Tests) klickt mit echten egui-Ereignissen: Rechtsklick auf den
+  Pin, dann jede Aktion einmal, danach der Fensterzustand (minimiert, wieder fokussiert, geschlossen,
+  neu geöffnet); der Wandpapier-Eintrag öffnet die App; Escape, Wandpapier-Klick und Startmenü schließen
+  das Menü. Live im Browser (Playwright, echte Maus): Pin-Rechtsklick zeigt „App öffnen“, Escape
+  schließt, die Starttaste verdrängt das Menü, Wandpapier-Rechtsklick listet zehn Einträge, „Widgets“
+  öffnet die App. Bilder `docs/artifacts/gui-parity/r95-taskbar-menu-light.png`,
+  `r95-taskbar-menu-dark.png`, `r95-desktop-menu-light.png`, `r95-desktop-menu-dark.png` und
+  `r95-desktop-menu-entry.png`.
+- **Erledigt (2026-12-06, Runde 96)**: Der Browser-Host zeichnet keine Vollbilder mehr. Er ruft
+  `desktop_with_content` mit den `*_window`-Renderern der Module auf, behält den `WindowManager` über
+  die Frames und veröffentlicht `windows: [{app, title, minimized, active}]` im Parity-Hook. Ein
+  laufender Knopf bietet Fokussieren, Minimieren und Schließen, ein minimierter Wiederherstellen und
+  Schließen; jede Aktion ändert den Zustand. Das Menü kennt seine Höhe vorher und wird an der Oberkante
+  gesetzt, sitzt also im ersten sichtbaren Bild richtig. Escape verbraucht der Frame, solange das Menü
+  offen ist — vorher schloss dieselbe Taste zusätzlich das Modulfenster (dessen Escape heißt „zurück“).
+  Live gegen den Release-Build belegt (1440 × 900, DPR 2, echte Maus, hell und dunkel):
+  `r96-taskbar-window-light.png`, `r96-taskbar-running-menu-light.png`,
+  `r96-taskbar-minimized-light.png` und die drei dunklen Gegenstücke.
+- **Erledigt (2026-12-07, Runde 97)**: Rechtsklick auf eine Desktop-Kachel und auf eine
+  Startmenü-Kachel öffnet jetzt dasselbe App-Fenstermenü wie ein Taskleisten-Knopf — geschlossene App
+  → „App öffnen“, minimiert → Wiederherstellen/Schließen, sichtbar → Fokussieren/Minimieren/Schließen;
+  keine toten Einträge. Das Menü sitzt mit der Oberkante am Mauszeiger (geklemmt über der Leiste),
+  also im ersten Bild richtig. Startmenü-Kacheln melden `start-tile` an den Parity-Hook, das
+  Startmenü bleibt hinter der Karte offen und schließt beim Ausführen eines Eintrags.
+  Vollbild wirkt im Browser wirklich: `DesktopOutcome::toggle_fullscreen` aus Tray, Wandpapier-Menü,
+  Startmenü und Fensterkontrollen, im Web-Host über die Fullscreen-API (`false → true → false`
+  gemessen), weil der Web-Runner `ViewportCommand::Fullscreen` ignoriert. Der Desktop-Aufbau des
+  Web-Hosts wurde dabei neu geschrieben und mit beiden Sonden geprüft. Belege
+  `r97-tile-menu-{light,dark}.png`, `r97-start-tile-menu-light.png`.
+- **Erledigt (2026-12-07, Runde 98)**: „An Taskleiste anheften“ und „Von Taskleiste lösen“ verändern
+  die Leiste wirklich; die feste `PINNED_TASKBAR`-Tabelle ist nur noch Startzustand, `ShellState`
+  trägt die Pin-Liste, und der Web-Host speichert sie im `DesktopLayout` (`taskbar_pins`), die Leiste
+  zeichnet aus dieser Liste. „Vom Desktop entfernen“ blendet die Kachel über eine Versteck-Liste aus
+  (`IconGrid::hide`, `DesktopLayout::hidden_icons`); eine verborgene Kachel bietet im Startmenü-Menü
+  „Zum Desktop hinzufügen“ statt einer zweiten Entfernen-Zeile. Der Upload-Eintrag des Wandpapier-Menüs
+  öffnet den Browser-Dateidialog (`image/*`), dekodiert das Bild und speichert es als Konto-Hintergrund;
+  Abbruch lässt das bisherige Bild stehen. Dabei kam ein echter Web-Host-Fehler ans Licht: eine
+  normale Anmeldung rief nie `apply_user_session` auf, weil `tick_sign_in` vor dem Zweig fertig wird —
+  Vorlieben, Hintergrund und Layout wurden nach dem Anmelden also nie geladen. `begin_session` startet
+  die Sitzung jetzt beim Übergang (Wizard-Wahl, Vorlieben, Layout) und läuft pro Anmeldung einmal.
+  Live belegt (Playwright, echte Maus, Reload-Runden): Anheften → Knopf in der Leiste → Reload → bleibt;
+  Ablösen → Knopf weg → Reload → bleibt weg; Entfernen → Kachel weg → Reload → bleibt weg, über das
+  Startmenü zurückgeholt; Upload → Hintergrundbild blau sichtbar → Reload → bleibt (Hash 6b90e8f2 →
+  6d94e382), Abbruch → unverändert. Alle Taskleisten-Knöpfe (Start, Task-Ansicht, Theme, Ton, Vollbild),
+  der Sprachchip und jeder Eintrag des Wandpapier-Menüs (Widgets, Haftnotiz, Task-Ansicht, Ordner,
+  Anordnen, Raster, Vollbild, App Store, Einstellungen) ändern messbar etwas. Belege
+  `r98-tile-menu-{light,dark}.png`.
+- **Erledigt (2026-12-07, Runde 99)**: „+ Neuer Ordner“ ist reload-fest: der Web-Host lädt
+  `DesktopLayout.folders` beim Sitzungsstart (Dateien folgen über `folder_id`) und speichert die
+  Liste bei `folders_changed`; nach dem Reload mit erneuter Anmeldung steht der Ordner da und die
+  hochgeladene Datei liegt im selben Ordner. Das Ordnermenü hat „Vom Desktop entfernen“; verborgene
+  IDs reisen in `DesktopLayout.hidden_folders`, der Desktop malt die Kachel nicht mehr, und das
+  Wandpapier-Menü bietet „Verborgene Ordner einblenden“ nur bei verborgener Kachel an (kein Eintrag
+  ohne Ziel). Ziehen und Anordnen speichern jetzt `icon_positions`; die Kachel kehrt nach dem Reload
+  auf ihre Zelle zurück. Fenstergeometrie bleibt bewusst Sitzungssache: ein Browser-Reload startet
+  ohne offene Fenster, es gibt also kein sichtbares Versprechen, das brechen könnte. Neue
+  Parity-Ziele: `folder`, `folder-tab`, `asset`, `modal-button`. Live belegt (echte Maus,
+  Reload-Runden): Ordner anlegen → Kachel erscheint → Reload → da; Datei in den Ordner → Dateien-Tab
+  zeigt sie → Reload → im selben Ordner; Ordner verstecken → Reload → bleibt weg → Wandpapier-Menü
+  holt ihn zurück; gezogene Kachel → Reload → gleiche Zelle. Runde-98-Sonde weiter grün. Belege
+  `r99-folder-{created,file,file-reloaded}.png`.
+- **Erledigt (2026-12-07, Runde 100)**: Ein reiner Browser-Reload ohne Passwort bleibt in derselben
+  Sitzung: der Host legt das Token der angemeldeten Registerkarte in `sessionStorage` und setzt es
+  über `AuthState::resume` fort (aktives Token, aktives Konto, `touch_session`); Sperren/Abmelden
+  löscht es. Damit gilt auf reinem Reload: angelegter Ordner samt Datei wieder da, verborgener Ordner
+  bleibt weg, ein vollständig aufgelöster Ordnerbestand bleibt leer (kein Startzustand, kein
+  Default-Ordner, kein Ordner-Eintrag im Wandpapier-Menü). Die Desktop-Steuerleiste wurde mit echter
+  Maus durchgeklickt: Minimieren minimiert das aktive Fenster, Vollbild wechselt in den Browser-
+  Vollbild und zurück, das X beendet die App am Shutdown-Screen, ein Reload startet sie in derselben
+  Sitzung wieder. Fenstergröße/-position bleiben Sitzungssache, und kein sichtbares Angebot verspricht
+  ihre Fortdauer (der Desktop öffnet nach einem Reload keine Fenster).
+- **Offen**: Das native Fenster ist von Hand zu prüfen (es speichert Pins, Versteck-Liste und Ordner
+  im selben Layout); Fenstergeometrie im Browser bleibt absichtlich ungespeichert.
+- **Erledigt (2026-12-07, Runde 103)**: Die neun Einzel-Apps sind jetzt jede für sich gegen ihre
+  Vorlage geprüft — jede als natives Bild gerendert und mit dem TS-Modul verglichen. Gefunden und
+  an der Wurzel behoben: **Produkte** zeigten fünf der zehn Spalten der Vorlage; die Liste läuft
+  jetzt über die volle Fensterbreite (Name, Artikelnummer, Kategorie, Einkaufspreis,
+  Verkaufspreis, Marge, Bestand, Status), Beträge rechtsbündig wie in `ProductsModule.tsx`, und die
+  Währung kommt aus dem Firmenprofil statt aus einem festen `€`. **Buchhaltung** zeigt das Journal
+  über die volle Breite. **Berichte** schrieb `0.00 h` in der deutschen Oberfläche (jetzt `0,00 h`,
+  englisch weiter `0.00 h`), die Rechnungstabelle stand in einer schmalen Spalte (jetzt volle
+  Breite, Brutto rechtsbündig) und der Bildschirm zeigte trotz drei Rechnungen nur Nullen, weil er
+  mit der Uhr des Rechners neu lädt und die Beispieldaten aus dem 30-Tage-Fenster fallen, sobald
+  der Tag weiterläuft — die Uhr ist für Vorschau und Goldens jetzt festgelegt, die Szene legt die
+  Beispielrechnungen an, und das Bild zeigt wieder 410,25 € Brutto und 1,50 h. **Projekte,
+  Flotte und Restaurant** schrieben Beträge und Stunden mit Punkt (`0.00 €`, `0.0 h`); sie nutzen
+  jetzt denselben deutschen Betragsformatierer wie Rechnungen und Kasse und ein sprachabhängiges
+  Stundenformat (`5,4 h` / `5.4 h`). **Rechnungen, Kasse, Einkauf und Einstellungen** entsprechen
+  ohne Änderung der Vorlage (Belege unten). Offen bleibt der **App Store**: die Vorlage beginnt mit
+  einem Farbverlaufs-Hero samt drei Kennzahlen und schaltet zwischen „Alle Apps“ und „App-Pakete“
+  um, mit einem Paket-Katalog dahinter; die Rust-App zeigt nur die Modulliste — deshalb steht der
+  App Store jetzt auf `teilweise`. Belege (hell und dunkel):
+  `docs/artifacts/gui-parity/r103-{invoices,products,pos,purchases,accounting,reports,app-store,settings-general,projects}-{light,dark}.png`;
+  Goldens bewusst neu: `light|dark-{de,en,fr,es}-reports.txt`; Prüfläufe: `cargo fmt --all -- --check`,
+  Clippy `-p socdof-ui --all-targets -D warnings`, `--lib` 501, `--test visual` 2 (Update und Prüfung).
+- **Offen**: App-Store-Hero und App-Pakete, Produktbild und die Spalten „An Kunden vergeben“ und
+  „Aktionen“ der Produktliste; das Browser-Bundle bleibt auf dem Stand von Runde 101 (kein
+  wasm-C-Compiler für `sqlite-wasm-rs` auf dieser Maschine).
+- **Erledigt (2026-12-07, Runde 104)**: Die beiden offenen Lücken aus Runde 103 sind geschlossen.
+  Der **App Store** beginnt jetzt mit dem farbigen Kopffeld der Vorlage (dunkles Indigo-Feld, mittlerer Ton des Referenzverlaufs)
+  samt Titel, Beschreibung und den drei Kennzahlen Apps, Aktiv und
+  Pakete — die Zahlen kommen aus dem geladenen Modulkatalog und dem Paketkatalog, nicht aus
+  festen Werten. Darunter schaltet `Alle Apps (20)` / `App-Pakete (4)` um; die Suche filtert beide
+  Listen, jede hat einen eigenen Leerzustand. Vier App-Pakete (Schule, Handel/ERP, Gastronomie,
+  Office) liegen im Core, zeigen je Modul den echten Zustand (`Kalender · Aktiv`), den Fortschritt
+  `3 / 5` und schalten mit `Paket installieren` die inaktiven, lizenzierten Module über `set_active`
+  ein — gesperrte und Systemmodule bleiben außen vor, die Änderung landet sofort in Desktop und
+  Dashboard. Die **Artikelliste** trägt jetzt die zehn Spalten der Vorlage: Miniatur (Emoji-Kachel),
+  Name, Artikelnummer, Kategorie, Einkaufspreis, Verkaufspreis, Marge, Bestand, „An Kunden
+  vergeben" und eine Aktionsspalte mit Bearbeiten, Bestand buchen, Duplizieren und Löschen.
+  „An Kunden vergeben" zählt die Einheiten der echten Kassiervorgänge (die Referenz zählt
+  Rechnungspositionen; die Rust-Rechnungsposition hat noch keinen Produktbezug), Beträge bleiben
+  rechtsbündig und deutsch. 28 neue Texte in vier Sprachen (Katalog 3.154); neue Tests für Paket-
+  Installation, Paketfilter und die Kundenzuordnung; der App-Store-Check der visuellen Suite prüft
+  den neuen Aufbau über den Tab `Alle Apps (20)`. Belege (hell und dunkel)
+  `docs/artifacts/gui-parity/r104-{products,app-store,app-store-bundles}-{light,dark}.png`;
+  keine Golden-Datei geändert. Prüfläufe: `cargo fmt --all -- --check`, Clippy
+  `-p socdof-ui --all-targets -D warnings`, `--lib` 504, `--test visual` 2 (Update und Prüfung).
+- **Offen**: App-Store-Kartenaktionen je Modul („Öffnen", „An Desktop anheften", „An Taskleiste
+  anheften") und „Ordner aus Paket anlegen"; Produktbild als Datei statt Emoji.

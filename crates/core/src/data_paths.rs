@@ -23,6 +23,8 @@ pub struct DataPaths {
     pub database: PathBuf,
     /// Whether the path was explicitly selected rather than using the platform default.
     pub custom: bool,
+    /// Whether the folder comes from the portable pointer of the settings screen.
+    pub portable: bool,
 }
 
 impl DataPaths {
@@ -60,6 +62,7 @@ impl DataPaths {
                 data_dir,
                 database,
                 custom: true,
+                portable: false,
             });
         }
 
@@ -68,14 +71,30 @@ impl DataPaths {
                 database: data_dir.join(DATABASE_FILE_NAME),
                 data_dir,
                 custom: true,
+                portable: false,
             });
         }
 
         let data_dir = default_root.join(DATA_DIRECTORY_NAME);
+        // A pointer written by the portable settings screen wins over the platform default. It is
+        // only honoured while its folder still holds the database, so an unplugged drive or a
+        // deleted folder returns to the default data instead of opening an empty store.
+        if let Some(portable_dir) = crate::data_folder::read_location(&data_dir) {
+            let database = portable_dir.join(DATABASE_FILE_NAME);
+            if database.is_file() {
+                return Ok(Self {
+                    data_dir: portable_dir,
+                    database,
+                    custom: true,
+                    portable: true,
+                });
+            }
+        }
         Ok(Self {
             database: data_dir.join(DATABASE_FILE_NAME),
             data_dir,
             custom: false,
+            portable: false,
         })
     }
 }
@@ -189,6 +208,41 @@ mod tests {
         let error =
             DataPaths::resolve(args(&["--data-dir"]), PathBuf::from("unused"), None).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn the_portable_pointer_is_used_when_its_folder_holds_the_database() {
+        let root = std::env::temp_dir().join(format!(
+            "socdof-paths-{}-{}",
+            std::process::id(),
+            crate::now_millis()
+        ));
+        let default_dir = root.join(DATA_DIRECTORY_NAME);
+        let portable_dir = root.join("stick/SOCDOF");
+        std::fs::create_dir_all(&portable_dir).unwrap();
+        std::fs::write(portable_dir.join(DATABASE_FILE_NAME), b"db").unwrap();
+        crate::data_folder::write_location(&default_dir, &portable_dir).unwrap();
+
+        let paths = DataPaths::resolve(args(&[]), root.clone(), None).unwrap();
+        assert_eq!(paths.data_dir, portable_dir);
+        assert_eq!(paths.database, portable_dir.join(DATABASE_FILE_NAME));
+        assert!(paths.custom);
+        assert!(paths.portable);
+    }
+
+    #[test]
+    fn a_pointer_without_its_database_falls_back_to_the_default_folder() {
+        let root = std::env::temp_dir().join(format!(
+            "socdof-paths-missing-{}-{}",
+            std::process::id(),
+            crate::now_millis()
+        ));
+        let default_dir = root.join(DATA_DIRECTORY_NAME);
+        crate::data_folder::write_location(&default_dir, &root.join("unplugged")).unwrap();
+
+        let paths = DataPaths::resolve(args(&[]), root.clone(), None).unwrap();
+        assert_eq!(paths.data_dir, default_dir);
+        assert!(!paths.portable);
     }
 
     #[test]

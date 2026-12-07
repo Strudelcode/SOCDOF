@@ -11,7 +11,7 @@
 //! Views are list, detail and form. Every control registers in the shared [`FocusState`], every
 //! visible string comes from the catalogue and all painting uses the design tokens.
 
-use egui::{Align, Context, Layout, RichText, Vec2};
+use egui::{Align, Align2, Context, Layout, Rect, RichText, Rounding, Sense, Stroke, Vec2};
 use socdof_core::date;
 use socdof_core::domain::contact::{Contact, ContactKind};
 use socdof_core::domain::product::Product;
@@ -21,15 +21,16 @@ use socdof_core::store::Store;
 use uuid::Uuid;
 
 use crate::components::{
-    badge, button, card, empty_state, form_columns, kpi_cards, modal, search_field_reserved,
-    toolbar, ButtonVariant, Tone, FORM_STACK_WIDTH,
+    badge, button, card, form_columns, icon_button, modal, search_field_reserved, table_cell,
+    table_columns, ButtonVariant, Tone, FORM_STACK_WIDTH,
 };
 use crate::controls::{select, text_field, PopupState};
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
+use crate::icons::Icon;
 use crate::purchase_sheet::{self, PurchaseActions, PurchaseSheet, SheetData};
 use crate::theme::Theme;
-use crate::tokens::{FONT_SMALL, FONT_TITLE};
+use crate::tokens::{with_alpha, FONT_SMALL, FONT_TITLE};
 
 /// Fixed timestamp of the sample orders, shared with the other module fixtures.
 pub const SAMPLE_NOW_MS: i64 = crate::dashboard::SAMPLE_NOW_MS;
@@ -331,6 +332,8 @@ pub struct PurchasesKpi {
     pub open: usize,
     /// Fully received orders.
     pub received: usize,
+    /// Orders still in the draft state.
+    pub draft: usize,
     /// Suppliers known to the store.
     pub suppliers: usize,
 }
@@ -341,6 +344,7 @@ impl PurchasesKpi {
         let mut volume = Money::ZERO;
         let mut open = 0;
         let mut received = 0;
+        let mut draft = 0;
         for order in orders {
             // `po.status !== 'draft'` of the reference: cancelled orders still count towards the
             // procurement volume, drafts never do.
@@ -350,6 +354,7 @@ impl PurchasesKpi {
             match order.status {
                 PurchaseOrderStatus::Ordered => open += 1,
                 PurchaseOrderStatus::Received => received += 1,
+                PurchaseOrderStatus::Draft => draft += 1,
                 _ => {}
             }
         }
@@ -357,6 +362,7 @@ impl PurchasesKpi {
             volume,
             open,
             received,
+            draft,
             suppliers,
         }
     }
@@ -377,6 +383,8 @@ pub struct PurchasesState {
     pub products: Vec<Product>,
     /// Selected supplier filter; `None` shows every supplier.
     pub vendor_filter: Option<Uuid>,
+    /// Selected status filter; `None` shows every status.
+    pub status_filter: Option<PurchaseOrderStatus>,
     /// Index into the filter list, `0` meaning every supplier.
     pub vendor_choice: usize,
     /// Selected order, shown by the detail view.
@@ -403,6 +411,7 @@ pub struct PurchasesState {
     pub back: bool,
     loaded_query: String,
     loaded_vendor: Option<Uuid>,
+    loaded_status: Option<PurchaseOrderStatus>,
     reload: bool,
 }
 
@@ -415,6 +424,7 @@ impl Default for PurchasesState {
             vendors: Vec::new(),
             products: Vec::new(),
             vendor_filter: None,
+            status_filter: None,
             vendor_choice: 0,
             selected: None,
             view: PurchasesView::List,
@@ -429,6 +439,7 @@ impl Default for PurchasesState {
             back: false,
             loaded_query: String::new(),
             loaded_vendor: None,
+            loaded_status: None,
             reload: true,
         }
     }
@@ -445,6 +456,7 @@ impl PurchasesState {
         if !self.reload
             && self.loaded_query == self.query
             && self.loaded_vendor == self.vendor_filter
+            && self.loaded_status == self.status_filter
         {
             return Ok(());
         }
@@ -466,9 +478,15 @@ impl PurchasesState {
                     .map(|vendor| order.vendor_id == vendor)
                     .unwrap_or(true)
             })
+            .filter(|order| {
+                self.status_filter
+                    .map(|status| order.status == status)
+                    .unwrap_or(true)
+            })
             .collect();
         self.loaded_query = self.query.clone();
         self.loaded_vendor = self.vendor_filter;
+        self.loaded_status = self.status_filter;
         self.reload = false;
         Ok(())
     }
@@ -492,6 +510,12 @@ impl PurchasesState {
             .and_then(|id| self.vendors.iter().position(|contact| contact.id == id))
             .map(|index| index + 1)
             .unwrap_or(0);
+        self.reload = true;
+    }
+
+    /// Restricts the list to one status; `None` shows every status.
+    pub fn filter_status(&mut self, status: Option<PurchaseOrderStatus>) {
+        self.status_filter = status;
         self.reload = true;
     }
 
@@ -936,210 +960,569 @@ fn list_view(
     state: &mut PurchasesState,
     now: i64,
 ) {
-    let subtitle = format!(
-        "{} · {}",
-        texts.count("count_orders", state.orders.len()),
-        texts.get("purchases_subtitle"),
-    );
-    screen_header(
-        ui,
-        theme,
-        texts,
-        focus,
-        state,
-        texts.get("purchases_title"),
-        &subtitle,
-    );
-    ui.add_space(8.0);
-    messages(ui, theme, texts, state);
-    ui.add_space(6.0);
-
-    let kpi = state.kpi;
-    let orders_unit = texts.get("purchases_orders_unit");
-    let vendors_unit = texts.get("purchases_vendors_unit");
-    kpi_cards(
-        ui,
-        theme,
-        &[
-            (
-                texts.get("purchases_kpi_volume").to_string(),
-                money("€", kpi.volume),
-            ),
-            (
-                texts.get("purchases_kpi_ordered").to_string(),
-                format!("{} {orders_unit}", kpi.open),
-            ),
-            (
-                texts.get("purchases_kpi_received").to_string(),
-                format!("{} {orders_unit}", kpi.received),
-            ),
-            (
-                texts.get("purchases_kpi_suppliers").to_string(),
-                format!("{} {vendors_unit}", kpi.suppliers),
-            ),
-        ],
-    );
-
-    ui.add_space(12.0);
     let mut create = false;
-    // The vendor filter reads the vendor list; the actions borrow the filter state, the search
-    // closure only the query, so the two closures keep disjoint field borrows.
-    let vendors = state.vendors.clone();
-    let vendor_filter = &mut state.vendor_filter;
-    let reload = &mut state.reload;
-    toolbar(
-        ui,
-        focus,
-        420.0,
-        |ui, focus, reserve| {
+    let mut reorder = false;
+    hero(ui, theme, texts, focus, &mut create, &mut reorder);
+    if create {
+        state.start_new(now);
+        return;
+    }
+    if reorder {
+        state.status = Some("purchases_reorder_unavailable");
+    }
+    ui.add_space(10.0);
+    messages(ui, theme, texts, state);
+    ui.add_space(8.0);
+
+    kpi_grid(ui, theme, texts, state.kpi);
+    ui.add_space(4.0);
+
+    let mut filter = state.status_filter;
+    let mut filtered = false;
+    let labels = [
+        texts.get("purchases_filter_all").to_string(),
+        format!(
+            "{} ({})",
+            texts.get("purchases_status_draft"),
+            state.kpi.draft
+        ),
+        format!(
+            "{} ({})",
+            texts.get("purchases_status_ordered"),
+            state.kpi.open
+        ),
+        format!(
+            "{} ({})",
+            texts.get("purchases_status_received"),
+            state.kpi.received
+        ),
+    ];
+    let values = [
+        None,
+        Some(PurchaseOrderStatus::Draft),
+        Some(PurchaseOrderStatus::Ordered),
+        Some(PurchaseOrderStatus::Received),
+    ];
+    let mut reserve = 0.0;
+    for label in &labels {
+        reserve += ui
+            .painter()
+            .layout_no_wrap(
+                label.clone(),
+                egui::FontId::proportional(FONT_SMALL),
+                theme.palette.text,
+            )
+            .size()
+            .x
+            + 28.0
+            + ui.spacing().item_spacing.x;
+    }
+    crate::chrome::compact_toolbar(ui, theme, |ui| {
+        // The reference stacks the search above the status chips on phone widths; side by side the
+        // chips would squeeze the input until its placeholder is cut.
+        let stacked = ui.available_width() < crate::components::TOOLBAR_STACK_WIDTH;
+        if stacked {
             search_field_reserved(
                 ui,
                 theme,
                 focus,
                 &mut state.query,
                 texts.get("purchases_search"),
-                reserve,
+                0.0,
             );
-        },
-        |ui, focus| {
-            let mut names: Vec<String> = vec![texts.get("purchases_all_vendors").to_string()];
-            names.extend(vendors.iter().map(contact_label));
-            let labels: Vec<&str> = names.iter().map(String::as_str).collect();
-            let previous = state.vendor_choice;
-            select(
-                ui,
-                theme,
-                focus,
-                &mut state.vendor_filter_popup,
-                "purchase-vendor-filter",
-                &mut state.vendor_choice,
-                &labels,
-            );
-            if state.vendor_choice != previous {
-                let vendor = state
-                    .vendor_choice
-                    .checked_sub(1)
-                    .and_then(|index| vendors.get(index))
-                    .map(|contact| contact.id);
-                *vendor_filter = vendor;
-                *reload = true;
+            ui.add_space(6.0);
+        }
+        ui.horizontal_wrapped(|ui| {
+            if !stacked {
+                search_field_reserved(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.query,
+                    texts.get("purchases_search"),
+                    reserve,
+                );
             }
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("purchases_new"),
-                ButtonVariant::Primary,
-            )
-            .activated
-            {
-                create = true;
+            for (index, label) in labels.iter().enumerate() {
+                if filter_chip(
+                    ui,
+                    theme,
+                    focus,
+                    FILTER_IDS[index],
+                    label,
+                    filter == values[index],
+                ) && filter != values[index]
+                {
+                    filter = values[index];
+                    filtered = true;
+                }
             }
-        },
-    );
-    if create {
-        state.start_new(now);
-        return;
+        });
+    });
+    if filtered {
+        state.filter_status(filter);
     }
 
     ui.add_space(12.0);
-    if state.orders.is_empty() {
-        let searching = !state.query.trim().is_empty() || state.vendor_filter.is_some();
-        card(ui, theme, |ui| {
-            if searching {
-                empty_state(
-                    ui,
-                    theme,
-                    texts.get("purchases_no_results"),
-                    texts.get("purchases_no_results_hint"),
-                );
-            } else {
-                empty_state(
-                    ui,
-                    theme,
-                    texts.get("purchases_empty_title"),
-                    texts.get("purchases_empty_hint"),
-                );
-            }
-        });
-        return;
-    }
-
     let mut chosen = None;
-    let stacked = ui.available_width() < FORM_STACK_WIDTH;
+    let mut edit = None;
+    let mut delete = None;
     card(ui, theme, |ui| {
-        if stacked {
-            for order in &state.orders {
-                if button(ui, theme, focus, &order.number, ButtonVariant::Ghost).activated {
-                    chosen = Some(order.id);
-                }
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(contact_name(&state.vendors, order.vendor_id));
-                    ui.label(format_date(order.order_date));
-                    ui.label(
-                        order
-                            .expected_at
-                            .map(format_date)
-                            .unwrap_or_else(|| "—".to_string()),
-                    );
-                    ui.label(money(&order.currency_symbol, order.total_gross()));
-                    badge(
-                        ui,
-                        theme,
-                        texts.get(status_key(order.status)),
-                        status_tone(order.status),
-                    );
-                });
-                ui.add_space(6.0);
-            }
-            return;
-        }
-        egui::Grid::new("socdof-purchases-table")
-            .num_columns(6)
-            .spacing(egui::vec2(16.0, 8.0))
-            .show(ui, |ui| {
-                for key in [
+        ui.set_min_width(ui.available_width());
+        let narrow = ui.available_width() < 700.0;
+        let widths = table_columns(
+            ui.available_width(),
+            &[0.17, 0.21, 0.12, 0.12, 0.13, 0.14, 0.11],
+            12.0,
+        );
+        if !narrow {
+            ui.horizontal(|ui| {
+                for (index, key) in [
                     "purchases_col_number",
                     "purchases_col_vendor",
                     "purchases_col_date",
                     "purchases_col_expected",
                     "purchases_col_total",
                     "purchases_col_status",
-                ] {
-                    ui.label(
-                        RichText::new(texts.get(key))
-                            .size(FONT_SMALL)
-                            .strong()
-                            .color(theme.palette.text_muted),
-                    );
-                }
-                ui.end_row();
-                for order in &state.orders {
-                    if button(ui, theme, focus, &order.number, ButtonVariant::Ghost).activated {
-                        chosen = Some(order.id);
-                    }
-                    ui.label(contact_name(&state.vendors, order.vendor_id));
-                    ui.label(format_date(order.order_date));
-                    ui.label(
-                        order
-                            .expected_at
-                            .map(format_date)
-                            .unwrap_or_else(|| "—".to_string()),
-                    );
-                    ui.label(money(&order.currency_symbol, order.total_gross()));
-                    badge(
-                        ui,
-                        theme,
-                        texts.get(status_key(order.status)),
-                        status_tone(order.status),
-                    );
-                    ui.end_row();
+                    "purchases_col_actions",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    table_cell(ui, widths[index], |ui| {
+                        ui.label(
+                            RichText::new(texts.get(key).to_uppercase())
+                                .size(FONT_SMALL)
+                                .strong()
+                                .color(theme.palette.text_muted),
+                        );
+                    });
                 }
             });
+            ui.separator();
+        }
+        if state.orders.is_empty() {
+            ui.add_space(20.0);
+            ui.vertical_centered(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
+                Icon::Cart.draw(
+                    ui.painter(),
+                    Rect::from_center_size(rect.center(), Vec2::splat(38.0)),
+                    with_alpha(theme.palette.text_muted, 110),
+                    1.6,
+                );
+                ui.add_space(8.0);
+                let message = if state.query.trim().is_empty() && state.status_filter.is_none() {
+                    texts.get("purchases_empty_title")
+                } else {
+                    texts.get("purchases_empty_filter")
+                };
+                ui.label(
+                    RichText::new(message)
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                ui.add_space(20.0);
+            });
+        } else if narrow {
+            for order in &state.orders {
+                egui::Frame::none()
+                    .fill(theme.palette.surface_muted)
+                    .stroke(Stroke::new(1.0_f32, theme.palette.border))
+                    .rounding(Rounding::same(10.0))
+                    .inner_margin(egui::Margin::same(12.0))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            if button(ui, theme, focus, &order.number, ButtonVariant::Ghost)
+                                .activated
+                            {
+                                chosen = Some(order.id);
+                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    badge(
+                                        ui,
+                                        theme,
+                                        texts.get(status_key(order.status)),
+                                        status_tone(order.status),
+                                    );
+                                },
+                            );
+                        });
+                        ui.label(
+                            RichText::new(contact_name(&state.vendors, order.vendor_id))
+                                .size(FONT_SMALL)
+                                .family(crate::theme::semibold())
+                                .color(theme.palette.text),
+                        );
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} · {}",
+                                    format_date(order.order_date),
+                                    order
+                                        .expected_at
+                                        .map(format_date)
+                                        .unwrap_or_else(|| "—".to_string())
+                                ))
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if icon_button(
+                                        ui,
+                                        theme,
+                                        focus,
+                                        Icon::Trash,
+                                        texts.get("purchases_delete"),
+                                    )
+                                    .activated
+                                    {
+                                        delete = Some(order.id);
+                                    }
+                                    if icon_button(
+                                        ui,
+                                        theme,
+                                        focus,
+                                        Icon::Edit,
+                                        texts.get("purchases_edit"),
+                                    )
+                                    .activated
+                                    {
+                                        edit = Some(order.id);
+                                    }
+                                    ui.label(
+                                        RichText::new(money(
+                                            &order.currency_symbol,
+                                            order.total_gross(),
+                                        ))
+                                        .size(FONT_SMALL)
+                                        .strong(),
+                                    );
+                                },
+                            );
+                        });
+                    });
+                ui.add_space(8.0);
+            }
+        } else {
+            for order in &state.orders {
+                ui.horizontal(|ui| {
+                    table_cell(ui, widths[0], |ui| {
+                        if button(ui, theme, focus, &order.number, ButtonVariant::Ghost).activated {
+                            chosen = Some(order.id);
+                        }
+                    });
+                    table_cell(ui, widths[1], |ui| {
+                        ui.label(contact_name(&state.vendors, order.vendor_id));
+                    });
+                    table_cell(ui, widths[2], |ui| {
+                        ui.label(format_date(order.order_date));
+                    });
+                    table_cell(ui, widths[3], |ui| {
+                        ui.label(
+                            order
+                                .expected_at
+                                .map(format_date)
+                                .unwrap_or_else(|| "—".to_string()),
+                        );
+                    });
+                    table_cell(ui, widths[4], |ui| {
+                        ui.label(
+                            RichText::new(money(&order.currency_symbol, order.total_gross()))
+                                .strong(),
+                        );
+                    });
+                    table_cell(ui, widths[5], |ui| {
+                        badge(
+                            ui,
+                            theme,
+                            texts.get(status_key(order.status)),
+                            status_tone(order.status),
+                        );
+                    });
+                    table_cell(ui, widths[6], |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            if icon_button(
+                                ui,
+                                theme,
+                                focus,
+                                Icon::Edit,
+                                texts.get("purchases_edit"),
+                            )
+                            .activated
+                            {
+                                edit = Some(order.id);
+                            }
+                            if icon_button(
+                                ui,
+                                theme,
+                                focus,
+                                Icon::Trash,
+                                texts.get("purchases_delete"),
+                            )
+                            .activated
+                            {
+                                delete = Some(order.id);
+                            }
+                        });
+                    });
+                });
+            }
+        }
     });
     if let Some(id) = chosen {
         state.select(id);
+    } else if let Some(id) = edit {
+        state.selected = Some(id);
+        state.start_edit();
+    } else if let Some(id) = delete {
+        state.selected = Some(id);
+        state.confirm_delete = true;
     }
+}
+
+fn hero(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    create: &mut bool,
+    reorder: &mut bool,
+) {
+    let app = crate::chrome::app_chrome("purchases");
+    crate::parity::record(
+        "header",
+        &format!("{}|{}", app.slug, texts.get("purchases_title")),
+        ui.available_rect_before_wrap(),
+    );
+    let reorder_label = texts.get("purchases_reorder").to_string();
+    let create_label = format!("+ {}", texts.get("purchases_new"));
+    // The reference hero is not a card: title and subtitle sit on the page, the two actions
+    // stack on the right (`PurchasesModule.tsx`).
+    {
+        ui.set_min_width(ui.available_width());
+        if ui.available_width() < crate::components::TOOLBAR_STACK_WIDTH {
+            hero_text(ui, theme, texts, app);
+            ui.add_space(10.0);
+            ui.vertical(|ui| {
+                if button(ui, theme, focus, &reorder_label, ButtonVariant::Warning).activated {
+                    *reorder = true;
+                }
+                ui.add_space(6.0);
+                if button(ui, theme, focus, &create_label, ButtonVariant::Primary).activated {
+                    *create = true;
+                }
+            });
+            ui.add_space(14.0);
+            return;
+        }
+        let reserve = ui
+            .painter()
+            .layout_no_wrap(
+                create_label.clone(),
+                egui::FontId::proportional(crate::tokens::FONT_BODY),
+                theme.palette.text,
+            )
+            .size()
+            .x
+            .max(
+                ui.painter()
+                    .layout_no_wrap(
+                        reorder_label.clone(),
+                        egui::FontId::proportional(crate::tokens::FONT_BODY),
+                        theme.palette.text,
+                    )
+                    .size()
+                    .x,
+            )
+            + 28.0
+            + 8.0;
+        ui.horizontal(|ui| {
+            let text_width = (ui.available_width() - reserve).max(160.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(text_width, 0.0),
+                Layout::top_down(Align::Min),
+                |ui| hero_text(ui, theme, texts, app),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.vertical(|ui| {
+                    if button(ui, theme, focus, &reorder_label, ButtonVariant::Warning).activated {
+                        *reorder = true;
+                    }
+                    ui.add_space(6.0);
+                    if button(ui, theme, focus, &create_label, ButtonVariant::Primary).activated {
+                        *create = true;
+                    }
+                });
+            });
+        });
+        ui.add_space(14.0);
+    }
+}
+
+fn hero_text(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, app: crate::chrome::AppChrome) {
+    ui.horizontal(|ui| {
+        let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
+        app.icon
+            .draw(ui.painter(), icon_rect, theme.accent_text(), 1.7);
+        ui.add_space(6.0);
+        ui.add(
+            egui::Label::new(
+                RichText::new(texts.get("purchases_title"))
+                    .size(20.0)
+                    .family(crate::theme::semibold())
+                    .color(theme.palette.text),
+            )
+            .wrap(true),
+        );
+    });
+    ui.add_space(4.0);
+    ui.add(
+        egui::Label::new(
+            RichText::new(texts.get("purchases_subtitle"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        )
+        .wrap(true),
+    );
+}
+
+fn kpi_grid(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, kpi: PurchasesKpi) {
+    let orders_unit = texts.get("purchases_orders_unit");
+    let vendors_unit = texts.get("purchases_vendors_unit");
+    let stats = [
+        (
+            texts.get("purchases_kpi_volume").to_string(),
+            money("€", kpi.volume),
+            theme.palette.text,
+            Icon::Chart,
+            theme.accent.base,
+        ),
+        (
+            texts.get("purchases_kpi_ordered").to_string(),
+            format!("{}\u{2002}{orders_unit}", kpi.open),
+            theme.accent_text(),
+            Icon::Package,
+            theme.accent.base,
+        ),
+        (
+            texts.get("purchases_kpi_received").to_string(),
+            format!("{}\u{2002}{orders_unit}", kpi.received),
+            theme.palette.success,
+            Icon::Check,
+            theme.palette.success,
+        ),
+        (
+            texts.get("purchases_kpi_suppliers").to_string(),
+            format!("{}\u{2002}{vendors_unit}", kpi.suppliers),
+            theme.palette.warning,
+            Icon::Building,
+            theme.palette.warning,
+        ),
+    ];
+    if ui.available_width() < FORM_STACK_WIDTH {
+        for stat in &stats {
+            stat_card(ui, theme, stat);
+            ui.add_space(8.0);
+        }
+        return;
+    }
+    for row in stats.chunks(2) {
+        ui.columns(2, |columns| {
+            for (index, stat) in row.iter().enumerate() {
+                stat_card(&mut columns[index], theme, stat);
+            }
+        });
+        ui.add_space(10.0);
+    }
+}
+
+fn stat_card(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    stat: &(String, String, egui::Color32, Icon, egui::Color32),
+) {
+    let (label, value, color, icon, icon_color) = stat;
+    card(ui, theme, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new(label.to_uppercase())
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                ui.add_space(2.0);
+                ui.label(RichText::new(value).size(18.0).strong().color(*color));
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+                ui.painter().rect(
+                    rect,
+                    egui::Rounding::same(12.0),
+                    with_alpha(*icon_color, 14),
+                    egui::Stroke::NONE,
+                );
+                icon.draw(
+                    ui.painter(),
+                    Rect::from_center_size(rect.center(), Vec2::splat(17.0)),
+                    *icon_color,
+                    1.7,
+                );
+            });
+        });
+    });
+}
+
+/// Stable parity ids of the four status chips, in the order they are drawn.
+const FILTER_IDS: [&str; 4] = ["all", "draft", "ordered", "received"];
+
+fn filter_chip(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    key: &str,
+    label: &str,
+    selected: bool,
+) -> bool {
+    let id = ui.next_auto_id();
+    let focused = focus.register(id);
+    let font = egui::FontId::proportional(FONT_SMALL);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font.clone(), theme.palette.text);
+    let size = Vec2::new(galley.size().x + 28.0, 32.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if response.clicked() {
+        focus.set_focus(Some(id));
+    }
+    let activated = response.clicked() || focus.activate(id);
+    let color = if selected {
+        theme.palette.accent_on
+    } else {
+        theme.palette.text
+    };
+    let fill = if selected {
+        theme.accent.base
+    } else if response.hovered() || focused {
+        theme.accent.light
+    } else {
+        theme.palette.surface_muted
+    };
+    ui.painter()
+        .rect(rect, egui::Rounding::same(16.0), fill, egui::Stroke::NONE);
+    ui.painter()
+        .text(rect.center(), Align2::CENTER_CENTER, label, font, color);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, label));
+    crate::parity::record("purchase-filter", key, rect);
+    activated
 }
 
 fn detail_view(
@@ -2133,6 +2516,20 @@ mod tests {
         state.refresh(&store).expect("refresh");
         assert!(state.orders.is_empty());
         assert_eq!(state.kpi, kpi);
+    }
+
+    #[test]
+    fn filters_the_list_by_status_and_shows_the_empty_hint() {
+        let (store, mut state, texts) = seeded();
+        state.filter_status(Some(PurchaseOrderStatus::Cancelled));
+        state.refresh(&store).expect("filter");
+        assert!(state.orders.is_empty());
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("purchases_empty_filter")));
+
+        state.filter_status(None);
+        state.refresh(&store).expect("clear");
+        assert_eq!(state.orders.len(), 3);
     }
 
     #[test]

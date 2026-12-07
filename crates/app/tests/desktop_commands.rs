@@ -89,6 +89,7 @@ fn desktop_commands_create_summarize_and_cancel_pos_receipts() {
                 quantity_milli: 1_000,
                 unit_price_cents: 500,
                 tax_rate_bp: 1900,
+                discount_bp: 0,
             }],
         })
         .expect("receipt is saved");

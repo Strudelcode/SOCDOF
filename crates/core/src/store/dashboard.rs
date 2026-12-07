@@ -33,6 +33,10 @@ pub struct DashboardCounts {
     pub inventory_retail: Money,
     /// Appointments in the next seven days that are neither done nor cancelled.
     pub upcoming_appointments: i64,
+    /// Gross cash-register sales over all stored receipts.
+    pub pos_sales: Money,
+    /// Stored cash-register receipts.
+    pub pos_count: i64,
 }
 
 impl Default for DashboardCounts {
@@ -44,6 +48,8 @@ impl Default for DashboardCounts {
             inventory_cost: Money::ZERO,
             inventory_retail: Money::ZERO,
             upcoming_appointments: 0,
+            pos_sales: Money::ZERO,
+            pos_count: 0,
         }
     }
 }
@@ -176,6 +182,10 @@ pub fn counts(conn: &Connection, now: i64) -> CoreResult<DashboardCounts> {
         |row| row.get(0),
     )?;
 
+    // Cash-register revenue is period independent, like `totalPosRevenue` in the reference.
+    let pos_orders = crate::store::pos_orders::list(conn)?;
+    let pos_sales: Money = pos_orders.iter().map(|order| order.total_gross()).sum();
+
     Ok(DashboardCounts {
         contacts,
         products,
@@ -183,6 +193,8 @@ pub fn counts(conn: &Connection, now: i64) -> CoreResult<DashboardCounts> {
         inventory_cost: Money::from_cents(inventory_cost),
         inventory_retail: Money::from_cents(inventory_retail),
         upcoming_appointments,
+        pos_sales,
+        pos_count: pos_orders.len() as i64,
     })
 }
 
@@ -339,11 +351,14 @@ mod tests {
             currency_symbol: "€".to_string(),
             note: None,
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Beratung".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(cents),
                 tax_rate_bp: 0,
+                discount_bp: 0,
             }],
         };
 

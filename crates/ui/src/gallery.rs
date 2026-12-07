@@ -30,8 +30,8 @@ use crate::controls::{
 };
 use crate::dashboard::{dashboard, DashboardAction, DashboardData, DashboardState};
 use crate::desktop::{
-    desktop_with_content, work_area, AppId, DesktopFrame, DesktopIcon, IconGrid, Window,
-    WindowManager,
+    desktop_with_content, work_area, AppId, DesktopAppearance, DesktopFrame, DesktopIcon, IconGrid,
+    Window, WindowManager,
 };
 use crate::editor::{editor as editor_screen, seed_documents, EditorState};
 use crate::fleet::{fleet, FleetState};
@@ -599,8 +599,6 @@ pub struct GalleryState {
     pub auth: AuthState,
     /// Whether the authentication screen is shown instead of the gallery.
     pub auth_open: bool,
-    /// Progress of the "preparing the desktop" overlay, `None` outside of previews.
-    pub transition_preview: Option<f32>,
     /// Database backing the UI; in-memory for gallery fixtures and persistent for the desktop host.
     pub store: Store,
 }
@@ -706,6 +704,9 @@ impl GalleryState {
         // Display scaling and night-light are global native-window preferences. Load only
         // this small record at startup; hydrate users, roles and other settings lazily on open.
         settings_state.refresh_display_preferences(&store)?;
+        // Personalisation (wallpaper blur, start menu, taskbar, font scale) paints the desktop, so
+        // it has to be known before the first frame, not only after the settings screen opened.
+        settings_state.load_personalization(&store)?;
         let auth_state = if seed_demo_data {
             AuthState::signed_in(&store, "admin", "Socdof2026!", now_millis())?
         } else {
@@ -832,7 +833,6 @@ impl GalleryState {
             therapie_open: false,
             auth: auth_state,
             auth_open: !seed_demo_data,
-            transition_preview: None,
             store,
         })
     }
@@ -994,8 +994,11 @@ impl GalleryState {
                     egui::Pos2::ZERO,
                     egui::Vec2::new(1280.0, 800.0),
                 ));
-                let rect =
-                    crate::desktop::default_window_rect(area, self.desktop_windows.windows().len());
+                let rect = crate::desktop::app_window_rect(
+                    area,
+                    app,
+                    self.desktop_windows.windows().len(),
+                );
                 self.desktop_windows
                     .open(Window::new(app, title, rect), now);
                 self.desktop_open = true;
@@ -1011,8 +1014,11 @@ impl GalleryState {
                     egui::Pos2::ZERO,
                     egui::Vec2::new(1280.0, 800.0),
                 ));
-                let rect =
-                    crate::desktop::default_window_rect(area, self.desktop_windows.windows().len());
+                let rect = crate::desktop::app_window_rect(
+                    area,
+                    app,
+                    self.desktop_windows.windows().len(),
+                );
                 self.desktop_windows
                     .open(Window::new(app, title, rect), now);
                 self.desktop_open = true;
@@ -1150,6 +1156,8 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
     state.focus.begin_frame(ctx);
     let theme = state.theme();
     theme.apply(ctx);
+    // `Personalisierung & Farben`: the font scale grows the text of the whole shell.
+    crate::theme::apply_text_scale(ctx, state.settings.font_scale_factor());
     let texts = state.texts.clone();
     let now = now_millis();
 
@@ -1182,17 +1190,27 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             let _ = state.auth.run_pending_import(&state.store);
         }
         let was_unlocked = state.auth.view == crate::auth::AuthView::Unlocked;
-        auth(
-            ctx,
-            &theme,
-            &texts,
-            &mut state.focus,
-            &mut state.auth,
-            &state.store,
-            now,
-        );
-        if let Some(progress) = state.transition_preview {
-            crate::auth::desktop_transition(ctx, &theme, &texts, progress);
+        // A signed-in account belongs on the desktop, never on the account card: the hand-over is
+        // painted in this same frame. Painting the card first left it on screen until the next
+        // input on hosts that do not request a follow-up frame right away (the native window waits
+        // up to fifteen seconds for one), so a finished sign-in or unlock looked stuck.
+        let takes_over_desktop = was_unlocked && state.auth.user.is_some();
+        if !takes_over_desktop {
+            auth(
+                ctx,
+                &theme,
+                &texts,
+                &mut state.focus,
+                &mut state.auth,
+                &state.store,
+                now,
+            );
+        }
+        // A sign-in can finish in this very frame. The account card of that state is never painted;
+        // asking for the next frame right away hands the screen to the desktop instead of waiting
+        // for the host's idle repaint (fifteen seconds in the native window).
+        if state.auth.view == crate::auth::AuthView::Unlocked && state.auth.user.is_some() {
+            ctx.request_repaint();
         }
         // The wizard collects language, appearance, accent and layout; apply them immediately
         // and persist the account preferences so they survive the next application start.
@@ -1328,6 +1346,10 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                         })
                         .collect::<Vec<_>>();
                     state.shell.folders.restore(folders);
+                    state
+                        .shell
+                        .folders
+                        .restore_hidden(layout.hidden_folders.iter().cloned());
                     let assets = layout.assets.iter().map(|asset| {
                         crate::desktop::StorageAsset::from_persisted(
                             &asset.id,
@@ -1343,6 +1365,19 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                         .shell
                         .storage
                         .restore(assets, &layout.storage_location);
+                    // The bar and the desktop grid follow the stored layout: pinned apps keep
+                    // their order, hidden tiles stay hidden until they are added back.
+                    if let Some(pins) = layout.taskbar_pins.as_ref() {
+                        state.shell.taskbar_pins = pins
+                            .iter()
+                            .filter_map(|slug| state.desktop_icons.app_by_slug(slug))
+                            .collect();
+                    }
+                    for slug in &layout.hidden_icons {
+                        if let Some(app) = state.desktop_icons.app_by_slug(slug) {
+                            state.desktop_icons.hide(app);
+                        }
+                    }
                     state.shell.task_view.restore(
                         layout
                             .virtual_desktops
@@ -1374,8 +1409,13 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             state.auth_open = false;
             state.auth.back = false;
         }
-        state.focus.finish_frame();
-        return;
+        if takes_over_desktop {
+            // Fall through: the desktop paints the screen of this very frame.
+            ctx.request_repaint();
+        } else {
+            state.focus.finish_frame();
+            return;
+        }
     }
 
     if state.desktop_open {
@@ -1389,6 +1429,15 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
         let outcome = desktop_with_content(
             ctx,
             DesktopFrame {
+                appearance: DesktopAppearance {
+                    wallpaper_blur: state.settings.wallpaper_blur(),
+                    start_menu_blur: state.settings.start_menu_blur(),
+                    taskbar_tint: state.settings.taskbar_tint(),
+                    // The desktop shell has no audio output yet, so the speaker stays a status
+                    // button there; the browser edition toggles the stored preference.
+                    sound_available: false,
+                    sound_enabled: false,
+                },
                 theme: &theme,
                 texts: &texts,
                 shell: &mut state.shell,
@@ -1760,6 +1809,8 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             || outcome.window_layout_changed
             || outcome.folders_changed
             || outcome.task_view_changed
+            || outcome.taskbar_pins_changed
+            || outcome.hidden_icons_changed
             || storage_changed
         {
             if let Some(user_id) = state.auth.user.as_ref().map(|user| user.id) {
@@ -1792,7 +1843,26 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                             // every window is captured with the strip.
                             capture_native_windows(&mut layout, &state.desktop_windows);
                         }
+                        if outcome.taskbar_pins_changed {
+                            layout.taskbar_pins = Some(
+                                state
+                                    .shell
+                                    .taskbar_pins
+                                    .iter()
+                                    .map(|app| app.as_str().to_owned())
+                                    .collect(),
+                            );
+                        }
+                        if outcome.hidden_icons_changed {
+                            layout.hidden_icons = state
+                                .desktop_icons
+                                .hidden()
+                                .iter()
+                                .map(|app| app.as_str().to_owned())
+                                .collect();
+                        }
                         if outcome.folders_changed {
+                            layout.hidden_folders = state.shell.folders.hidden_ids();
                             layout.folders = state
                                 .shell
                                 .folders
@@ -1944,6 +2014,9 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                     state.dashboard.back = false;
                     state.purchases_open = true;
                 }
+                DashboardAction::OpenStock => {
+                    let _ = state.open_desktop_app(AppId::new("stock"), now_millis());
+                }
                 DashboardAction::OpenPos => {
                     state.dashboard_open = false;
                     state.dashboard.back = false;
@@ -1956,6 +2029,16 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                     state.appointments.view = crate::appointments::AppointmentsView::Month;
                     state.appointments.back = false;
                     state.appointments_open = true;
+                }
+                DashboardAction::OpenInvoices => {
+                    state.dashboard_open = false;
+                    state.dashboard.back = false;
+                    state.invoices_open = true;
+                }
+                DashboardAction::OpenProducts => {
+                    state.dashboard_open = false;
+                    state.dashboard.back = false;
+                    state.products_open = true;
                 }
                 DashboardAction::OpenSettings => {
                     state.dashboard_open = false;
@@ -4827,6 +4910,93 @@ mod tests {
             AppId::new("users")
         );
         assert!(!state.desktop_windows.is_open(AppId::new("settings")));
+    }
+
+    #[test]
+    fn a_signed_in_session_paints_the_desktop_instead_of_the_account_card() {
+        let ctx = crate::theme::headless_context();
+        let mut state = GalleryState::new(Language::De, Appearance::Dark, "indigo").expect("state");
+        // A restored sign-in: the account is already signed in while the gate is still the
+        // current screen. The next frame has to be the desktop, not the account card.
+        state.auth_open = true;
+        state.desktop_open = false;
+        state.shell.onboarding.finish();
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(1.0),
+            ..Default::default()
+        };
+        let output = ctx.run(input, |ctx| gallery(ctx, &mut state));
+
+        assert!(!state.auth_open, "the gate stayed in front of the desktop");
+        assert!(state.desktop_open, "the desktop did not take over");
+        let texts = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            texts.iter().any(|text| text == "Einstellungen"),
+            "the frame did not paint the desktop icons: {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|text| text == "Angemeldet"),
+            "the frame painted the signed-in account card: {texts:?}"
+        );
+    }
+
+    #[test]
+    fn a_sign_in_that_finishes_in_the_frame_does_not_paint_the_account_card() {
+        let ctx = crate::theme::headless_context();
+        let mut state = GalleryState::new(Language::De, Appearance::Dark, "indigo").expect("state");
+        let now = now_millis();
+        state.auth.sign_out(&state.store, now).expect("signed out");
+        state.auth_open = true;
+        state.desktop_open = false;
+        state.shell.onboarding.finish();
+        state.auth.username = "admin".to_string();
+        state.auth.password = "Socdof2026!".to_string();
+        // The loading screen already elapsed, so this frame performs the real login.
+        state.auth.begin_sign_in(now - 5_000);
+
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(1.0),
+            ..Default::default()
+        };
+        let output = ctx.run(input.clone(), |ctx| gallery(ctx, &mut state));
+        assert_eq!(state.auth.view, crate::auth::AuthView::Unlocked);
+        let texts = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            !texts.iter().any(|text| text == "Angemeldet"),
+            "the frame painted the signed-in account card: {texts:?}"
+        );
+
+        // The next frame is the desktop; the card is skipped for a signed-in account.
+        let output = ctx.run(input.clone(), |ctx| gallery(ctx, &mut state));
+        assert!(!state.auth_open);
+        assert!(state.desktop_open);
+        let texts = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(texts.iter().any(|text| text == "Einstellungen"));
     }
 
     #[test]

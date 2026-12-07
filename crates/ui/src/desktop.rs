@@ -692,6 +692,8 @@ impl DesktopIcon {
 pub struct IconGrid {
     icons: Vec<DesktopIcon>,
     selected: usize,
+    /// Apps hidden from the desktop grid (`Vom Desktop entfernen`).
+    hidden: std::collections::BTreeSet<AppId>,
 }
 
 /// Breakpoint below which the desktop switches to the compact icon grid (`grid-cols-3`).
@@ -746,7 +748,11 @@ pub fn compact(desktop: Rect) -> bool {
 impl IconGrid {
     /// Builds a grid and assigns every icon a free cell in reading order.
     pub fn new(icons: Vec<DesktopIcon>) -> Self {
-        let mut grid = Self { icons, selected: 0 };
+        let mut grid = Self {
+            icons,
+            selected: 0,
+            hidden: std::collections::BTreeSet::new(),
+        };
         let mut taken = std::collections::BTreeSet::new();
         for icon in &mut grid.icons {
             let mut cell = (icon.cell.0, icon.cell.1.min(ICON_ROWS - 1));
@@ -794,6 +800,45 @@ impl IconGrid {
         if !self.icons.is_empty() {
             self.selected = index.min(self.icons.len() - 1);
         }
+    }
+
+    /// Whether the app's tile is hidden from the desktop.
+    pub fn is_hidden(&self, app: AppId) -> bool {
+        self.hidden.contains(&app)
+    }
+
+    /// Hides the app's tile; the start menu keeps listing it, so it can be added back.
+    ///
+    /// Returns whether the desktop changed.
+    pub fn hide(&mut self, app: AppId) -> bool {
+        if self.index_of(app).is_none() || !self.hidden.insert(app) {
+            return false;
+        }
+        // Keep the selection on a visible icon, so the focus ring cannot land on a hidden tile.
+        if self.is_hidden(self.icons[self.selected].app) {
+            if let Some(index) = self.icons.iter().position(|icon| !self.is_hidden(icon.app)) {
+                self.selected = index;
+            }
+        }
+        true
+    }
+
+    /// Shows a hidden app's tile again. Returns whether the desktop changed.
+    pub fn show(&mut self, app: AppId) -> bool {
+        self.hidden.remove(&app)
+    }
+
+    /// Apps currently hidden from the desktop grid, in slug order.
+    pub fn hidden(&self) -> Vec<AppId> {
+        self.hidden.iter().copied().collect()
+    }
+
+    /// Resolves a persisted slug to the app id of a known icon.
+    pub fn app_by_slug(&self, slug: &str) -> Option<AppId> {
+        self.icons
+            .iter()
+            .find(|icon| icon.app().as_str() == slug)
+            .map(|icon| icon.app())
     }
 
     /// Index of an app, if it has an icon.
@@ -1071,6 +1116,8 @@ pub const FOLDER_NAME_MAX: usize = 64;
 #[derive(Debug, Clone, Default)]
 pub struct FolderSet {
     folders: Vec<DesktopFolder>,
+    /// Folder ids hidden from the desktop (`Vom Desktop entfernen` on a folder tile).
+    hidden: std::collections::BTreeSet<String>,
     open: Option<String>,
     context: Option<(String, Pos2)>,
     menu: Option<Pos2>,
@@ -1088,6 +1135,38 @@ impl FolderSet {
     /// Folders in creation order.
     pub fn folders(&self) -> &[DesktopFolder] {
         &self.folders
+    }
+
+    /// Hides a folder tile from the desktop; the folder and its files stay in the layout.
+    ///
+    /// Returns whether the desktop changed.
+    pub fn hide(&mut self, id: &str) -> bool {
+        if !self.folders.iter().any(|folder| folder.id == id) {
+            return false;
+        }
+        self.hidden.insert(id.to_owned())
+    }
+
+    /// Shows every hidden folder tile again. Returns whether anything changed.
+    pub fn show_all(&mut self) -> bool {
+        let changed = !self.hidden.is_empty();
+        self.hidden.clear();
+        changed
+    }
+
+    /// Whether the folder tile is hidden from the desktop.
+    pub fn is_hidden(&self, id: &str) -> bool {
+        self.hidden.contains(id)
+    }
+
+    /// Whether any folder tile is hidden.
+    pub fn any_hidden(&self) -> bool {
+        !self.hidden.is_empty()
+    }
+
+    /// Hidden folder ids, as stored in the layout.
+    pub fn hidden_ids(&self) -> Vec<String> {
+        self.hidden.iter().cloned().collect()
     }
 
     /// Number of folders.
@@ -1342,6 +1421,11 @@ impl FolderSet {
             .iter()
             .map(|folder| (folder.id.clone(), folder.cell))
             .collect()
+    }
+
+    /// Restores the hidden folder tiles of a persisted layout.
+    pub fn restore_hidden(&mut self, ids: impl IntoIterator<Item = String>) {
+        self.hidden = ids.into_iter().collect();
     }
 
     /// Replaces the folder set from a persisted layout.
@@ -1800,7 +1884,26 @@ fn sanitized_name(name: &str) -> String {
 }
 
 /// Borrowed inputs of one desktop frame.
+/// Personalisation the desktop paints with (`Personalisierung & Farben`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DesktopAppearance {
+    /// Blur of the wallpaper in pixels (`0`–`30`).
+    pub wallpaper_blur: u8,
+    /// Blur of the start menu panel in pixels (`0`–`20`).
+    pub start_menu_blur: u8,
+    /// Finish of the taskbar.
+    pub taskbar_tint: crate::settings::TaskbarTint,
+    /// Whether the host can play sound at all. Without it the speaker stays a status button that
+    /// explains itself instead of pretending to be a switch.
+    pub sound_available: bool,
+    /// Whether sound is switched on; the speaker icon shows this state and toggles it.
+    pub sound_enabled: bool,
+}
+
+/// Everything the desktop needs for one frame.
 pub struct DesktopFrame<'a> {
+    /// Wallpaper, start-menu and taskbar personalisation.
+    pub appearance: DesktopAppearance,
     /// Resolved theme of the frame.
     pub theme: &'a Theme,
     /// Translated labels.
@@ -1831,6 +1934,8 @@ pub struct DesktopOutcome {
     pub back: bool,
     /// Switch the application appearance.
     pub toggle_theme: bool,
+    /// Switch the sound on or off (`appearance.sound_enabled` in the reference).
+    pub toggle_sound: bool,
     /// Application the user launched from an icon, the start menu or the taskbar.
     pub open_app: Option<AppId>,
     /// Create workflow selected in the command palette.
@@ -1849,6 +1954,10 @@ pub struct DesktopOutcome {
     pub icon_positions_changed: bool,
     /// Whether a desktop folder was created, renamed, dissolved or filled and should be persisted.
     pub folders_changed: bool,
+    /// Whether an app was pinned to the taskbar or released from it.
+    pub taskbar_pins_changed: bool,
+    /// Whether an app tile was hidden from the desktop grid or put back.
+    pub hidden_icons_changed: bool,
     /// Whether a desktop file was added, removed or refiled and should be persisted.
     pub storage_changed: bool,
     /// Files the user asked to import from a storage location.
@@ -1861,6 +1970,11 @@ pub struct DesktopOutcome {
     pub language: Option<socdof_core::domain::settings::Language>,
     /// Whether the tray language chip asked for the picker.
     pub open_language_modal: bool,
+    /// Whether the user asked to switch the host window between fullscreen and windowed.
+    ///
+    /// The desktop also sends `ViewportCommand::Fullscreen`, which the native window honours. The
+    /// browser runner ignores that command, so the web host runs the Fullscreen API itself.
+    pub toggle_fullscreen: bool,
 }
 
 /// Desktop rectangle without the taskbar.
@@ -1955,6 +2069,8 @@ fn desktop_controls(
                     Vec2::new(DESKTOP_CONTROL_WIDTH, rect.height()),
                 );
                 let id = Id::new(("socdof-desktop-control", index));
+                let key = ["minimize", "fullscreen", "close"][index];
+                crate::parity::record("window", key, button);
                 let focused = focus.register(id);
                 let response = ui.interact(button, id, Sense::click());
                 if response.clicked() {
@@ -2017,14 +2133,39 @@ pub const PINNED_TASKBAR: [&str; 6] = [
 
 /// Default rectangle of the `index`th window opened on a work area.
 pub fn default_window_rect(work_area: Rect, index: usize) -> Rect {
-    let size = Vec2::new(
-        (work_area.width() * 0.62).clamp(WINDOW_MIN_WIDTH, 680.0),
-        (work_area.height() * 0.62).clamp(WINDOW_MIN_HEIGHT, 460.0),
-    );
-    let offset = 28.0 * index as f32;
+    module_window_rect(work_area, index, false)
+}
+
+/// Initial rectangle of a module window, using the reference per-module defaults.
+///
+/// The calculator opens as a compact utility window; every other module gets the large workspace
+/// the reference gives it (`DesktopWindowWorkspace.tsx`, `openWindow`).
+pub fn app_window_rect(work_area: Rect, app: AppId, index: usize) -> Rect {
+    module_window_rect(work_area, index, app.as_str() == "calculator")
+}
+
+/// Reference window geometry: a centred large window with the legacy cascade offset.
+///
+/// `width` is `max(680, min(screenW - 60, 1140))` and `height` is
+/// `max(480, min(screenH - 90, 750))`; the calculator uses `380 x 560`. Later windows step by
+/// twenty-five points and stay inside the work area.
+fn module_window_rect(work_area: Rect, index: usize, compact: bool) -> Rect {
+    let offset = (index % 6) as f32 * 25.0 - 50.0;
+    let size = if compact {
+        Vec2::new(
+            (work_area.width() - 40.0).min(380.0),
+            (work_area.height() - 80.0).min(560.0),
+        )
+        .max(Vec2::new(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT))
+    } else {
+        Vec2::new(
+            (work_area.width() - 60.0).clamp(680.0, 1140.0),
+            (work_area.height() - 90.0).clamp(480.0, 750.0),
+        )
+    };
     let min = Pos2::new(
-        work_area.min.x + 40.0 + offset,
-        work_area.min.y + 32.0 + offset,
+        work_area.min.x + ((work_area.width() - size.x) / 2.0).floor() + offset,
+        work_area.min.y + ((work_area.height() - size.y) / 2.0).floor() - 20.0 + offset,
     );
     clamp_rect(Rect::from_min_size(min, size), work_area)
 }
@@ -2188,6 +2329,13 @@ const PILL_HEIGHT: f32 = 24.7;
 /// their top edge at `y + 6.5`; sampling the running reference against the edition showed the whole
 /// cluster drawn half a point too high, so the offset is part of the layout.
 const TASKBAR_CONTENT_DROP: f32 = 0.5;
+
+/// Per-row height and frame margins of the taskbar app menu's card. Its height is known before the
+/// pass that paints it, so the menu is placed by its top edge and never jumps a pass later.
+const TASKBAR_MENU_ROW: f32 = 40.0;
+const TASKBAR_MENU_CHROME: f32 = 4.5;
+/// Height of the hairline between two groups of an app menu.
+const MENU_SEPARATOR_HEIGHT: f32 = 9.0;
 
 fn locale_pill_width(_painter: &egui::Painter, _label: &str) -> f32 {
     LOCALE_PILL_WIDTH
@@ -2407,7 +2555,9 @@ fn preview_pill(painter: &egui::Painter, theme: &Theme, bar: Rect, right: f32, l
 /// the table down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
-    /// The browser edition has no audio output, so the speaker shows the muted state only.
+    /// Switches the sound on or off; the speaker shows the state it is in.
+    ToggleSound,
+    /// Host without audio output: the speaker shows the muted state only and says why.
     SoundUnavailable,
     /// Switches between the light and the dark appearance.
     ToggleTheme,
@@ -2421,13 +2571,27 @@ pub fn tray_buttons(
     dark: bool,
     fullscreen: bool,
     muted_color: Color32,
+    sound_available: bool,
+    sound_enabled: bool,
 ) -> [(Icon, &'static str, TrayAction, Color32); 3] {
     [
         (
-            Icon::SpeakerOff,
+            if sound_available && sound_enabled {
+                Icon::Speaker
+            } else {
+                Icon::SpeakerOff
+            },
             "socdof-taskbar-sound",
-            TrayAction::SoundUnavailable,
-            muted_color,
+            if sound_available {
+                TrayAction::ToggleSound
+            } else {
+                TrayAction::SoundUnavailable
+            },
+            if sound_available && sound_enabled {
+                Color32::from_rgb(0x10, 0xb9, 0x81)
+            } else {
+                muted_color
+            },
         ),
         (
             if dark { Icon::Sun } else { Icon::Moon },
@@ -2456,6 +2620,17 @@ pub fn tray_buttons(
     ]
 }
 
+/// What the tray cluster paints with in one frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TrayState {
+    /// Left edge of the clock block the tray sits in front of.
+    pub clock_left: f32,
+    /// Whether the native window is in fullscreen right now.
+    pub fullscreen: bool,
+    /// Sound availability and state of the desktop, plus the rest of its personalisation.
+    pub appearance: DesktopAppearance,
+}
+
 /// Paints the right cluster of the reference tray and returns its left edge.
 ///
 /// Right to left that is the clock, the fullscreen toggle, the theme toggle, the sound toggle, the
@@ -2465,10 +2640,14 @@ fn tray_cluster(
     theme: &Theme,
     texts: &UiTexts,
     bar: Rect,
-    clock_left: f32,
-    fullscreen: bool,
+    state: TrayState,
     outcome: &mut DesktopOutcome,
 ) -> f32 {
+    let TrayState {
+        clock_left,
+        fullscreen,
+        appearance,
+    } = state;
     let painter = ui.painter().clone();
     let dark = theme.appearance.is_dark();
     // `text-slate-500 dark:text-slate-400` on the sound and fullscreen toggles.
@@ -2506,9 +2685,15 @@ fn tray_cluster(
     let preview_right = locale_left - GAP;
     let preview_left = preview_right - preview_width;
 
-    for (index, (icon, id, action, color)) in tray_buttons(dark, fullscreen, muted_color)
-        .into_iter()
-        .enumerate()
+    for (index, (icon, id, action, color)) in tray_buttons(
+        dark,
+        fullscreen,
+        muted_color,
+        appearance.sound_available,
+        appearance.sound_enabled,
+    )
+    .into_iter()
+    .enumerate()
     {
         let rect = Rect::from_min_size(
             Pos2::new(
@@ -2520,6 +2705,12 @@ fn tray_cluster(
         // The browser edition has no audio, so the speaker is a status, not a button: it never
         // reacts to hover or click and says why instead of swallowing the click.
         let available = !matches!(action, TrayAction::SoundUnavailable);
+        let parity_id = match action {
+            TrayAction::ToggleSound | TrayAction::SoundUnavailable => "sound",
+            TrayAction::ToggleTheme => "theme",
+            TrayAction::ToggleFullscreen => "fullscreen",
+        };
+        crate::parity::record("taskbar", parity_id, rect);
         let id = Id::new(id);
         let response = if available {
             ui.interact(rect, id, Sense::click())
@@ -2548,15 +2739,20 @@ fn tray_cluster(
             },
         );
         let clicked = available && response.clicked();
-        response.on_hover_text(if available {
-            texts.get("taskbar_status")
-        } else {
-            texts.get("taskbar_sound_unavailable")
+        response.on_hover_text(match action {
+            TrayAction::ToggleTheme => texts.get("taskbar_theme"),
+            TrayAction::ToggleFullscreen => texts.get("taskbar_fullscreen"),
+            TrayAction::ToggleSound => texts.get("taskbar_sound"),
+            TrayAction::SoundUnavailable => texts.get("taskbar_sound_unavailable"),
         });
         if clicked {
             match action {
-                TrayAction::ToggleFullscreen => toggle_fullscreen(ui.ctx()),
+                TrayAction::ToggleFullscreen => {
+                    toggle_fullscreen(ui.ctx());
+                    outcome.toggle_fullscreen = true;
+                }
                 TrayAction::ToggleTheme => outcome.toggle_theme = true,
+                TrayAction::ToggleSound => outcome.toggle_sound = true,
                 TrayAction::SoundUnavailable => {}
             }
         }
@@ -2597,6 +2793,11 @@ fn draw_language_modal(
     outcome: &mut DesktopOutcome,
 ) {
     if !shell.language_modal {
+        return;
+    }
+    // The picker is a modal card: `Escape` closes it, like every other overlay of the shell.
+    if ctx.input(|input| input.key_pressed(Key::Escape)) {
+        shell.language_modal = false;
         return;
     }
     let title = texts.get("language_label").to_owned();
@@ -2865,6 +3066,7 @@ fn desktop_impl(
     mut render_window: Option<&mut DesktopWindowRenderer<'_>>,
 ) -> DesktopOutcome {
     let DesktopFrame {
+        appearance,
         theme,
         texts,
         shell,
@@ -2876,6 +3078,16 @@ fn desktop_impl(
     let screen = ctx.screen_rect();
     let area = work_area(screen);
     windows.clamp_to_work_area(area);
+    // Whether the taskbar app menu is up at the start of this frame: drawing the menu clears it on
+    // Escape, and the desktop must not also read that Escape as "leave the desktop".
+    let taskbar_menu_was_open = shell.taskbar_menu.is_some();
+    // Escape belongs to the open menu: it closes it and must not reach the module window behind it,
+    // whose own Escape means "back" and would close that window.
+    if taskbar_menu_was_open
+        && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape))
+    {
+        shell.taskbar_menu = None;
+    }
     let mut outcome = DesktopOutcome::default();
     if shell.start.is_open() && shell.start.accounts().is_empty() {
         if let Ok(users) = store.list_users() {
@@ -2918,9 +3130,12 @@ fn desktop_impl(
                 ui,
                 screen,
                 &shell.wallpaper,
-                theme.accent.base,
-                theme.accent.hover,
-                theme.appearance.is_dark(),
+                crate::wallpaper::WallpaperLook {
+                    accent: theme.accent.base,
+                    accent_hover: theme.accent.hover,
+                    dark: theme.appearance.is_dark(),
+                    blur: appearance.wallpaper_blur,
+                },
             );
             let mut blocked =
                 windows.dialog_open() || shell.overlay_open() || shell.studio.is_open();
@@ -2993,9 +3208,14 @@ fn desktop_impl(
             if !blocked && background.clicked() {
                 shell.folders.close_menu();
                 shell.folders.close_context();
+                shell.taskbar_menu = None;
             }
             if !blocked && background.secondary_clicked() {
                 if let Some(pos) = background.interact_pointer_pos() {
+                    // The reference closes every open menu and overlay before it shows the desktop
+                    // menu (`closeAllContextMenus`), so the start menu does not stay behind it.
+                    shell.close_overlays();
+                    shell.folders.close_context();
                     shell.folders.open_menu(pos);
                 }
             }
@@ -3005,6 +3225,7 @@ fn desktop_impl(
                 .folders
                 .folders()
                 .iter()
+                .filter(|folder| !shell.folders.is_hidden(folder.id()))
                 .map(|folder| {
                     (
                         folder.id().to_owned(),
@@ -3017,7 +3238,9 @@ fn desktop_impl(
                 .iter()
                 .cloned()
                 .enumerate()
-                .filter(|(_, icon)| !shell.folders.contains(icon.app()))
+                .filter(|(_, icon)| {
+                    !shell.folders.contains(icon.app()) && !icons.is_hidden(icon.app())
+                })
                 .collect();
             let icon_rects: Vec<(AppId, Rect, (u32, u32))> = entries
                 .iter()
@@ -3049,6 +3272,20 @@ fn desktop_impl(
                     focus.set_focus(Some(id));
                     shell.folders.close_menu();
                     shell.folders.close_context();
+                }
+                // A right click opens the app menu of the tile (`desktopIconContextMenu`). It
+                // replaces every other menu instead of stacking on it.
+                if !blocked && response.secondary_clicked() {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        shell.close_overlays();
+                        shell.folders.close_menu();
+                        shell.folders.close_context();
+                        shell.taskbar_menu = Some(TaskbarMenu {
+                            app: icon.app(),
+                            pos,
+                            from_tile: true,
+                        });
+                    }
                 }
                 // The reference desktop opens an app on a double click; a single click only selects
                 // the icon (the keyboard opens it with Enter/Space).
@@ -3183,6 +3420,7 @@ fn desktop_impl(
                 let Some(folder) = shell.folders.get(folder_id).cloned() else {
                     continue;
                 };
+                crate::parity::record("folder", folder_id, *rect);
                 let folder_ui_id = Id::new(("socdof-desktop-folder", folder_id.as_str()));
                 let focused = focus.register(folder_ui_id);
                 let response = ui.interact(*rect, folder_ui_id, Sense::click_and_drag());
@@ -3223,6 +3461,15 @@ fn desktop_impl(
             // and the window controls stay the only element in the top right corner.
         });
 
+    // A wallpaper menu never stays open under another overlay: the start menu, the palette, the task
+    // view and the language picker paint above the desktop, and a menu left on top of them swallowed
+    // their clicks, which reads as "the taskbar does nothing". The reference closes every context
+    // menu as soon as another surface opens (`closeAllContextMenus`).
+    if shell.overlay_open() || shell.language_modal || shell.studio.is_open() {
+        shell.folders.close_menu();
+        shell.folders.close_context();
+    }
+
     if !shell.folders.overlay_open() {
         let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
         if let Some(action) =
@@ -3244,6 +3491,16 @@ fn desktop_impl(
                     outcome.folders_changed = true;
                 }
                 MenuAction::Upload(target) => outcome.upload_assets = Some(target),
+                MenuAction::HideFolder(id) => {
+                    if shell.folders.hide(&id) {
+                        outcome.folders_changed = true;
+                    }
+                }
+                MenuAction::ShowHiddenFolders => {
+                    if shell.folders.show_all() {
+                        outcome.folders_changed = true;
+                    }
+                }
                 MenuAction::ArrangeIcons => {
                     let occupied = icons.arrange();
                     let folder_ids: Vec<String> = shell
@@ -3282,7 +3539,10 @@ fn desktop_impl(
                     activate_app(icons, windows, app, area, now);
                     outcome.open_app = Some(app);
                 }
-                MenuAction::Fullscreen => crate::desktop::toggle_fullscreen(ctx),
+                MenuAction::Fullscreen => {
+                    crate::desktop::toggle_fullscreen(ctx);
+                    outcome.toggle_fullscreen = true;
+                }
                 MenuAction::Open(id) => shell.folders.open(&id),
                 MenuAction::Rename(id) => shell.folders.begin_rename(&id),
                 MenuAction::Dissolve(id) => {
@@ -3450,6 +3710,9 @@ fn desktop_impl(
                         Pos2::new(frame.right() - 12.0, frame.bottom() - 12.0),
                     );
                     ui.allocate_ui_at_rect(content_rect, |ui| {
+                        // Clip the module body to the window: without this a taller screen paints
+                        // its last cards over the desktop below the frame and covers the taskbar.
+                        ui.set_clip_rect(content_rect.intersect(ui.clip_rect()));
                         app_back =
                             render_window(app, is_active, ui, ctx, theme, texts, focus, store, now);
                     });
@@ -3545,8 +3808,6 @@ fn desktop_impl(
                 }
             });
 
-        draw_language_modal(ctx, theme, texts, shell, &mut outcome);
-
         if app_back {
             windows.close(app, now);
             outcome.window_layout_changed = true;
@@ -3573,6 +3834,10 @@ fn desktop_impl(
             outcome.window_layout_changed = true;
         }
     }
+
+    // The language picker belongs to the desktop, not to a window: drawn inside the window loop it
+    // never appeared on an empty desktop, so the tray chip looked dead.
+    draw_language_modal(ctx, theme, texts, shell, &mut outcome);
 
     if shell.onboarding.is_open() {
         onboarding(ctx, theme, texts, focus, &mut shell.onboarding);
@@ -3605,10 +3870,24 @@ fn desktop_impl(
                 .map(|a| a.role.as_str())
                 .unwrap_or_default(),
         };
-        if let Some(choice) = start_menu(ctx, theme, texts, focus, &mut shell.start, icons, header)
-        {
+        if let Some(choice) = start_menu(
+            ctx,
+            crate::shell::StartMenuLook {
+                theme,
+                blur: appearance.start_menu_blur,
+            },
+            texts,
+            focus,
+            &mut shell.start,
+            icons,
+            header,
+            &mut shell.taskbar_menu,
+        ) {
             match choice {
                 StartMenuChoice::App(app) => {
+                    // Selecting an app closes the launcher, like the reference: the window opens on
+                    // the desktop and the menu must not stay in front of it.
+                    shell.start.close();
                     activate_app(icons, windows, app, area, now);
                     outcome.open_app = Some(app);
                 }
@@ -3627,7 +3906,10 @@ fn desktop_impl(
                     shell.close_overlays();
                     outcome.switch_account = Some(username);
                 }
-                StartMenuChoice::Fullscreen => toggle_fullscreen(ctx),
+                StartMenuChoice::Fullscreen => {
+                    toggle_fullscreen(ctx);
+                    outcome.toggle_fullscreen = true;
+                }
                 StartMenuChoice::ToggleTheme => outcome.toggle_theme = true,
                 StartMenuChoice::OpenPalette => shell.open_palette(),
             }
@@ -3648,13 +3930,14 @@ fn desktop_impl(
 
     // The taskbar lists the pinned taskbar apps, not every desktop icon
     // (`SOCDOF - TS/src/components/shell/DesktopWindowWorkspace.tsx:178–180`, `:4143`).
-    let apps: Vec<(AppId, String, Icon)> = PINNED_TASKBAR
+    let apps: Vec<(AppId, String, Icon)> = shell
+        .taskbar_pins
         .iter()
-        .filter_map(|slug| {
+        .filter_map(|app| {
             icons
                 .icons()
                 .iter()
-                .find(|icon| icon.app().as_str() == *slug)
+                .find(|icon| icon.app() == *app)
                 .map(|icon| (icon.app(), icon.label().to_owned(), icon.icon()))
         })
         .collect();
@@ -3668,29 +3951,58 @@ fn desktop_impl(
         .show(ctx, |ui| {
             let (bar, _) =
                 ui.allocate_exact_size(Vec2::new(screen.width(), TASKBAR_HEIGHT), Sense::hover());
+            // Any primary click on the bar dismisses the app menu of a button, so the menu never keeps
+            // a button of the same bar from doing its job.
+            // Only a click that lands on the bar itself dismisses the menu: the menu floats above
+            // the bar, so its own entries have to keep receiving their clicks.
+            let bar_click = ui.input(|input| {
+                if input.pointer.primary_clicked() {
+                    input.pointer.interact_pos()
+                } else {
+                    None
+                }
+            });
+            if let Some(pos) = bar_click {
+                if bar.contains(pos) {
+                    shell.taskbar_menu = None;
+                }
+            }
             let painter = ui.painter().clone();
             // `bg-white/90 border-slate-200/90` and `bg-slate-900/90 border-slate-800/80`
             // (`DesktopWindowWorkspace.tsx:4039-4048`), pre-blended against the wallpaper below.
-            let bar_border = if theme.appearance.is_dark() {
+            // `Farbe & Stil der Taskleiste`: the neutral bar of the theme, the accent-tinted bar,
+            // a translucent glass bar, or the deep black one that stays dark in both themes.
+            let tint = appearance.taskbar_tint;
+            let bar_dark = theme.appearance.is_dark() || tint.paints_dark();
+            let bar_border = if bar_dark {
                 Color32::from_rgb(27, 37, 56)
             } else {
                 Color32::from_rgb(229, 234, 241)
             };
+            let bar_fill = match tint {
+                crate::settings::TaskbarTint::Default => with_alpha(theme.palette.surface, 84),
+                crate::settings::TaskbarTint::Accent => with_alpha(
+                    crate::tokens::mix_oklab(theme.palette.surface, theme.accent.base, 0.55),
+                    170,
+                ),
+                crate::settings::TaskbarTint::Glass => with_alpha(theme.palette.surface, 46),
+                crate::settings::TaskbarTint::Dark => Color32::from_rgb(10, 13, 20),
+            };
             painter.rect(
                 bar,
                 Rounding::same(0.0),
-                with_alpha(theme.palette.surface, 84),
+                bar_fill,
                 Stroke::new(1.0_f32, bar_border),
             );
             // The reference tray prints the clock with seconds over the date in bold monospace
             // (`text-[13px] font-mono font-bold`), right aligned, and lays the tray cluster out in
             // front of it (`DesktopWindowWorkspace.tsx:4295-4405`).
-            let clock_color = if theme.appearance.is_dark() {
+            let clock_color = if bar_dark {
                 Color32::from_rgb(0xe2, 0xe8, 0xf0)
             } else {
                 Color32::from_rgb(0x1e, 0x29, 0x3b)
             };
-            let date_color = if theme.appearance.is_dark() {
+            let date_color = if bar_dark {
                 Color32::from_rgb(0x94, 0xa3, 0xb8)
             } else {
                 Color32::from_rgb(0x64, 0x74, 0x8b)
@@ -3740,8 +4052,18 @@ fn desktop_impl(
             let fullscreen = ui
                 .ctx()
                 .input(|input| input.viewport().fullscreen.unwrap_or(false));
-            let tray_left =
-                tray_cluster(ui, theme, texts, bar, clock_left, fullscreen, &mut outcome);
+            let tray_left = tray_cluster(
+                ui,
+                theme,
+                texts,
+                bar,
+                TrayState {
+                    clock_left,
+                    fullscreen,
+                    appearance,
+                },
+                &mut outcome,
+            );
             if outcome.open_language_modal {
                 outcome.open_language_modal = false;
                 shell.language_modal = true;
@@ -3751,6 +4073,7 @@ fn desktop_impl(
                 Pos2::new(bar.left() + 12.0, bar.top() + 6.0 + TASKBAR_CONTENT_DROP),
                 Vec2::splat(crate::tokens::TASKBAR_BUTTON),
             );
+            crate::parity::record("taskbar", "start", start_rect);
             if taskbar_button(
                 ui,
                 theme,
@@ -3786,6 +4109,7 @@ fn desktop_impl(
                 Pos2::new(x, bar.top() + 6.0 + TASKBAR_CONTENT_DROP),
                 Vec2::splat(crate::tokens::TASKBAR_BUTTON),
             );
+            crate::parity::record("taskbar", "taskview", task_view_rect);
             x += crate::tokens::TASKBAR_BUTTON + 4.0;
             // App buttons that no longer fit are dropped instead of pushing the tray off the bar.
             let wide = bar.width() >= TASKBAR_SEARCH_MIN_WIDTH;
@@ -3878,6 +4202,20 @@ fn desktop_impl(
                 if response.clicked() || focus.activate(id) {
                     launched = Some(activate_pin(icons, windows, *app, area, now));
                 }
+                // A right click opens the window menu of the button (`taskbarIconContextMenu`). It
+                // replaces every other menu instead of stacking on it.
+                if response.secondary_clicked() {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        shell.close_overlays();
+                        shell.folders.close_menu();
+                        shell.folders.close_context();
+                        shell.taskbar_menu = Some(TaskbarMenu {
+                            app: *app,
+                            pos,
+                            from_tile: false,
+                        });
+                    }
+                }
             }
 
             let mut cursor = tray_left - 4.0;
@@ -3888,6 +4226,7 @@ fn desktop_impl(
             };
 
             if let Some(overflow_rect) = overflow_rect {
+                crate::parity::record("taskbar", "overflow", overflow_rect);
                 let overflow_id = Id::new("socdof-taskbar-overflow");
                 let overflow_focused = focus.register(overflow_id);
                 let overflow_response = ui.interact(overflow_rect, overflow_id, Sense::click());
@@ -4059,6 +4398,80 @@ fn desktop_impl(
         }
     }
 
+    // The app menu of a start-menu tile stays above that open menu; every other overlay replaces it
+    // instead (the reference closes all context menus when another surface opens).
+    let start_menu_only = shell.start.is_open()
+        && !shell.palette.is_open()
+        && !shell.tray.is_open()
+        && !shell.task_view.is_open()
+        && !shell.overflow.is_open()
+        && !shell.onboarding.is_open()
+        && !shell.folders.overlay_open();
+    if shell.taskbar_menu.is_some() && (!shell.overlay_open() || start_menu_only) {
+        if let Some((app, action)) = taskbar_app_menu(
+            ctx,
+            theme,
+            texts,
+            focus,
+            shell,
+            icons,
+            windows,
+            area.bottom(),
+            screen,
+        ) {
+            // The reference closes the start menu as soon as a tile entry runs.
+            if shell.start.is_open() {
+                shell.start.close();
+            }
+            match action {
+                TaskbarMenuAction::Open => {
+                    activate_app(icons, windows, app, area, now);
+                    outcome.open_app = Some(app);
+                }
+                TaskbarMenuAction::Restore => {
+                    if windows.restore(app) && windows.focus(app) {
+                        outcome.window_layout_changed = true;
+                    }
+                }
+                TaskbarMenuAction::Focus => {
+                    if windows.focus(app) {
+                        outcome.window_layout_changed = true;
+                    }
+                }
+                TaskbarMenuAction::Minimize => {
+                    if windows.minimize(app) {
+                        outcome.window_layout_changed = true;
+                    }
+                }
+                TaskbarMenuAction::Close => {
+                    if windows.close(app, now) {
+                        outcome.window_layout_changed = true;
+                    }
+                }
+                TaskbarMenuAction::Pin => {
+                    if shell.pin_taskbar(app) {
+                        outcome.taskbar_pins_changed = true;
+                    }
+                }
+                TaskbarMenuAction::Unpin => {
+                    if shell.unpin_taskbar(app) {
+                        outcome.taskbar_pins_changed = true;
+                    }
+                }
+                TaskbarMenuAction::Hide => {
+                    if icons.hide(app) {
+                        outcome.hidden_icons_changed = true;
+                    }
+                }
+                TaskbarMenuAction::Show => {
+                    if icons.show(app) {
+                        outcome.hidden_icons_changed = true;
+                    }
+                }
+            }
+        }
+    }
+
     if shell.task_view.is_open() {
         let result = task_view_overlay(ctx, texts, &mut shell.task_view, windows, screen);
         if result.changed {
@@ -4086,6 +4499,7 @@ fn desktop_impl(
         let control = desktop_controls(ctx, theme, texts, focus, screen);
         if control.fullscreen {
             toggle_fullscreen(ctx);
+            outcome.toggle_fullscreen = true;
         }
         if control.minimize {
             let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
@@ -4100,9 +4514,12 @@ fn desktop_impl(
             }
         }
         if control.close {
-            // The reference's X does not end the app on a single click after a window was closed:
-            // it shows the cooldown prompt first (`DesktopWindowWorkspace.tsx:2491`).
-            quit_gate.request(now);
+            // The reference X ends the app directly; only inside the two second cooldown after a
+            // closed window it shows the hint first (`DesktopWindowWorkspace.tsx:2491`).
+            if quit_gate.request_close(now) {
+                crate::CLOSE_REQUESTED.store(true, std::sync::atomic::Ordering::Relaxed);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
         }
     }
 
@@ -4261,7 +4678,14 @@ fn desktop_impl(
     }
     // The legacy desktop has no floating back button: Escape and the start menu's "close desktop"
     // entry leave the desktop, and the top right corner belongs to the window controls.
-    if !dialog && !shell.overlay_open() && focus.escape() && !quit_gate.open() {
+    // The taskbar app menu counts as an overlay here even though `overlay_open` leaves it out (the
+    // menu is painted while no other overlay is open): Escape has to close the menu, not the desktop.
+    if !dialog
+        && !shell.overlay_open()
+        && !taskbar_menu_was_open
+        && focus.escape()
+        && !quit_gate.open()
+    {
         outcome.back = true;
     }
     // Closing a window starts the cooldown of every close button, like the reference.
@@ -4504,12 +4928,18 @@ fn task_view_overlay(
     let request_rename_focus = task_view.take_rename_focus();
 
     egui::Area::new(Id::new("socdof-task-view"))
-        .order(egui::Order::Tooltip)
+        // Foreground, not Tooltip: a tooltip-layer area is not hit-testable.
+        .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             ui.set_min_size(screen.size());
             let painter = ui.painter().clone();
             painter.rect_filled(screen, 0.0, colors.backdrop);
+            crate::parity::record(
+                "task-view",
+                "bar",
+                Rect::from_min_size(screen.min, Vec2::new(screen.width(), bar_h)),
+            );
             painter.rect_filled(
                 Rect::from_min_size(screen.min, Vec2::new(screen.width(), bar_h)),
                 -0.05,
@@ -5350,7 +5780,7 @@ fn activate_app(
         .label_of(app)
         .unwrap_or_else(|| app.as_str())
         .to_owned();
-    let rect = default_window_rect(work_area, windows.windows().len());
+    let rect = app_window_rect(work_area, app, windows.windows().len());
     windows.open(Window::new(app, title, rect), now);
 }
 
@@ -5597,6 +6027,10 @@ enum MenuAction {
     Rename(String),
     /// Dissolve a folder and put its apps back on the desktop.
     Dissolve(String),
+    /// Hide a folder tile from the desktop without removing the folder or its files.
+    HideFolder(String),
+    /// Show every hidden folder tile again.
+    ShowHiddenFolders,
 }
 
 /// Draws one folder tile: the translucent squircle with a preview of the contained apps.
@@ -5726,10 +6160,13 @@ fn modal_icon_button(
     let id = ui.next_auto_id();
     let focused = focus.register(id);
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+    // Icon buttons of the modal cards are click targets the parity runs have to see.
+    crate::parity::record("modal-button", label, rect);
     if response.clicked() {
         focus.set_focus(Some(id));
     }
     let hovered = response.hovered() || focused;
+
     if hovered {
         ui.painter().rect(
             rect,
@@ -5755,6 +6192,220 @@ fn modal_icon_button(
     response.clicked()
 }
 
+/// Right-click menu of an app button.
+///
+/// The reference opens the same card from a taskbar button (`taskbarIconContextMenu`), from a
+/// desktop icon (`desktopIconContextMenu`) and from a start-menu tile (`startMenuIconContextMenu`).
+/// The entries are the ones that really work in every case: open, restore, focus, minimize, close,
+/// pin/unpin the taskbar button and — from a tile — hide the tile or put it back. The host stores the
+/// pin list and the hidden tiles (`DesktopLayout::taskbar_pins`/`hidden_icons`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskbarMenu {
+    /// App the menu belongs to.
+    pub app: AppId,
+    /// Pointer position the menu opened at.
+    pub pos: Pos2,
+    /// Whether a desktop or start-menu tile opened the card, which adds the tile entry.
+    pub from_tile: bool,
+}
+
+/// Action a taskbar app button menu asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskbarMenuAction {
+    /// Launch the app, which has no window yet.
+    Open,
+    /// Bring a minimized window back and focus it.
+    Restore,
+    /// Bring a visible window to the front without touching its size.
+    Focus,
+    /// Hide a visible window behind the taskbar.
+    Minimize,
+    /// Close the window.
+    Close,
+    /// Add the app to the taskbar.
+    Pin,
+    /// Release the app from the taskbar.
+    Unpin,
+    /// Hide the app's tile from the desktop grid.
+    Hide,
+    /// Put a hidden app's tile back on the desktop grid.
+    Show,
+}
+
+impl TaskbarMenuAction {
+    /// Whether the entry removes or ends something and is painted in the danger colour.
+    pub fn danger(self) -> bool {
+        matches!(self, TaskbarMenuAction::Close | TaskbarMenuAction::Hide)
+    }
+}
+
+/// One row of the app menu: an entry, or the hairline between two groups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppMenuRow {
+    /// A clickable entry with its icon, catalogue key and action.
+    Entry(Icon, &'static str, TaskbarMenuAction),
+    /// Hairline between the window entries and the pin/desktop entries.
+    Separator,
+}
+
+/// Rows of the app menu for the state of its window and of the bar.
+///
+/// The list only carries entries that change something: an app without a window offers to open, a
+/// visible window offers focus, minimize and close, a minimized window offers restore and close.
+/// Below the hairline follow the pin toggle and — for a tile menu — the entry that hides or restores
+/// the desktop tile. The reference also offers maximize; the maximized state is part of the window
+/// frame here, so that entry would be the only one without a target.
+pub fn taskbar_menu_entries(
+    open: bool,
+    minimized: bool,
+    pinned: bool,
+    on_desktop: bool,
+    from_tile: bool,
+) -> Vec<AppMenuRow> {
+    let mut rows = Vec::new();
+    if !open {
+        rows.push(AppMenuRow::Entry(
+            Icon::Maximize,
+            "desktop_open_app",
+            TaskbarMenuAction::Open,
+        ));
+    } else {
+        // A minimized window is brought back first; a visible one can only be raised or hidden. Both
+        // use the same icon: either way the window comes up in front.
+        if minimized {
+            rows.push(AppMenuRow::Entry(
+                Icon::Restore,
+                "window_restore",
+                TaskbarMenuAction::Restore,
+            ));
+        } else {
+            rows.push(AppMenuRow::Entry(
+                Icon::Restore,
+                "window_focus",
+                TaskbarMenuAction::Focus,
+            ));
+            rows.push(AppMenuRow::Entry(
+                Icon::Minimize,
+                "window_minimize",
+                TaskbarMenuAction::Minimize,
+            ));
+        }
+        rows.push(AppMenuRow::Entry(
+            Icon::Close,
+            "window_close",
+            TaskbarMenuAction::Close,
+        ));
+    }
+    rows.push(AppMenuRow::Separator);
+    rows.push(if pinned {
+        AppMenuRow::Entry(
+            Icon::PinOff,
+            "desktop_unpin_taskbar",
+            TaskbarMenuAction::Unpin,
+        )
+    } else {
+        AppMenuRow::Entry(Icon::Pin, "desktop_pin_taskbar", TaskbarMenuAction::Pin)
+    });
+    if from_tile {
+        rows.push(if on_desktop {
+            AppMenuRow::Entry(
+                Icon::Trash,
+                "desktop_remove_from_desktop",
+                TaskbarMenuAction::Hide,
+            )
+        } else {
+            AppMenuRow::Entry(
+                Icon::Monitor,
+                "desktop_add_to_desktop",
+                TaskbarMenuAction::Show,
+            )
+        });
+    }
+    rows
+}
+
+/// Draws the taskbar app button menu of this frame and returns the action the user picked.
+///
+/// The menu opens with its bottom edge just above the bar, so it never covers the taskbar buttons it
+/// belongs to and a click on another button still reaches that button.
+#[allow(clippy::too_many_arguments)]
+fn taskbar_app_menu(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    shell: &mut ShellState,
+    icons: &IconGrid,
+    windows: &WindowManager,
+    bar_top: f32,
+    screen: Rect,
+) -> Option<(AppId, TaskbarMenuAction)> {
+    let menu = shell.taskbar_menu.clone()?;
+    if ctx.input(|input| input.key_pressed(Key::Escape)) {
+        shell.taskbar_menu = None;
+        return None;
+    }
+    let window = windows.window(menu.app);
+    let open = window.is_some();
+    let minimized = window.map(|window| window.is_minimized()).unwrap_or(false);
+    let mut picked = None;
+    let mut dismiss = false;
+    let x = menu.pos.x.clamp(
+        screen.left() + 8.0,
+        (screen.right() - 216.0).max(screen.left() + 8.0),
+    );
+    // Foreground, not Tooltip: the entries have to be hit-testable, and a tooltip-layer area loses the
+    // pointer against the window layers below it.
+    // The card's size is known before it is drawn (fixed row height plus the frame margins), so the
+    // menu is placed by its top edge. Pivoting on the bottom edge would need the size egui only learns
+    // in the pass that paints the card: the menu would appear one pass too low and jump up.
+    let pinned = shell.taskbar_pinned(menu.app);
+    let on_desktop = !icons.is_hidden(menu.app);
+    let rows = taskbar_menu_entries(open, minimized, pinned, on_desktop, menu.from_tile);
+    let height = rows
+        .iter()
+        .map(|row| match row {
+            AppMenuRow::Entry(..) => TASKBAR_MENU_ROW,
+            AppMenuRow::Separator => MENU_SEPARATOR_HEIGHT,
+        })
+        .sum::<f32>()
+        + TASKBAR_MENU_CHROME;
+    // A taskbar button opens its menu above the bar; a tile opens it at the pointer. Both are
+    // clamped above the bar and inside the screen, so a card never leaves the window.
+    let y = menu
+        .pos
+        .y
+        .min(bar_top - 6.0 - height)
+        .max(screen.top() + 4.0);
+    egui::Area::new(Id::new("socdof-taskbar-menu"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(Pos2::new(x, y))
+        .show(ctx, |ui| {
+            let card = menu_frame(theme).show(ui, |ui| {
+                ui.set_width(200.0);
+                for row in &rows {
+                    match row {
+                        AppMenuRow::Separator => menu_separator(ui, theme),
+                        AppMenuRow::Entry(icon, key, action) => {
+                            if menu_entry(ui, theme, focus, *icon, texts.get(key), action.danger())
+                            {
+                                picked = Some((menu.app, *action));
+                                dismiss = true;
+                            }
+                        }
+                    }
+                }
+            });
+            // The card's own rectangle, so the parity runs and the tests can see where the menu
+            // really sits.
+            crate::parity::record("taskbar-menu-card", "card", card.response.rect);
+        });
+    if dismiss {
+        shell.taskbar_menu = None;
+    }
+    picked
+}
+
 /// Draws the desktop background menu and the folder context menu of this frame.
 ///
 /// The reference menus are one vertical list in a translucent card (`DesktopWindowWorkspace.tsx:4836`
@@ -5777,7 +6428,8 @@ fn desktop_menus(
     if let Some(pos) = folders.menu() {
         let mut picked = None;
         egui::Area::new(Id::new("socdof-desktop-menu"))
-            .order(egui::Order::Tooltip)
+            // Foreground, not Tooltip: a tooltip-layer area is not hit-testable.
+            .order(egui::Order::Foreground)
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 menu_frame(theme).show(ui, |ui| {
@@ -5822,6 +6474,19 @@ fn desktop_menus(
                         false,
                     ) {
                         picked = Some(MenuAction::Create);
+                    }
+                    // Only offered while a folder is hidden, so it is never an entry without a target.
+                    if folders.any_hidden()
+                        && menu_entry(
+                            ui,
+                            theme,
+                            focus,
+                            Icon::Monitor,
+                            texts.get("desktop_show_hidden_folders"),
+                            false,
+                        )
+                    {
+                        picked = Some(MenuAction::ShowHiddenFolders);
                     }
                     if menu_entry(
                         ui,
@@ -5910,7 +6575,8 @@ fn desktop_menus(
             .unwrap_or_default();
         let mut picked = None;
         egui::Area::new(Id::new("socdof-folder-menu"))
-            .order(egui::Order::Tooltip)
+            // Foreground, not Tooltip: a tooltip-layer area is not hit-testable.
+            .order(egui::Order::Foreground)
             .fixed_pos(pos)
             .show(ctx, |ui| {
                 menu_frame(theme).show(ui, |ui| {
@@ -5958,6 +6624,16 @@ fn desktop_menus(
                         theme,
                         focus,
                         Icon::Trash,
+                        texts.get("desktop_remove_from_desktop"),
+                        false,
+                    ) {
+                        picked = Some(MenuAction::HideFolder(folder_id.clone()));
+                    }
+                    if menu_entry(
+                        ui,
+                        theme,
+                        focus,
+                        Icon::Trash,
                         texts.get("desktop_folder_dissolve"),
                         true,
                     ) {
@@ -5975,7 +6651,10 @@ fn desktop_menus(
 
 /// Separator line between two groups of context menu entries.
 fn menu_separator(ui: &mut Ui, theme: &Theme) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 9.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), MENU_SEPARATOR_HEIGHT),
+        Sense::hover(),
+    );
     let y = rect.center().y;
     ui.painter().line_segment(
         [
@@ -6021,6 +6700,11 @@ fn menu_entry_hint(
     let focused = focus.register(id);
     let width = ui.available_width().max(120.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 32.0), Sense::click());
+
+    // Menu entries are locatable by their label, so the parity runs and the tests can click them
+    // instead of guessing coordinates.
+    crate::parity::record("menu-entry", label, rect);
+
     if response.clicked() {
         focus.set_focus(Some(id));
     }
@@ -6121,7 +6805,8 @@ fn folder_modal(
 
     // Dimmed backdrop, like `bg-black/40 backdrop-blur-md` in the reference modal.
     egui::Area::new(Id::new("socdof-folder-backdrop"))
-        .order(egui::Order::Tooltip)
+        // Foreground, not Tooltip: a tooltip-layer area is not hit-testable.
+        .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let (rect, response) = ui.allocate_exact_size(screen.size(), Sense::click());
@@ -6154,7 +6839,8 @@ fn folder_modal(
     let modal_top = ((screen.center().y - estimated / 2.0).max(screen.top() + 12.0))
         .min(screen.bottom() - 60.0);
     egui::Area::new(Id::new("socdof-folder-modal"))
-        .order(egui::Order::Tooltip)
+        // Foreground, not Tooltip: a tooltip-layer area is not hit-testable.
+        .order(egui::Order::Foreground)
         .fixed_pos(Pos2::new(screen.center().x - width / 2.0, modal_top))
         .show(ctx, |ui| {
             menu_frame(theme).show(ui, |ui| {
@@ -6696,6 +7382,7 @@ fn folder_tabs(
         );
         let id = Id::new(("socdof-folder-tab", index));
         let focused = focus.register(id);
+        crate::parity::record("folder-tab", key, rect);
         let response = ui.interact(rect, id, Sense::click());
         let is_active = tab == active;
         let hovered = response.hovered() || focused;
@@ -6896,6 +7583,9 @@ fn asset_row(
 ) -> AssetRowAction {
     let mut action = AssetRowAction::default();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::hover());
+    // The row is a click target of the storage view, so the parity runs can see which file sits in
+    // which folder after a picker or a reload.
+    crate::parity::record("asset", asset.id(), rect);
     ui.painter().rect(
         rect,
         Rounding::same(RADIUS_CONTROL),
@@ -7914,6 +8604,7 @@ mod tests {
             let outcome = desktop_with_content(
                 ctx,
                 DesktopFrame {
+                    appearance: crate::desktop::DesktopAppearance::default(),
                     theme: &theme,
                     texts: &texts,
                     shell: &mut shell,

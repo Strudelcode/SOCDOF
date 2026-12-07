@@ -88,11 +88,13 @@ pub enum SettingsTab {
     Portable,
     /// Keyboard shortcuts available in the native desktop host.
     Shortcuts,
+    /// Returns every setting of this screen to the reference defaults after a confirmation.
+    Reset,
 }
 
 impl SettingsTab {
     /// Every tab in display order.
-    pub const ALL: [SettingsTab; 15] = [
+    pub const ALL: [SettingsTab; 16] = [
         SettingsTab::Home,
         SettingsTab::Display,
         SettingsTab::General,
@@ -108,6 +110,7 @@ impl SettingsTab {
         SettingsTab::Updates,
         SettingsTab::Backup,
         SettingsTab::Portable,
+        SettingsTab::Reset,
     ];
 
     /// Position in the tab bar.
@@ -128,6 +131,7 @@ impl SettingsTab {
             SettingsTab::Updates => 12,
             SettingsTab::Backup => 13,
             SettingsTab::Portable => 14,
+            SettingsTab::Reset => 15,
         }
     }
 
@@ -154,6 +158,7 @@ impl SettingsTab {
             SettingsTab::Updates => "settings_tab_updates",
             SettingsTab::Portable => "settings_tab_portable",
             SettingsTab::Shortcuts => "settings_tab_shortcuts",
+            SettingsTab::Reset => "settings_tab_reset",
         }
     }
 
@@ -175,6 +180,7 @@ impl SettingsTab {
             SettingsTab::Updates => "settings_desc_updates",
             SettingsTab::Portable => "settings_desc_portable",
             SettingsTab::Shortcuts => "settings_desc_shortcuts",
+            SettingsTab::Reset => "settings_desc_reset",
         }
     }
 }
@@ -395,6 +401,133 @@ impl DisplayDraft {
         Ok(())
     }
 }
+/// Taskbar finish of the desktop (`Startmenü & Taskleiste` in the reference personalisation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TaskbarTint {
+    /// The neutral bar of the theme.
+    #[default]
+    Default,
+    /// The bar takes the account accent colour.
+    Accent,
+    /// A translucent bar that lets the wallpaper through.
+    Glass,
+    /// A near-black bar in both themes.
+    Dark,
+}
+
+impl TaskbarTint {
+    /// Stable identifier stored in the settings table.
+    pub fn id(self) -> &'static str {
+        match self {
+            TaskbarTint::Default => "default",
+            TaskbarTint::Accent => "accent",
+            TaskbarTint::Glass => "glass",
+            TaskbarTint::Dark => "dark",
+        }
+    }
+
+    /// Parses the stored identifier; anything unknown falls back to the default bar.
+    pub fn from_id(id: &str) -> Self {
+        match id {
+            "accent" => TaskbarTint::Accent,
+            "glass" => TaskbarTint::Glass,
+            "dark" => TaskbarTint::Dark,
+            _ => TaskbarTint::Default,
+        }
+    }
+
+    /// Every finish in the order the section lists them.
+    pub const ALL: [TaskbarTint; 4] = [
+        TaskbarTint::Default,
+        TaskbarTint::Accent,
+        TaskbarTint::Glass,
+        TaskbarTint::Dark,
+    ];
+
+    /// Whether the bar paints dark regardless of the theme, so its labels flip to light text.
+    pub fn paints_dark(self) -> bool {
+        matches!(self, TaskbarTint::Dark)
+    }
+
+    /// Catalogue key of the option label.
+    pub fn label_key(self) -> &'static str {
+        match self {
+            TaskbarTint::Default => "settings_tint_default",
+            TaskbarTint::Accent => "settings_tint_accent",
+            TaskbarTint::Glass => "settings_tint_glass",
+            TaskbarTint::Dark => "settings_tint_dark",
+        }
+    }
+}
+
+/// Highest wallpaper blur the section offers, matching the 0–30 px range of the reference slider.
+pub const MAX_WALLPAPER_BLUR: u8 = 30;
+/// Highest start-menu blur of the reference slider (0–20 px).
+pub const MAX_START_MENU_BLUR: u8 = 20;
+/// Smallest and largest font scale of the reference slider (90–130 %, step 5).
+pub const MIN_FONT_SCALE: u16 = 90;
+/// Largest font scale of the reference slider.
+pub const MAX_FONT_SCALE: u16 = 130;
+
+/// Persisted personalisation: wallpaper effects, start-menu look and font size.
+///
+/// The reference keeps these in the company profile (`desktop_wallpaper_blur`, `start_menu_blur`,
+/// `taskbar_tint`, `font_scale`); this host stores them in its own settings row so the desktop,
+/// the start menu and the browser host can read them without opening the settings screen.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct PersonalizationDraft {
+    /// Blur of the desktop wallpaper in pixels (`0`–`30`).
+    pub wallpaper_blur: u8,
+    /// Blur of the start menu panel in pixels (`0`–`20`); the panel becomes more translucent.
+    pub start_menu_blur: u8,
+    /// Finish of the bottom bar.
+    pub taskbar_tint: String,
+    /// Font scale in percent (`90`–`130`, multiples of five).
+    pub font_scale: u16,
+}
+
+impl Default for PersonalizationDraft {
+    fn default() -> Self {
+        Self {
+            wallpaper_blur: 0,
+            start_menu_blur: 0,
+            taskbar_tint: TaskbarTint::Default.id().to_string(),
+            font_scale: 100,
+        }
+    }
+}
+
+impl PersonalizationDraft {
+    /// Rejects values outside the ranges the reference sliders offer.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.wallpaper_blur > MAX_WALLPAPER_BLUR || self.start_menu_blur > MAX_START_MENU_BLUR {
+            return Err("settings_error_personalization");
+        }
+        if !(MIN_FONT_SCALE..=MAX_FONT_SCALE).contains(&self.font_scale) || self.font_scale % 5 != 0
+        {
+            return Err("settings_error_personalization");
+        }
+        if !TaskbarTint::ALL
+            .iter()
+            .any(|tint| tint.id() == self.taskbar_tint)
+        {
+            return Err("settings_error_personalization");
+        }
+        Ok(())
+    }
+
+    /// The stored taskbar finish.
+    pub fn taskbar_tint(&self) -> TaskbarTint {
+        TaskbarTint::from_id(&self.taskbar_tint)
+    }
+
+    /// The font scale as a multiplier of the interface size.
+    pub fn font_scale_factor(&self) -> f32 {
+        self.font_scale.clamp(MIN_FONT_SCALE, MAX_FONT_SCALE) as f32 / 100.0
+    }
+}
+
 /// Letterhead metadata retained independently of the company profile for backward compatibility.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -629,6 +762,50 @@ pub enum SettingsIntent {
     ConfirmRestore,
     /// Opens the language dropdown.
     OpenLanguagePopup,
+    /// Opens the confirmation of the reset section without writing anything yet.
+    RequestFactoryReset,
+    /// Confirms the open reset; the host applies the defaults from the saved preferences.
+    ConfirmFactoryReset,
+    /// Leaves the reset confirmation.
+    CancelFactoryReset,
+}
+
+/// Data folder work the host has to do itself.
+///
+/// The browser keeps its database in IndexedDB instead of a folder, so the screen cannot copy it;
+/// it hands the request to the host and shows the outcome the host reports back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DataFolderRequest {
+    /// Ask the user for a folder (desktop dialog).
+    Choose,
+    /// Copy the data into this folder and use it from the next start.
+    Move(String),
+}
+
+/// Completed move, as the screen reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MoveOutcome {
+    /// Number of copied files.
+    pub files: usize,
+    /// Number of copied bytes.
+    pub bytes: u64,
+    /// Folder the data now lives in.
+    pub target: String,
+}
+
+/// Data folder as the portable section shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DataFolderView {
+    /// Folder the application really uses, empty until the host reported it.
+    pub active: String,
+    /// Whether the folder comes from the portable pointer.
+    pub portable: bool,
+    /// Catalogue key of the last error.
+    pub error: Option<&'static str>,
+    /// Result of the last successful move.
+    pub moved: Option<MoveOutcome>,
+    /// Whether a move is running.
+    pub busy: bool,
 }
 
 /// State of the settings screen.
@@ -638,6 +815,9 @@ pub struct SettingsState {
     profile: ProfileDraft,
     appearance: AppearanceDraft,
     display: DisplayDraft,
+    personalization: PersonalizationDraft,
+    /// The reset section waits for its confirmation before it writes anything.
+    reset_confirm: bool,
     display_monitors: Vec<DisplayMonitor>,
     display_scan_error: Option<String>,
     letterhead: LetterheadDraft,
@@ -653,6 +833,12 @@ pub struct SettingsState {
     auth_security: socdof_core::auth_security::AuthSecuritySettings,
     update_settings: UpdateSettings,
     portable_settings: PortableSettings,
+    data_folder: DataFolderView,
+    data_folder_draft: String,
+    /// Pending data folder request for the host; see [`DataFolderRequest`].
+    pub data_folder_request: Option<DataFolderRequest>,
+    /// The audio tab asked for the test tone; the host plays it once and clears the flag.
+    sound_test: bool,
     user_editor: Option<UserDraft>,
     role_editor: Option<RoleDraft>,
     delete_target: Option<DeleteTarget>,
@@ -700,6 +886,8 @@ impl Default for SettingsState {
             profile: ProfileDraft::default(),
             appearance: AppearanceDraft::default(),
             display: DisplayDraft::default(),
+            personalization: PersonalizationDraft::default(),
+            reset_confirm: false,
             display_monitors: Vec::new(),
             display_scan_error: None,
             letterhead: LetterheadDraft::default(),
@@ -715,6 +903,10 @@ impl Default for SettingsState {
             auth_security: socdof_core::auth_security::AuthSecuritySettings::default(),
             update_settings: UpdateSettings::default(),
             portable_settings: PortableSettings::default(),
+            data_folder: DataFolderView::default(),
+            data_folder_draft: String::new(),
+            data_folder_request: None,
+            sound_test: false,
             user_editor: None,
             role_editor: None,
             delete_target: None,
@@ -820,6 +1012,54 @@ impl SettingsState {
         self.saved_preferences.take()
     }
 
+    /// Takes a pending test tone of the audio tab so the host plays it exactly once.
+    pub fn take_sound_test(&mut self) -> bool {
+        std::mem::take(&mut self.sound_test)
+    }
+
+    /// Loads the persisted display effects (scale, night light) without opening the settings screen.
+    pub fn load_display_effects(&mut self, store: &Store) -> socdof_core::CoreResult<()> {
+        self.refresh_display_preferences(store)
+    }
+
+    /// Loads the persisted personalisation (wallpaper blur, start menu, taskbar, font scale).
+    pub fn load_personalization(&mut self, store: &Store) -> socdof_core::CoreResult<()> {
+        self.refresh_personalization(store)
+    }
+
+    /// Blur of the desktop wallpaper in pixels.
+    pub fn wallpaper_blur(&self) -> u8 {
+        self.personalization.wallpaper_blur
+    }
+
+    /// Blur of the start menu panel in pixels.
+    pub fn start_menu_blur(&self) -> u8 {
+        self.personalization.start_menu_blur
+    }
+
+    /// Finish of the desktop taskbar.
+    pub fn taskbar_tint(&self) -> TaskbarTint {
+        self.personalization.taskbar_tint()
+    }
+
+    /// Multiplier of the interface size taken from the font-scale slider.
+    pub fn font_scale_factor(&self) -> f32 {
+        self.personalization.font_scale_factor()
+    }
+
+    /// Zoom the host applies: display scale times font scale.
+    ///
+    /// The reference sets the root font size to `font_scale` %, which scales both text and spacing
+    /// because its layout is written in `rem`; scaling the point size here gives the same result.
+    /// Combined display and font scale, used to preview both values together in tests.
+    ///
+    /// The hosts apply the two separately: the display scale through the egui zoom factor (which
+    /// resizes the canvas) and the font scale through [`crate::theme::apply_text_scale`], because a
+    /// zoom factor also shrinks the point-space the hosts lay their windows out in.
+    pub fn combined_scale(&self) -> f32 {
+        (self.ui_scale_factor() * self.font_scale_factor()).clamp(0.5, 3.0)
+    }
+
     /// Signals the host to reload labels after a language pack was installed or disabled.
     pub fn take_language_pack_changed(&mut self) -> bool {
         std::mem::take(&mut self.language_pack_changed)
@@ -838,6 +1078,71 @@ impl SettingsState {
     pub fn reset_for_open(&mut self) {
         self.set_tab(SettingsTab::General);
         self.back = false;
+    }
+
+    /// Loads the personalisation row; an unreadable or invalid row falls back to the defaults.
+    pub fn refresh_personalization(&mut self, store: &Store) -> socdof_core::CoreResult<()> {
+        let stored = store
+            .get_setting("native_personalization_settings_v1")?
+            .and_then(|value| serde_json::from_value::<PersonalizationDraft>(value).ok())
+            .filter(|draft| draft.validate().is_ok())
+            .unwrap_or_default();
+        self.personalization = stored;
+        Ok(())
+    }
+
+    /// Writes the personalisation row and reports a validation or storage failure.
+    fn save_personalization(&mut self, store: &Store) -> bool {
+        if let Err(key) = self.personalization.validate() {
+            self.error = Some(key);
+            return false;
+        }
+        let value = serde_json::to_value(&self.personalization).unwrap_or_default();
+        match store.put_setting("native_personalization_settings_v1", &value) {
+            Ok(()) => true,
+            Err(_) => {
+                self.error = Some("settings_error_personalization");
+                false
+            }
+        }
+    }
+
+    /// Returns every setting to the reference defaults and applies them at once.
+    ///
+    /// The data-folder pointer and the portable block are deliberately untouched: they describe
+    /// where the store lives, not how the interface looks, and a reset must never move a database.
+    pub fn factory_reset(&mut self, store: &Store) -> bool {
+        let Some(user_id) = self.active_user else {
+            self.error = Some("settings_error_no_user");
+            return false;
+        };
+        let preferences = Preferences::default();
+        if settings_service::save_preferences(store, user_id, &preferences).is_err() {
+            self.error = Some("settings_error_preferences");
+            return false;
+        }
+        self.display = DisplayDraft::default();
+        let display_value = serde_json::to_value(&self.display).unwrap_or_default();
+        if store
+            .put_setting("native_display_settings_v1", &display_value)
+            .is_err()
+        {
+            self.error = Some("settings_error_display");
+            return false;
+        }
+        self.personalization = PersonalizationDraft::default();
+        if !self.save_personalization(store) {
+            return false;
+        }
+        self.letterhead = LetterheadDraft::default();
+        let letterhead_value = serde_json::to_value(&self.letterhead).unwrap_or_default();
+        let _ = store.put_setting("native_letterhead_settings_v1", &letterhead_value);
+        self.appearance = AppearanceDraft::from_preferences(&preferences);
+        self.saved_preferences = Some(preferences);
+        self.reset_confirm = false;
+        self.error = None;
+        self.status = Some("settings_reset_done");
+        true
     }
 
     /// Loads only native display preferences for startup without hydrating the full Settings workspace.
@@ -893,12 +1198,18 @@ impl SettingsState {
             .get_setting("native_display_settings_v1")?
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default();
+        self.refresh_personalization(store)?;
         self.letterhead = store
             .get_setting("native_letterhead_settings_v1")?
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default();
         self.update_settings = settings_service::update_settings(store)?;
         self.portable_settings = settings_service::portable_settings(store)?;
+        self.data_folder_draft = self.portable_settings.data_folder.clone();
+        if self.data_folder.active.trim().is_empty() {
+            self.data_folder.active = self.portable_settings.data_folder.clone();
+            self.data_folder.portable = self.portable_settings.enabled;
+        }
         self.restore_target = if self.portable_settings.enabled {
             Path::new(&self.portable_settings.data_folder)
                 .join("restored-socdof.db")
@@ -1467,6 +1778,128 @@ impl SettingsState {
         }
     }
 
+    /// Folder the portable section reports.
+    ///
+    /// The host reports the folder it really uses; without a host (desktop shells, scene renders)
+    /// the portable setting and, failing that, the resolved default folder are shown.
+    fn active_data_folder(&self) -> String {
+        let active = self.data_folder.active.trim();
+        if !active.is_empty() {
+            return active.to_string();
+        }
+        let stored = self.portable_settings.data_folder.trim();
+        if !stored.is_empty() {
+            return stored.to_string();
+        }
+        #[cfg(all(feature = "dialogs", not(target_arch = "wasm32")))]
+        {
+            if let Some(folder) = resolved_data_dir() {
+                return folder;
+            }
+        }
+        String::new()
+    }
+
+    /// Host report: the folder the application really uses right now.
+    pub fn set_active_data_folder(&mut self, active: impl Into<String>, portable: bool) {
+        let active = active.into();
+        // The form starts on the folder that is really in charge, so `Speichern` cannot blank it and
+        // `Daten dorthin verschieben` has a target without typing the current path again.
+        if self.data_folder_draft.trim().is_empty() {
+            self.data_folder_draft = active.clone();
+        }
+        self.portable_settings.enabled = portable;
+        self.portable_settings.data_folder = active.clone();
+        self.data_folder.active = active;
+        self.data_folder.portable = portable;
+    }
+
+    /// Host report after a move; `Err` is the catalogue key of the message.
+    pub fn finish_data_folder_move(&mut self, outcome: Result<MoveOutcome, &'static str>) {
+        self.data_folder.busy = false;
+        match outcome {
+            Ok(moved) => {
+                self.data_folder.error = None;
+                self.data_folder_draft = moved.target.clone();
+                self.data_folder.active = moved.target.clone();
+                self.data_folder.portable = true;
+                // The switch follows the folder that is really in charge now.
+                self.portable_settings.enabled = true;
+                self.portable_settings.data_folder = moved.target.clone();
+                self.data_folder.moved = Some(moved);
+                self.status = Some("settings_saved");
+            }
+            Err(key) => {
+                self.data_folder.error = Some(key);
+                self.data_folder.moved = None;
+                self.data_folder.busy = false;
+            }
+        }
+    }
+
+    /// Hands a pending request to the host and clears it.
+    pub fn take_data_folder_request(&mut self) -> Option<DataFolderRequest> {
+        self.data_folder_request.take()
+    }
+
+    /// Opens the folder dialog (`Choose`) or copies the data into the chosen folder (`Move`).
+    ///
+    /// A desktop host with a dialog copies the files itself through
+    /// [`socdof_core::data_folder::migrate`]; the browser host gets the request instead.
+    fn start_data_folder_move(&mut self, store: &Store) {
+        let target = self.data_folder_draft.trim().to_string();
+        self.data_folder.moved = None;
+        self.data_folder.error = None;
+        #[cfg(all(feature = "dialogs", not(target_arch = "wasm32")))]
+        {
+            let current = self.active_data_folder();
+            let default_dir = socdof_core::data_paths::default_data_root()
+                .map(|root| root.join(socdof_core::data_paths::DATA_DIRECTORY_NAME));
+            let Ok(default_dir) = default_dir else {
+                self.finish_data_folder_move(Err("settings_folder_error_not_writable"));
+                return;
+            };
+            match socdof_core::data_folder::migrate(
+                Path::new(&current),
+                Path::new(&target),
+                &default_dir,
+            ) {
+                Ok(report) => {
+                    self.portable_settings.enabled = true;
+                    self.portable_settings.data_folder =
+                        report.target.to_string_lossy().to_string();
+                    self.save_portable_settings(store);
+                    self.finish_data_folder_move(Ok(MoveOutcome {
+                        files: report.files,
+                        bytes: report.bytes,
+                        target: self.portable_settings.data_folder.clone(),
+                    }));
+                }
+                Err(problem) => self.finish_data_folder_move(Err(problem.message_key())),
+            }
+        }
+        #[cfg(not(all(feature = "dialogs", not(target_arch = "wasm32"))))]
+        {
+            let _ = store;
+            self.data_folder.busy = true;
+            self.data_folder_request = Some(DataFolderRequest::Move(target));
+        }
+    }
+
+    /// Asks for a folder: a real dialog on the desktop, the host's picker in the browser.
+    fn choose_data_folder(&mut self) {
+        #[cfg(all(feature = "dialogs", not(target_arch = "wasm32")))]
+        {
+            if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                self.data_folder_draft = path.to_string_lossy().to_string();
+            }
+        }
+        #[cfg(not(all(feature = "dialogs", not(target_arch = "wasm32"))))]
+        {
+            self.data_folder_request = Some(DataFolderRequest::Choose);
+        }
+    }
+
     fn save_portable_settings(&mut self, store: &Store) -> bool {
         match settings_service::save_portable_settings(store, &self.portable_settings) {
             Ok(()) => {
@@ -1842,18 +2275,21 @@ fn header(
     // its own full-width line and the “Einstellungen /” prefix disappears (`hidden sm:inline`), so
     // the section label can never run under the search field.
     let stack = ui.available_width() < SETTINGS_FIELD_STACK;
-    card(ui, theme, |ui| {
+    // The reference toolbar is a single compact row (`SettingsModule.tsx`, `Sleek,
+    // Space-Efficient Top Toolbar`): violet app mark, the app title, the current section and the
+    // search field, with 12 points of padding. There is no accent strip above it.
+    let accent_stops = [theme.accent.base, theme.accent.hover];
+    crate::chrome::compact_toolbar(ui, theme, |ui| {
         ui.horizontal(|ui| {
             let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
-            ui.painter()
-                .rect_filled(icon_rect, egui::Rounding::same(11.0), theme.accent.light);
+            crate::tokens::gradient_round_rect(ui.painter(), icon_rect, 10.0, &accent_stops);
             tab_icon(tab).draw(
                 ui.painter(),
                 egui::Rect::from_center_size(icon_rect.center(), Vec2::splat(17.0)),
-                theme.accent_text(),
+                egui::Color32::WHITE,
                 1.7,
             );
-            ui.add_space(SETTINGS_ROW_GAP);
+            ui.add_space(12.0);
             if stack {
                 // `truncate` on the reference breadcrumb: the label is cut with an ellipsis rather
                 // than painted over the card edge.
@@ -1871,13 +2307,9 @@ fn header(
                     RichText::new(texts.get("settings_title"))
                         .size(FONT_SMALL)
                         .family(crate::theme::semibold())
-                        .color(theme.palette.text_muted),
+                        .color(theme.palette.text),
                 );
-                ui.label(
-                    RichText::new("/")
-                        .size(FONT_SMALL)
-                        .color(theme.palette.border),
-                );
+                ui.add_space(4.0);
                 ui.label(
                     RichText::new(texts.get(tab.label_key()))
                         .size(FONT_SMALL)
@@ -2107,13 +2539,14 @@ pub const SETTINGS_SIDEBAR_ROW: f32 = 32.0;
 pub const SETTINGS_SEARCH_WIDTH: f32 = 220.0;
 
 /// One entry of the settings navigation.
+///
+/// Every entry opens a working section. The reference sections this host cannot offer
+/// (`Verbindungen & Kalender`, `Windows-App`) are not listed at all: a dimmed row would be a
+/// control that looks available and does nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavEntry {
     /// A section this edition implements.
     Tab(SettingsTab),
-    /// A section the reference has but this host cannot offer. It is drawn dimmed, has no hover
-    /// target and no click path, and carries the reason as a tooltip.
-    Unavailable(&'static str),
 }
 
 const NAV_OVERVIEW: &[NavEntry] = &[NavEntry::Tab(SettingsTab::Home)];
@@ -2122,7 +2555,6 @@ const NAV_COMPANY: &[NavEntry] = &[
     NavEntry::Tab(SettingsTab::General),
     NavEntry::Tab(SettingsTab::Payments),
     NavEntry::Tab(SettingsTab::Letterhead),
-    NavEntry::Unavailable("settings_nav_connections"),
 ];
 const NAV_SYSTEM: &[NavEntry] = &[
     NavEntry::Tab(SettingsTab::Appearance),
@@ -2136,11 +2568,10 @@ const NAV_ACCOUNTS: &[NavEntry] = &[
     NavEntry::Tab(SettingsTab::Security),
 ];
 const NAV_ADMIN: &[NavEntry] = &[
-    NavEntry::Unavailable("settings_nav_windows"),
     NavEntry::Tab(SettingsTab::Updates),
     NavEntry::Tab(SettingsTab::Backup),
     NavEntry::Tab(SettingsTab::Portable),
-    NavEntry::Unavailable("settings_nav_reset"),
+    NavEntry::Tab(SettingsTab::Reset),
 ];
 
 /// Sidebar groups in the reference order and grouping (`categoryGroups` in
@@ -2175,6 +2606,7 @@ pub fn tab_id(tab: SettingsTab) -> &'static str {
         SettingsTab::Updates => "updates",
         SettingsTab::Backup => "backup",
         SettingsTab::Portable => "portable",
+        SettingsTab::Reset => "reset",
     }
 }
 
@@ -2188,49 +2620,11 @@ pub fn settings_sections() -> Vec<SettingsTab> {
     settings_groups()
         .iter()
         .flat_map(|(_, entries)| entries.iter())
-        .filter_map(|entry| match entry {
-            NavEntry::Tab(tab) => Some(*tab),
-            NavEntry::Unavailable(_) => None,
+        .map(|entry| {
+            let NavEntry::Tab(tab) = entry;
+            *tab
         })
         .collect()
-}
-
-/// Draws a reference section this edition cannot offer: dimmed, without a hover target and with
-/// the reason as a tooltip, so a dead click is impossible.
-fn unavailable_row(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, key: &str) {
-    let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(SETTINGS_SIDEBAR_WIDTH, SETTINGS_SIDEBAR_ROW),
-        Sense::hover(),
-    );
-    let color = with_alpha(theme.palette.text_muted, 55);
-    let icon = match key {
-        "settings_nav_connections" => Icon::Calendar,
-        "settings_nav_windows" => Icon::Monitor,
-        _ => Icon::Shield,
-    };
-    icon.draw(
-        ui.painter(),
-        egui::Rect::from_center_size(
-            egui::Pos2::new(rect.left() + 20.0, rect.center().y),
-            Vec2::splat(16.0),
-        ),
-        color,
-        1.5,
-    );
-    let galley = settings_fitted_label(
-        ui.painter(),
-        texts.get(key),
-        FontId::new(FONT_SMALL, egui::FontFamily::Proportional),
-        color,
-        SETTINGS_SIDEBAR_WIDTH - 52.0,
-    );
-    ui.painter().galley(
-        egui::Pos2::new(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0),
-        galley,
-        color,
-    );
-    crate::parity::record("settings-nav-unavailable", key, rect);
-    response.on_hover_text(texts.get("settings_unavailable_hint"));
 }
 
 /// Shortens a label until it fits `max_width` and appends an ellipsis.
@@ -2292,13 +2686,7 @@ fn settings_sidebar(
                 ui.add_space(SETTINGS_LABEL_GAP);
             }
             for entry in entries.iter() {
-                let tab = match entry {
-                    NavEntry::Tab(tab) => *tab,
-                    NavEntry::Unavailable(key) => {
-                        unavailable_row(ui, theme, texts, key);
-                        continue;
-                    }
-                };
+                let NavEntry::Tab(tab) = entry;
                 let index = tab.index();
                 let active = index == *selected;
                 let (rect, response) = ui.allocate_exact_size(
@@ -2326,7 +2714,7 @@ fn settings_sidebar(
                 } else {
                     theme.palette.text_muted
                 };
-                tab_icon(tab).draw(
+                tab_icon(*tab).draw(
                     ui.painter(),
                     egui::Rect::from_center_size(
                         egui::Pos2::new(rect.left() + 20.0, rect.center().y),
@@ -2361,7 +2749,7 @@ fn settings_sidebar(
                         Stroke::new(1.5_f32, theme.accent.base),
                     );
                 }
-                crate::parity::record("settings-nav", tab_id(tab), rect);
+                crate::parity::record("settings-nav", tab_id(*tab), rect);
                 if activated && !active {
                     *selected = index;
                     changed = true;
@@ -2390,6 +2778,7 @@ fn tab_icon(tab: SettingsTab) -> Icon {
         SettingsTab::Updates => Icon::Download,
         SettingsTab::Portable => Icon::HardDrive,
         SettingsTab::Shortcuts => Icon::Keyboard,
+        SettingsTab::Reset => Icon::Shield,
     }
 }
 
@@ -2479,9 +2868,13 @@ pub fn settings_content(
     store: &Store,
     now: i64,
 ) {
-    if let Ok(scale) = state.display.scale_percent.trim().parse::<f32>() {
-        ui.ctx().set_zoom_factor((scale / 100.0).clamp(0.75, 2.0));
-    }
+    // Apply the display scale and the font scale only when they differ. Writing the zoom factor on
+    // every frame fought every other zoom change and, on the browser host, resized the canvas under
+    // the pointer.
+    // The font scale grows the text of every style instead of the zoom factor: a zoom would also
+    // shrink the point-space, and the browser canvas would then paint the desktop into a larger
+    // region than the panel and lose its taskbar.
+    crate::theme::apply_text_scale(ui.ctx(), state.font_scale_factor());
     egui::ScrollArea::vertical().show(ui, |ui| {
         header(ui, theme, texts, focus, state);
         ui.add_space(SETTINGS_ROW_GAP);
@@ -2520,9 +2913,19 @@ pub fn settings_content(
     });
 }
 
+/// Shortcuts of the reference overview (`Zuletzt gesucht & Schnelleinstieg`).
+const HOME_SHORTCUTS: [SettingsTab; 6] = [
+    SettingsTab::Appearance,
+    SettingsTab::Shortcuts,
+    SettingsTab::Language,
+    SettingsTab::Letterhead,
+    SettingsTab::Payments,
+    SettingsTab::Backup,
+];
+
 /// Renders the selected Settings section without owning the surrounding navigation.
 #[allow(clippy::too_many_arguments)]
-/// Reference `Startseite`: workspace summary plus a card per section that opens it.
+/// Reference `Startseite`: a tinted workspace hero followed by the shortcut card.
 fn home_tab(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -2530,51 +2933,121 @@ fn home_tab(
     focus: &mut FocusState,
     state: &mut SettingsState,
 ) {
-    section_card(
-        ui,
-        theme,
-        Icon::Grid,
-        texts.get("settings_tab_home"),
-        texts.get("settings_desc_home"),
-        |ui| {
-            ui.label(
-                RichText::new(texts.get("settings_home_workspace"))
-                    .size(FONT_BODY)
-                    .family(crate::theme::semibold()),
-            );
-            ui.label(
-                RichText::new(&state.profile.name)
-                    .size(FONT_BODY)
-                    .color(theme.palette.text),
-            );
-            ui.label(
-                RichText::new(texts.get("settings_home_workspace_desc"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            );
-        },
-    );
-    ui.add_space(SETTINGS_GROUP_GAP);
-    let sections: Vec<SettingsTab> = SettingsTab::ALL
-        .iter()
-        .copied()
-        .filter(|tab| *tab != SettingsTab::Home)
-        .collect();
     let mut selected = None;
-    ui.columns(2, |columns| {
-        for (index, tab) in sections.iter().copied().enumerate() {
-            if home_section_card(&mut columns[index % 2], theme, texts, focus, tab) {
-                selected = Some(tab);
+    // Below the phone breakpoint the action drops under the summary instead of squeezing it.
+    let narrow = ui.available_width() < 520.0;
+    // The reference hero is a light violet panel with the workspace summary on the left and the
+    // `Profil anpassen` button on the right (`SettingsModule.tsx`, Startseite).
+    egui::Frame::none()
+        .fill(with_alpha(theme.accent.base, 9))
+        .stroke(Stroke::new(1.0_f32, with_alpha(theme.accent.base, 38)))
+        .rounding(Rounding::same(16.0))
+        .inner_margin(egui::Margin::same(SETTINGS_CARD_PADDING))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
+                ui.painter().rect(
+                    icon_rect,
+                    Rounding::same(12.0),
+                    theme.palette.surface,
+                    Stroke::new(1.0_f32, with_alpha(theme.accent.base, 30)),
+                );
+                Icon::Building.draw(
+                    ui.painter(),
+                    Rect::from_center_size(icon_rect.center(), Vec2::splat(22.0)),
+                    theme.accent.base,
+                    1.7,
+                );
+                ui.add_space(SETTINGS_ROW_GAP);
+                ui.vertical(|ui| {
+                    // The reference button floats on the right of the hero; the text column keeps
+                    // its distance so the description never runs under it at any width.
+                    if !narrow {
+                        ui.set_max_width((ui.available_width() - 172.0).max(180.0));
+                    }
+                    ui.label(
+                        RichText::new(texts.get("settings_home_eyebrow").to_uppercase())
+                            .size(10.0)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text_muted),
+                    );
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(texts.get("settings_home_workspace"))
+                            .size(18.0)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text),
+                    );
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(texts.get("settings_home_workspace_desc"))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        badge(ui, theme, texts.get("settings_home_offline"), Tone::Success);
+                        badge(ui, theme, texts.get("settings_home_din"), Tone::Neutral);
+                    });
+                });
+                if !narrow {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if crate::auth_kit::primary_button_sized_h(
+                            ui,
+                            theme,
+                            focus,
+                            texts.get("settings_home_edit_profile"),
+                            148.0,
+                            32.0,
+                        ) {
+                            selected = Some(SettingsTab::General);
+                        }
+                    });
+                }
+            });
+            if narrow
+                && crate::auth_kit::primary_button_sized_h(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("settings_home_edit_profile"),
+                    148.0,
+                    32.0,
+                )
+            {
+                selected = Some(SettingsTab::General);
             }
-            columns[index % 2].add_space(SETTINGS_ROW_GAP);
-        }
+        });
+    ui.add_space(SETTINGS_GROUP_GAP);
+    crate::components::card_padded(ui, theme, SETTINGS_CARD_PADDING, |ui| {
+        ui.label(
+            RichText::new(texts.get("settings_home_shortcuts"))
+                .size(FONT_BODY)
+                .family(crate::theme::semibold())
+                .color(theme.palette.text),
+        );
+        ui.add_space(SETTINGS_LABEL_GAP);
+        ui.label(
+            RichText::new(texts.get("settings_home_shortcuts_desc"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+        ui.add_space(SETTINGS_HEADER_GAP);
+        ui.columns(2, |columns| {
+            for (index, tab) in HOME_SHORTCUTS.iter().copied().enumerate() {
+                if home_section_card(&mut columns[index % 2], theme, texts, focus, tab) {
+                    selected = Some(tab);
+                }
+                columns[index % 2].add_space(SETTINGS_ROW_GAP);
+            }
+        });
     });
     if let Some(tab) = selected {
         state.set_tab(tab);
     }
 }
 
-/// One shortcut card of the overview page.
+/// One shortcut card of the overview page: tinted icon tile, title, description and chevron.
 fn home_section_card(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -2583,46 +3056,53 @@ fn home_section_card(
     tab: SettingsTab,
 ) -> bool {
     let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 58.0), Sense::click());
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::click());
     let focused = focus.register(response.id);
     if response.clicked() {
         focus.set_focus(Some(response.id));
     }
-    ui.painter().rect_stroke(
+    let active = response.hovered() || focused;
+    ui.painter().rect(
         rect,
-        egui::Rounding::same(12.0),
+        Rounding::same(12.0),
+        if active {
+            theme.palette.surface_muted
+        } else {
+            theme.palette.surface
+        },
         Stroke::new(
             1.0_f32,
-            if response.hovered() || focused {
+            if active {
                 theme.accent.base
             } else {
                 theme.palette.border
             },
         ),
     );
-    if response.hovered() || focused {
-        ui.painter().rect_filled(
-            rect,
-            egui::Rounding::same(12.0),
-            with_alpha(theme.accent.base, 12),
-        );
-    }
+    let tile = Rect::from_center_size(
+        egui::Pos2::new(rect.left() + 32.0, rect.center().y),
+        Vec2::splat(36.0),
+    );
+    ui.painter().rect_filled(
+        tile,
+        Rounding::same(10.0),
+        with_alpha(theme.accent.base, 22),
+    );
     tab_icon(tab).draw(
         ui.painter(),
-        egui::Rect::from_center_size(
-            egui::Pos2::new(rect.left() + 26.0, rect.center().y),
-            Vec2::splat(18.0),
-        ),
+        Rect::from_center_size(tile.center(), Vec2::splat(18.0)),
         theme.accent_text(),
         1.6,
     );
-    let label = ui.painter().layout_no_wrap(
-        texts.get(tab.label_key()).to_owned(),
+    let label = settings_fitted_label(
+        ui.painter(),
+        texts.get(tab.label_key()),
         FontId::new(FONT_SMALL, crate::theme::semibold()),
         theme.palette.text,
+        rect.width() - 112.0,
     );
     ui.painter().galley(
-        egui::Pos2::new(rect.left() + 46.0, rect.top() + 13.0),
+        egui::Pos2::new(rect.left() + 58.0, rect.top() + 15.0),
         label,
         theme.palette.text,
     );
@@ -2631,12 +3111,21 @@ fn home_section_card(
         texts.get(tab.desc_key()),
         FontId::new(11.0, egui::FontFamily::Proportional),
         theme.palette.text_muted,
-        rect.width() - 58.0,
+        rect.width() - 112.0,
     );
     ui.painter().galley(
-        egui::Pos2::new(rect.left() + 46.0, rect.top() + 32.0),
+        egui::Pos2::new(rect.left() + 58.0, rect.top() + 35.0),
         desc,
         theme.palette.text_muted,
+    );
+    Icon::ChevronRight.draw(
+        ui.painter(),
+        Rect::from_center_size(
+            egui::Pos2::new(rect.right() - 18.0, rect.center().y),
+            Vec2::splat(16.0),
+        ),
+        theme.palette.text_muted,
+        1.5,
     );
     crate::parity::record("settings-nav", tab_id(tab), rect);
     response.clicked() || focus.activate(response.id)
@@ -2667,6 +3156,7 @@ fn settings_active_content(
         SettingsTab::Updates => updates_tab(ui, theme, texts, focus, state, store),
         SettingsTab::Portable => portable_tab(ui, theme, texts, focus, state, store),
         SettingsTab::Shortcuts => shortcuts_tab(ui, theme, texts),
+        SettingsTab::Reset => reset_tab(ui, theme, texts, focus, state, store),
     }
 }
 
@@ -4405,11 +4895,31 @@ fn audio_tab(
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    ui.add_enabled(
-                                        false,
-                                        egui::Button::new(texts.get("settings_audio_test")),
-                                    )
-                                    .on_disabled_hover_text(texts.get("settings_audio_no_backend"));
+                                    // The browser host owns a Web Audio engine, so the test tone is a
+                                    // real button there. The native eframe host has none and keeps the
+                                    // disabled button with the reason instead of a dead click.
+                                    if cfg!(target_arch = "wasm32") {
+                                        if ui
+                                            .add_enabled(
+                                                enabled && percent > 0,
+                                                egui::Button::new(texts.get("settings_audio_test")),
+                                            )
+                                            .on_disabled_hover_text(
+                                                texts.get("settings_audio_no_backend"),
+                                            )
+                                            .clicked()
+                                        {
+                                            state.sound_test = true;
+                                        }
+                                    } else {
+                                        ui.add_enabled(
+                                            false,
+                                            egui::Button::new(texts.get("settings_audio_test")),
+                                        )
+                                        .on_disabled_hover_text(
+                                            texts.get("settings_audio_no_backend"),
+                                        );
+                                    }
                                 },
                             );
                         }
@@ -4484,15 +4994,19 @@ fn audio_tab(
                     });
                 });
 
-            ui.add_space(SETTINGS_ROW_GAP);
-            ui.add(
-                egui::Label::new(
-                    RichText::new(texts.get("settings_audio_no_backend"))
-                        .size(FONT_SMALL)
-                        .color(theme.palette.text_muted),
-                )
-                .wrap(true),
-            );
+            // Only the native host has no audio backend; the browser host plays the tone, so the
+            // explanation would contradict the working test button there.
+            if !cfg!(target_arch = "wasm32") {
+                ui.add_space(SETTINGS_ROW_GAP);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(texts.get("settings_audio_no_backend"))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    )
+                    .wrap(true),
+                );
+            }
         },
     );
     if changed {
@@ -4615,14 +5129,11 @@ fn appearance_tab(
                     &startup,
                 );
             });
-            ui.add_space(SETTINGS_ROW_GAP);
-            switch(
-                ui,
-                theme,
-                focus,
-                &mut state.appearance.sidebar_collapsed,
-                texts.get("settings_sidebar_collapsed"),
-            );
+            // The reference personalisation has no sidebar switch (its desktop has no sidebar), so a
+            // stored `sidebar_collapsed` is carried through untouched instead of offering a control
+            // that could not change anything.
+            ui.add_space(SETTINGS_GROUP_GAP);
+            personalization_controls(ui, theme, texts, focus, state);
             ui.add_space(SETTINGS_ROW_GAP);
             if button(
                 ui,
@@ -4638,8 +5149,246 @@ fn appearance_tab(
         },
     );
     if save {
-        state.save_appearance(store);
+        let appearance_saved = state.save_appearance(store);
+        let personalization_saved = state.save_personalization(store);
+        if appearance_saved && personalization_saved {
+            state.status = Some("settings_saved");
+        }
     }
+}
+
+/// Draws the wallpaper effects, the start-menu look and the font size of the reference.
+///
+/// Every change already reaches the desktop of the running frame: the host reads the values from
+/// this state each pass, so the wallpaper blurs, the bar changes finish and the interface resizes
+/// before the section is saved. `Speichern` writes them to the store.
+fn personalization_controls(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut SettingsState,
+) {
+    let muted = theme.palette.text_muted;
+    ui.label(
+        RichText::new(texts.get("settings_personalization_effects"))
+            .size(11.0)
+            .family(crate::theme::semibold())
+            .color(muted),
+    );
+    ui.add_space(SETTINGS_LABEL_GAP);
+    ui.label(
+        RichText::new(format!(
+            "{}: {} px",
+            texts.get("settings_wallpaper_blur"),
+            state.personalization.wallpaper_blur
+        ))
+        .size(FONT_SMALL),
+    );
+    ui.label(
+        RichText::new(texts.get("settings_wallpaper_blur_desc"))
+            .size(FONT_SMALL)
+            .color(muted),
+    );
+    let mut blur = state.personalization.wallpaper_blur as u32;
+    ui.spacing_mut().slider_width = (ui.available_width() - 40.0).max(120.0);
+    if ui
+        .add(egui::Slider::new(&mut blur, 0..=MAX_WALLPAPER_BLUR as u32).show_value(false))
+        .changed()
+    {
+        state.personalization.wallpaper_blur = blur as u8;
+    }
+    ui.horizontal_wrapped(|ui| {
+        for preset in [0_u8, 6, 14, 24] {
+            let label = format!("{preset} px");
+            let variant = if state.personalization.wallpaper_blur == preset {
+                ButtonVariant::Primary
+            } else {
+                ButtonVariant::Ghost
+            };
+            if button(ui, theme, focus, &label, variant).activated {
+                state.personalization.wallpaper_blur = preset;
+            }
+        }
+    });
+
+    ui.add_space(SETTINGS_ROW_GAP);
+    ui.label(
+        RichText::new(format!(
+            "{}: {} px",
+            texts.get("settings_start_menu_blur"),
+            state.personalization.start_menu_blur
+        ))
+        .size(FONT_SMALL),
+    );
+    ui.label(
+        RichText::new(texts.get("settings_start_menu_blur_desc"))
+            .size(FONT_SMALL)
+            .color(muted),
+    );
+    let mut start_blur = state.personalization.start_menu_blur as u32;
+    if ui
+        .add(egui::Slider::new(&mut start_blur, 0..=MAX_START_MENU_BLUR as u32).show_value(false))
+        .changed()
+    {
+        state.personalization.start_menu_blur = start_blur as u8;
+    }
+
+    ui.add_space(SETTINGS_ROW_GAP);
+    ui.label(RichText::new(texts.get("settings_taskbar_tint")).size(FONT_SMALL));
+    ui.horizontal_wrapped(|ui| {
+        for tint in TaskbarTint::ALL {
+            let selected = state.personalization.taskbar_tint() == tint;
+            let variant = if selected {
+                ButtonVariant::Primary
+            } else {
+                ButtonVariant::Secondary
+            };
+            if button(ui, theme, focus, texts.get(tint.label_key()), variant).activated {
+                state.personalization.taskbar_tint = tint.id().to_string();
+            }
+        }
+    });
+
+    ui.add_space(SETTINGS_ROW_GAP);
+    ui.label(
+        RichText::new(format!(
+            "{}: {} %",
+            texts.get("settings_font_scale"),
+            state.personalization.font_scale
+        ))
+        .size(FONT_SMALL),
+    );
+    ui.label(
+        RichText::new(texts.get("settings_font_scale_desc"))
+            .size(FONT_SMALL)
+            .color(muted),
+    );
+    let mut font_scale = state.personalization.font_scale as u32;
+    if ui
+        .add(
+            egui::Slider::new(
+                &mut font_scale,
+                MIN_FONT_SCALE as u32..=MAX_FONT_SCALE as u32,
+            )
+            .step_by(5.0)
+            .show_value(false),
+        )
+        .changed()
+    {
+        state.personalization.font_scale = font_scale as u16;
+    }
+    ui.horizontal_wrapped(|ui| {
+        if button(
+            ui,
+            theme,
+            focus,
+            texts.get("settings_font_scale_reset"),
+            ButtonVariant::Ghost,
+        )
+        .activated
+        {
+            state.personalization.font_scale = 100;
+        }
+    });
+    // The sample grows with the slider, so the effect is visible before the section is saved.
+    ui.label(
+        RichText::new(texts.get("settings_font_sample"))
+            .size(FONT_SMALL * state.font_scale_factor())
+            .color(theme.palette.text),
+    );
+}
+
+/// The reference `danger` section: returns every setting to its defaults after a confirmation.
+fn reset_tab(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut SettingsState,
+    store: &Store,
+) {
+    let mut confirm = false;
+    let mut cancel = false;
+    section_card(
+        ui,
+        theme,
+        Icon::Shield,
+        texts.get("settings_reset_card_title"),
+        texts.get("settings_reset_card_desc"),
+        |ui| {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(texts.get("settings_reset_scope"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                )
+                .wrap(true),
+            );
+            ui.add_space(SETTINGS_ROW_GAP);
+            if state.reset_confirm {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(texts.get("settings_reset_confirm"))
+                            .size(FONT_BODY)
+                            .strong()
+                            .color(theme.palette.danger),
+                    )
+                    .wrap(true),
+                );
+                ui.add_space(SETTINGS_ROW_GAP);
+                ui.horizontal_wrapped(|ui| {
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("settings_reset_confirm_action"),
+                        ButtonVariant::Danger,
+                    )
+                    .activated
+                    {
+                        confirm = true;
+                    }
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("settings_cancel"),
+                        ButtonVariant::Secondary,
+                    )
+                    .activated
+                    {
+                        cancel = true;
+                    }
+                });
+            } else if button(
+                ui,
+                theme,
+                focus,
+                texts.get("settings_reset_action"),
+                ButtonVariant::Danger,
+            )
+            .activated
+            {
+                state.dispatch(SettingsIntent::RequestFactoryReset, store);
+            }
+        },
+    );
+    if cancel {
+        state.dispatch(SettingsIntent::CancelFactoryReset, store);
+    }
+    if confirm {
+        state.dispatch(SettingsIntent::ConfirmFactoryReset, store);
+    }
+    ui.add_space(SETTINGS_ROW_GAP);
+    ui.add(
+        egui::Label::new(
+            RichText::new(texts.get("settings_reset_portable_note"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        )
+        .wrap(true),
+    );
 }
 
 fn security_tab(
@@ -5978,6 +6727,21 @@ fn updates_tab(
     }
 }
 
+/// Folder the desktop host resolves from the pointer and the platform default.
+#[cfg(all(feature = "dialogs", not(target_arch = "wasm32")))]
+fn resolved_data_dir() -> Option<String> {
+    let root = socdof_core::data_paths::default_data_root().ok()?;
+    let environment =
+        std::env::var_os(socdof_core::data_paths::DATA_DIRECTORY_ENV).map(std::path::PathBuf::from);
+    let paths = socdof_core::data_paths::DataPaths::resolve(
+        Vec::<std::ffi::OsString>::new(),
+        root,
+        environment,
+    )
+    .ok()?;
+    Some(paths.data_dir.to_string_lossy().to_string())
+}
+
 fn portable_tab(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -5987,6 +6751,11 @@ fn portable_tab(
     store: &Store,
 ) {
     let mut save = false;
+    let mut move_now = false;
+    #[cfg(all(feature = "dialogs", not(target_arch = "wasm32")))]
+    let mut choose = false;
+    #[cfg(not(all(feature = "dialogs", not(target_arch = "wasm32"))))]
+    let choose = false;
     section_card(
         ui,
         theme,
@@ -5994,6 +6763,51 @@ fn portable_tab(
         texts.get("settings_portable_card_title"),
         texts.get("settings_portable_hint"),
         |ui| {
+            // The folder the application really uses, with the portable badge of the reference.
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(texts.get("settings_folder_active"))
+                        .size(FONT_SMALL)
+                        .family(crate::theme::semibold())
+                        .color(theme.palette.text_muted),
+                );
+                let badge = if state.data_folder.portable {
+                    "settings_folder_portable_badge"
+                } else {
+                    "settings_folder_default_badge"
+                };
+                ui.label(
+                    RichText::new(texts.get(badge))
+                        .size(FONT_SMALL)
+                        .family(crate::theme::semibold())
+                        .color(if state.data_folder.portable {
+                            theme.accent.base
+                        } else {
+                            theme.palette.text_muted
+                        }),
+                );
+            });
+            let active = state.active_data_folder();
+            if active.trim().is_empty() {
+                ui.label(
+                    RichText::new(texts.get("settings_folder_unknown"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+            } else {
+                ui.label(
+                    RichText::new(active.clone())
+                        .size(FONT_SMALL)
+                        .monospace()
+                        .color(theme.palette.text),
+                );
+            }
+            ui.label(
+                RichText::new(texts.get("settings_folder_active_hint"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            ui.add_space(SETTINGS_ROW_GAP);
             switch(
                 ui,
                 theme,
@@ -6005,27 +6819,101 @@ fn portable_tab(
                 ui,
                 theme,
                 focus,
-                &mut state.portable_settings.data_folder,
+                &mut state.data_folder_draft,
                 texts.get("settings_portable_folder"),
                 texts.get("settings_portable_folder_hint"),
                 None,
             );
             ui.add_space(SETTINGS_ROW_GAP);
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("settings_save"),
-                ButtonVariant::Primary,
-            )
-            .activated
-            {
-                save = true;
+            ui.horizontal_wrapped(|ui| {
+                #[cfg(all(feature = "dialogs", not(target_arch = "wasm32")))]
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("settings_folder_choose"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    choose = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("settings_folder_move"),
+                    ButtonVariant::Primary,
+                )
+                .activated
+                {
+                    move_now = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("settings_save"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    save = true;
+                }
+            });
+            if state.data_folder.busy {
+                ui.add_space(SETTINGS_HELP_GAP);
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(
+                        RichText::new(texts.get("settings_folder_busy"))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                });
+            }
+            if let Some(key) = state.data_folder.error {
+                ui.add_space(SETTINGS_HELP_GAP);
+                ui.label(
+                    RichText::new(texts.get(key))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.danger),
+                );
+            }
+            if let Some(moved) = state.data_folder.moved.clone() {
+                ui.add_space(SETTINGS_HELP_GAP);
+                ui.label(
+                    RichText::new(format!(
+                        "{} · {} {}",
+                        texts.get("settings_folder_moved"),
+                        moved.files,
+                        texts.get(if moved.files == 1 {
+                            "settings_folder_file_one"
+                        } else {
+                            "settings_folder_files"
+                        })
+                    ))
+                    .size(FONT_SMALL)
+                    .family(crate::theme::semibold())
+                    .color(theme.accent.base),
+                );
+                ui.label(
+                    RichText::new(texts.get("settings_folder_moved_hint"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
             }
         },
     );
+    if choose {
+        state.choose_data_folder();
+    }
     if save {
+        state.portable_settings.data_folder = state.data_folder_draft.trim().to_string();
         state.save_portable_settings(store);
+    }
+    if move_now {
+        state.start_data_folder_move(store);
     }
 }
 
@@ -6194,6 +7082,11 @@ impl SettingsState {
                 self.restore_backup();
             }
             SettingsIntent::OpenLanguagePopup => self.language_popup.open = Some(0),
+            SettingsIntent::RequestFactoryReset => self.reset_confirm = true,
+            SettingsIntent::ConfirmFactoryReset => {
+                self.factory_reset(store);
+            }
+            SettingsIntent::CancelFactoryReset => self.reset_confirm = false,
         }
     }
 }
@@ -6779,7 +7672,125 @@ mod tests {
             assert_eq!(SettingsTab::from_index(index), tab);
             assert!(!tab.label_key().is_empty());
         }
-        assert_eq!(SettingsTab::ALL.len(), 15);
+        assert_eq!(SettingsTab::ALL.len(), 16);
+    }
+
+    #[test]
+    fn the_personalization_defaults_match_the_reference() {
+        let defaults = PersonalizationDraft::default();
+        assert_eq!(defaults.wallpaper_blur, 0);
+        assert_eq!(defaults.start_menu_blur, 0);
+        assert_eq!(defaults.taskbar_tint(), TaskbarTint::Default);
+        assert_eq!(defaults.font_scale, 100);
+        assert!(defaults.validate().is_ok());
+
+        // The font slider scales the text and stacks with the display scale.
+        let mut state = SettingsState::default();
+        assert!((state.combined_scale() - 1.0).abs() < 0.001);
+        state.personalization.font_scale = 130;
+        state.display.scale_percent = "125".to_string();
+        assert!((state.combined_scale() - 1.625).abs() < 0.001);
+        // The two scales stay separate: only the display scale may change the canvas.
+        assert!((state.ui_scale_factor() - 1.25).abs() < 0.001);
+        assert!((state.font_scale_factor() - 1.3).abs() < 0.001);
+    }
+
+    #[test]
+    fn personalization_validation_rejects_values_outside_the_reference_sliders() {
+        let mut draft = PersonalizationDraft {
+            wallpaper_blur: MAX_WALLPAPER_BLUR + 1,
+            ..Default::default()
+        };
+        assert_eq!(draft.validate(), Err("settings_error_personalization"));
+        draft = PersonalizationDraft {
+            start_menu_blur: MAX_START_MENU_BLUR + 1,
+            ..Default::default()
+        };
+        assert_eq!(draft.validate(), Err("settings_error_personalization"));
+        draft = PersonalizationDraft::default();
+        draft.font_scale = 85;
+        assert_eq!(draft.validate(), Err("settings_error_personalization"));
+        draft.font_scale = 135;
+        assert_eq!(draft.validate(), Err("settings_error_personalization"));
+        // The slider steps in fives, so 123 is not a value the section can produce.
+        draft.font_scale = 123;
+        assert_eq!(draft.validate(), Err("settings_error_personalization"));
+        draft.font_scale = 125;
+        assert!(draft.validate().is_ok());
+        draft.taskbar_tint = "neon".to_string();
+        assert_eq!(draft.validate(), Err("settings_error_personalization"));
+    }
+
+    #[test]
+    fn personalization_survives_a_reload() {
+        let (store, mut state, _texts) = seeded();
+        state.personalization.wallpaper_blur = 14;
+        state.personalization.start_menu_blur = 8;
+        state.personalization.taskbar_tint = TaskbarTint::Glass.id().to_string();
+        state.personalization.font_scale = 115;
+        assert!(state.save_personalization(&store));
+
+        let mut reloaded = SettingsState::new();
+        reloaded.refresh(&store).expect("refresh");
+        assert_eq!(reloaded.wallpaper_blur(), 14);
+        assert_eq!(reloaded.start_menu_blur(), 8);
+        assert_eq!(reloaded.taskbar_tint(), TaskbarTint::Glass);
+        assert!((reloaded.font_scale_factor() - 1.15).abs() < 0.001);
+    }
+
+    #[test]
+    fn the_factory_reset_returns_every_setting_and_keeps_the_portable_folder() {
+        let (store, mut state, _texts) = seeded();
+        let mut portable =
+            socdof_core::settings_service::portable_settings(&store).expect("portable");
+        portable.enabled = true;
+        portable.data_folder = "D:\\SOCDOF-Daten".to_string();
+        socdof_core::settings_service::save_portable_settings(&store, &portable).expect("save");
+        state.update_settings.channel = socdof_core::settings_service::UpdateChannel::Beta;
+
+        state.appearance.theme = 1;
+        state.appearance.sound_enabled = true;
+        state.appearance.sound_volume_percent = 35;
+        assert!(state.save_appearance(&store));
+        state.display.scale_percent = "125".to_string();
+        state.display.night_light_enabled = true;
+        state.personalization.wallpaper_blur = 24;
+        state.personalization.taskbar_tint = TaskbarTint::Dark.id().to_string();
+        state.personalization.font_scale = 130;
+        assert!(state.save_personalization(&store));
+        store
+            .put_setting(
+                "native_display_settings_v1",
+                &serde_json::json!({
+                    "scale_percent": "125",
+                    "night_light_enabled": true,
+                    "night_light_temperature": "3000",
+                }),
+            )
+            .expect("display settings");
+        state.reset_confirm = true;
+
+        assert!(state.factory_reset(&store));
+        assert!(!state.reset_confirm);
+        assert_eq!(state.status, Some("settings_reset_done"));
+        // The host applies the reset immediately instead of waiting for a reload.
+        let live = state.take_saved_preferences().expect("preferences");
+        assert_eq!(live.theme_mode, ThemeMode::System);
+        assert!(!live.sound_enabled);
+
+        let mut reloaded = SettingsState::new();
+        reloaded.refresh(&store).expect("refresh");
+        assert!((reloaded.combined_scale() - 1.0).abs() < 0.001);
+        assert!(reloaded.night_light_overlay().is_none());
+        assert_eq!(reloaded.wallpaper_blur(), 0);
+        assert_eq!(reloaded.taskbar_tint(), TaskbarTint::Default);
+        assert_eq!(reloaded.personalization.font_scale, 100);
+        assert_eq!(reloaded.appearance, AppearanceDraft::default());
+        // A reset never moves the database: the portable folder survives untouched.
+        let portable_after =
+            socdof_core::settings_service::portable_settings(&store).expect("portable");
+        assert!(portable_after.enabled);
+        assert_eq!(portable_after.data_folder, "D:\\SOCDOF-Daten");
     }
 
     #[test]
@@ -7630,6 +8641,100 @@ mod tests {
         );
         assert!(state.save_system_language_sync(&store, false));
         assert!(!state.sync_system_language);
+    }
+
+    #[test]
+    fn data_folder_move_reports_its_outcome_and_keeps_the_previous_state_on_errors() {
+        let mut state = SettingsState::default();
+        state.data_folder.active = "/old".to_string();
+        state.data_folder.portable = false;
+
+        state.finish_data_folder_move(Err("settings_folder_error_not_writable"));
+        assert_eq!(
+            state.data_folder.error,
+            Some("settings_folder_error_not_writable")
+        );
+        assert!(state.data_folder.moved.is_none());
+        assert!(!state.data_folder.busy);
+        // The active folder does not change when the move failed.
+        assert_eq!(state.data_folder.active, "/old");
+
+        state.finish_data_folder_move(Ok(MoveOutcome {
+            files: 3,
+            bytes: 4096,
+            target: "/portable".to_string(),
+        }));
+        assert_eq!(state.data_folder.error, None);
+        assert_eq!(state.data_folder.active, "/portable");
+        assert!(state.data_folder.portable);
+        assert_eq!(state.data_folder_draft, "/portable");
+        assert_eq!(state.data_folder.moved.as_ref().map(|m| m.files), Some(3));
+        // A successful move turns the portable switch on and remembers the folder for the next save.
+        assert!(state.portable_settings.enabled);
+        assert_eq!(state.portable_settings.data_folder, "/portable");
+    }
+
+    #[test]
+    fn the_audio_test_tone_is_handed_to_the_host_once() {
+        let mut state = SettingsState::default();
+        assert!(!state.take_sound_test());
+        state.sound_test = true;
+        assert!(state.take_sound_test());
+        assert!(
+            !state.take_sound_test(),
+            "the host must not repeat the tone"
+        );
+    }
+
+    #[test]
+    fn display_effects_survive_a_reload_and_report_scale_and_night_light() {
+        let store = Store::open_in_memory().expect("store");
+        let mut state = SettingsState::default();
+        state.display.scale_percent = "125".to_string();
+        state.display.night_light_enabled = true;
+        state.display.night_light_temperature = "4200".to_string();
+        assert!(state.save_display(&store));
+
+        // A freshly built screen is what the host has after a reload.
+        let mut reloaded = SettingsState::default();
+        reloaded
+            .load_display_effects(&store)
+            .expect("display effects");
+        assert_eq!(reloaded.ui_scale_factor(), 1.25);
+        assert!(reloaded.night_light_overlay().is_some());
+
+        reloaded.display.night_light_enabled = false;
+        assert!(reloaded.night_light_overlay().is_none());
+    }
+
+    #[test]
+    fn the_reported_active_folder_prefills_the_form_and_the_portable_switch() {
+        let mut state = SettingsState::default();
+        state.set_active_data_folder("/Portable/SOCDOF", true);
+        assert_eq!(state.data_folder.active, "/Portable/SOCDOF");
+        assert_eq!(state.data_folder_draft, "/Portable/SOCDOF");
+        assert!(state.portable_settings.enabled);
+        assert_eq!(state.portable_settings.data_folder, "/Portable/SOCDOF");
+
+        // A later report does not overwrite what the user is typing.
+        state.data_folder_draft = "/anders".to_string();
+        state.set_active_data_folder("/SOCDOF", false);
+        assert_eq!(state.data_folder_draft, "/anders");
+        assert!(!state.portable_settings.enabled);
+    }
+
+    #[test]
+    fn a_data_folder_request_is_handed_to_the_host_once() {
+        let mut state = SettingsState {
+            data_folder_draft: "/portable/SOCDOF".to_string(),
+            data_folder_request: Some(DataFolderRequest::Move("/portable/SOCDOF".to_string())),
+            ..SettingsState::default()
+        };
+        assert_eq!(
+            state.take_data_folder_request(),
+            Some(DataFolderRequest::Move("/portable/SOCDOF".to_string()))
+        );
+        assert_eq!(state.take_data_folder_request(), None);
     }
 
     #[test]

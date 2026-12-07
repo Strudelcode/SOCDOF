@@ -10,6 +10,7 @@ use socdof_core::domain::invoice::{Invoice, InvoiceLine, InvoiceStatus};
 use socdof_core::domain::project::{
     default_code, iso_date, metrics, Project, ProjectTask, DEFAULT_HOURLY_RATE_CENTS,
 };
+use socdof_core::domain::settings::Language;
 use socdof_core::money::Money;
 use socdof_core::store::Store;
 use uuid::Uuid;
@@ -288,6 +289,8 @@ impl ProjectsState {
             currency_symbol: company.currency,
             note: Some(format!("Projekt {} - {}", project.code, project.title)),
             tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
             lines: billable
                 .iter()
                 .map(|task| InvoiceLine {
@@ -295,6 +298,7 @@ impl ProjectsState {
                     quantity_milli: task.logged_hours_milli,
                     unit_price: Money::from_cents(rate),
                     tax_rate_bp: 1900,
+                    discount_bp: 0,
                 })
                 .collect(),
         };
@@ -442,11 +446,19 @@ fn touch_project(store: &Store, project_id: Uuid, now: i64) -> socdof_core::Core
 }
 
 fn money(cents: i64, currency: &str) -> String {
-    format!("{:.2} {}", cents as f64 / 100.0, currency)
+    // Same formatter as the invoices and the POS: German grouping and decimal comma.
+    Money::from_cents(cents).format_localized(currency)
 }
 
-fn hours(milli: i64) -> String {
-    format!("{:.1} h", milli as f64 / 1_000.0)
+/// Logged hours with the decimal separator of the interface language.
+fn hours(texts: &UiTexts, milli: i64) -> String {
+    let value = format!("{:.1}", milli as f64 / 1_000.0);
+    let value = if texts.language() == Language::En {
+        value
+    } else {
+        value.replace('.', ",")
+    };
+    format!("{value} h")
 }
 
 fn category_key(category: &str) -> &'static str {
@@ -643,11 +655,11 @@ pub fn projects_window(
             ),
             (
                 texts.get("projects_kpi_logged").to_string(),
-                hours(stats.total_logged_hours_milli),
+                hours(texts, stats.total_logged_hours_milli),
             ),
             (
                 texts.get("projects_kpi_estimated").to_string(),
-                hours(stats.total_estimated_hours_milli),
+                hours(texts, stats.total_estimated_hours_milli),
             ),
             (
                 texts.get("projects_kpi_completion").to_string(),
@@ -1216,7 +1228,7 @@ pub fn projects_window(
                                 ui.label(format!(
                                     "{} · {}",
                                     task.assignee,
-                                    hours(task.logged_hours_milli)
+                                    hours(texts, task.logged_hours_milli)
                                 ));
                                 if button(
                                     ui,
@@ -1318,7 +1330,7 @@ pub fn projects_window(
                                 ui.label(format!(
                                     "{} · {}",
                                     task.assignee,
-                                    hours(task.logged_hours_milli)
+                                    hours(texts, task.logged_hours_milli)
                                 ));
                                 ui.horizontal_wrapped(|ui| {
                                     if button(
@@ -1402,7 +1414,7 @@ pub fn projects_window(
                             ui.label(project_name);
                             ui.label(&task.assignee);
                             ui.label(texts.get(task_status_key(&task.status)));
-                            ui.label(hours(task.logged_hours_milli));
+                            ui.label(hours(texts, task.logged_hours_milli));
                         });
                         ui.horizontal_wrapped(|ui| {
                             if button(
@@ -1458,7 +1470,7 @@ pub fn projects_window(
                             ui.label(&task.assignee);
                             ui.label(texts.get(task_status_key(&task.status)));
                             ui.horizontal(|ui| {
-                                ui.label(hours(task.logged_hours_milli));
+                                ui.label(hours(texts, task.logged_hours_milli));
                                 if button(
                                     ui,
                                     theme,
@@ -1556,6 +1568,17 @@ pub fn projects_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formats_budget_and_hours_in_the_interface_language() {
+        let de = UiTexts::embedded(Language::De).expect("de");
+        assert_eq!(money(123_456, "€"), "1.234,56 €");
+        assert_eq!(money(0, "€"), "0,00 €");
+        assert_eq!(hours(&de, 5_400), "5,4 h");
+        let en = UiTexts::embedded(Language::En).expect("en");
+        assert_eq!(hours(&en, 5_400), "5.4 h");
+    }
+
     #[test]
     fn project_and_task_crud_persist_through_the_store() {
         let store = Store::open_in_memory().expect("store");

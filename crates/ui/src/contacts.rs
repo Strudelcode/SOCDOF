@@ -9,7 +9,7 @@
 //! Views are list, detail and form. Every control registers in the shared [`FocusState`], every
 //! visible string comes from the catalogue and all painting uses the design tokens.
 
-use egui::{Context, RichText};
+use egui::{Align, Context, Rect, RichText, Rounding, Sense, Stroke, Vec2, WidgetInfo, WidgetType};
 #[cfg(feature = "dialogs")]
 use socdof_core::contact_import_export::{
     export_contacts_csv, export_contacts_vcard, parse_contacts_csv, parse_contacts_vcard,
@@ -21,14 +21,14 @@ use socdof_core::store::Store;
 use uuid::Uuid;
 
 use crate::components::{
-    badge, button, card, empty_state, modal, search_field_reserved, table_cell, table_columns,
-    toolbar, ButtonVariant, Tone, TABLE_ROW_HEIGHT,
+    badge, button, card, empty_state, modal, search_field_reserved, ButtonVariant, Tone,
 };
 use crate::controls::{select, text_field, PopupState};
-use crate::focus::FocusState;
+use crate::focus::{focus_ring, FocusState};
 use crate::i18n::UiTexts;
+use crate::icons::Icon;
 use crate::theme::Theme;
-use crate::tokens::{FONT_SMALL, FONT_TITLE};
+use crate::tokens::{FONT_BODY, FONT_SMALL, FONT_TITLE, RADIUS_CARD};
 
 /// Fixed timestamp of the sample contacts, shared with the dashboard fixture.
 pub const SAMPLE_NOW_MS: i64 = crate::dashboard::SAMPLE_NOW_MS;
@@ -157,6 +157,8 @@ impl ContactDraft {
 pub struct ContactsState {
     /// Search text; empty lists every contact.
     pub query: String,
+    /// Contact-type filter; `None` shows every category.
+    pub type_filter: Option<ContactType>,
     /// Contacts matching the last loaded query.
     pub contacts: Vec<Contact>,
     /// Selected contact, shown by the detail view.
@@ -226,6 +228,43 @@ impl ContactsState {
         self.loaded_query = self.query.clone();
         self.reload = false;
         Ok(())
+    }
+
+    /// Contacts matching the category filter, in store order.
+    pub fn visible_contacts(&self) -> Vec<&Contact> {
+        self.contacts
+            .iter()
+            .filter(|contact| match self.type_filter {
+                None => true,
+                Some(ContactType::Customer) => matches!(
+                    contact.contact_type,
+                    ContactType::Customer | ContactType::Both
+                ),
+                Some(ContactType::Vendor) => matches!(
+                    contact.contact_type,
+                    ContactType::Vendor | ContactType::Both
+                ),
+                Some(kind) => contact.contact_type == kind,
+            })
+            .collect()
+    }
+
+    /// Number of contacts in one category, used for the filter counters.
+    pub fn type_count(&self, kind: ContactType) -> usize {
+        self.contacts
+            .iter()
+            .filter(|contact| match kind {
+                ContactType::Customer => matches!(
+                    contact.contact_type,
+                    ContactType::Customer | ContactType::Both
+                ),
+                ContactType::Vendor => matches!(
+                    contact.contact_type,
+                    ContactType::Vendor | ContactType::Both
+                ),
+                other => contact.contact_type == other,
+            })
+            .count()
     }
 
     /// Selected contact, if it is still part of the loaded list.
@@ -802,122 +841,168 @@ fn list_view(
     now: i64,
 ) {
     let _ = (store, now);
-    let subtitle = format!(
-        "{} · {}",
-        state.contacts.len(),
-        texts.get("contacts_subtitle")
-    );
-    screen_header(
-        ui,
-        theme,
-        texts,
-        focus,
-        state,
-        texts.get("contacts_title"),
-        &subtitle,
-    );
-    ui.add_space(8.0);
-    messages(ui, theme, texts, state);
-    ui.add_space(6.0);
-
     let mut create = false;
     let mut batch = false;
     let mut import = false;
     let mut export_csv = false;
     let mut export_vcard = false;
-    let export_filtered = &mut state.export_filtered;
-    toolbar(
-        ui,
-        focus,
-        660.0,
-        |ui, focus, reserve| {
-            search_field_reserved(
-                ui,
-                theme,
-                focus,
-                &mut state.query,
-                texts.get("contacts_search"),
-                reserve,
-            );
-        },
-        |ui, focus| {
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("contacts_new"),
-                ButtonVariant::Primary,
-            )
-            .activated
-            {
-                create = true;
-            }
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("contacts_batch"),
-                ButtonVariant::Secondary,
-            )
-            .activated
-            {
-                batch = true;
-            }
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("contacts_import"),
-                ButtonVariant::Secondary,
-            )
-            .activated
-            {
-                import = true;
-            }
-            egui::ComboBox::from_id_source("contacts-export-scope")
-                .selected_text(if *export_filtered {
-                    texts.get("contacts_export_filtered")
-                } else {
-                    texts.get("contacts_export_all")
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(export_filtered, false, texts.get("contacts_export_all"));
-                    ui.selectable_value(
-                        export_filtered,
-                        true,
-                        texts.get("contacts_export_filtered"),
+
+    // Header card of the reference: accent tile, title with entry count, actions beside it.
+    card(ui, theme, |ui| {
+        ui.set_width(ui.available_width());
+        let wide = ui.available_width() >= 620.0;
+        let title = |ui: &mut egui::Ui| {
+            ui.horizontal(|ui| {
+                let (tile, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                ui.painter()
+                    .rect(tile, Rounding::same(10.0), theme.accent.base, Stroke::NONE);
+                Icon::Users.draw(
+                    ui.painter(),
+                    Rect::from_center_size(tile.center(), Vec2::splat(21.0)),
+                    theme.palette.accent_on,
+                    1.8,
+                );
+                ui.add_space(10.0);
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(texts.get("contacts_title"))
+                            .size(FONT_BODY)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "{} {} ({} & {})",
+                            state.contacts.len(),
+                            texts.get("contacts_entries"),
+                            texts.get("contacts_type_customer"),
+                            texts.get("contacts_type_vendor")
+                        ))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
                     );
                 });
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("contacts_export_csv"),
-                ButtonVariant::Secondary,
-            )
-            .activated
-            {
-                export_csv = true;
-            }
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("contacts_export_vcard"),
-                ButtonVariant::Secondary,
-            )
-            .activated
-            {
-                export_vcard = true;
-            }
-        },
-    );
+            });
+        };
+        let mut actions = |ui: &mut egui::Ui| {
+            ui.horizontal_wrapped(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("contacts_new"),
+                    ButtonVariant::Primary,
+                )
+                .activated
+                {
+                    create = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("contacts_batch"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    batch = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("contacts_import"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    import = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("contacts_export_csv"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    export_csv = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("contacts_export_vcard"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    export_vcard = true;
+                }
+            });
+        };
+        if wide {
+            ui.horizontal(|ui| {
+                ui.allocate_ui_with_layout(
+                    Vec2::new((ui.available_width() * 0.42).max(220.0), 48.0),
+                    egui::Layout::top_down(Align::Min),
+                    title,
+                );
+                ui.add_space(8.0);
+                ui.vertical(|ui| actions(ui));
+            });
+        } else {
+            title(ui);
+            ui.add_space(10.0);
+            actions(ui);
+        }
+    });
     if create {
         state.start_new();
         return;
     }
     if batch {
         state.start_batch();
+    }
+
+    ui.add_space(12.0);
+    messages(ui, theme, texts, state);
+    ui.add_space(6.0);
+
+    // Filter pills and search, like the reference's segmented category row.
+    let mut wanted: Option<Option<ContactType>> = None;
+    if ui.available_width() < 560.0 {
+        filter_pills(ui, theme, texts, focus, state, &mut wanted);
+        ui.add_space(8.0);
+        let width = ui.available_width();
+        ui.allocate_ui_with_layout(
+            Vec2::new(width, 34.0),
+            egui::Layout::left_to_right(Align::Center),
+            |ui| contact_search(ui, theme, texts, focus, &mut state.query),
+        );
+    } else {
+        // The pills take the row minus the search field's `w-72`, so the search stays beside them
+        // instead of wrapping below the scrolled pill strip.
+        ui.horizontal(|ui| {
+            let search_width = 288.0_f32.min(ui.available_width() * 0.6);
+            let pills_width = (ui.available_width() - search_width - 12.0).max(200.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(pills_width, 34.0),
+                egui::Layout::left_to_right(Align::Center),
+                |ui| filter_pills(ui, theme, texts, focus, state, &mut wanted),
+            );
+            ui.add_space(12.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(search_width, 34.0),
+                egui::Layout::left_to_right(Align::Center),
+                |ui| contact_search(ui, theme, texts, focus, &mut state.query),
+            );
+        });
+    }
+    if let Some(kind) = wanted {
+        state.type_filter = kind;
     }
 
     // Native file pickers are enabled by the desktop host. The headless gallery remains portable.
@@ -1017,10 +1102,11 @@ fn list_view(
     }
 
     ui.add_space(12.0);
-    if state.contacts.is_empty() {
-        let searching = !state.query.trim().is_empty();
+    let visible = state.visible_contacts();
+    if visible.is_empty() {
+        let filtering = !state.query.trim().is_empty() || state.type_filter.is_some();
         card(ui, theme, |ui| {
-            if searching {
+            if filtering {
                 empty_state(
                     ui,
                     theme,
@@ -1039,70 +1125,274 @@ fn list_view(
         return;
     }
 
+    let ids: Vec<Uuid> = visible.iter().map(|contact| contact.id).collect();
     let mut chosen = None;
-    card(ui, theme, |ui| {
-        let gap = 16.0;
-        let widths = table_columns(ui.available_width(), &[0.32, 0.26, 0.26, 0.16], gap);
-        ui.spacing_mut().item_spacing.x = gap;
-        ui.horizontal(|ui| {
-            for (key, width) in [
-                "contacts_col_name",
-                "contacts_col_company",
-                "contacts_col_email",
-                "contacts_col_city",
-            ]
-            .into_iter()
-            .zip(&widths)
-            {
-                table_cell(ui, *width, |ui| {
-                    ui.label(
-                        RichText::new(texts.get(key))
-                            .size(FONT_SMALL)
-                            .strong()
-                            .color(theme.palette.text_muted),
-                    );
-                });
+    let available = ui.available_width();
+    let columns = if available < 520.0 {
+        1
+    } else if available < 860.0 {
+        2
+    } else if available < 1180.0 {
+        3
+    } else {
+        4
+    };
+    let mut index = 0;
+    while index < ids.len() {
+        let count = columns.min(ids.len() - index);
+        ui.columns(count, |cols| {
+            for (slot, id) in ids[index..index + count].iter().enumerate() {
+                let Some(contact) = state.contacts.iter().find(|item| item.id == *id) else {
+                    continue;
+                };
+                if contact_card(&mut cols[slot], theme, texts, focus, contact) {
+                    chosen = Some(*id);
+                }
             }
         });
-
-        // Only the rows inside the viewport are laid out; a full grid of 50k contacts would cost
-        // a frame per scroll step.
-        egui::ScrollArea::vertical()
-            .id_source("socdof-contacts-rows")
-            .max_height(ui.available_height().clamp(TABLE_ROW_HEIGHT, 720.0))
-            .show_rows(ui, TABLE_ROW_HEIGHT, state.contacts.len(), |ui, range| {
-                ui.spacing_mut().item_spacing.x = gap;
-                for contact in &state.contacts[range] {
-                    ui.horizontal(|ui| {
-                        table_cell(ui, widths[0], |ui| {
-                            if button(
-                                ui,
-                                theme,
-                                focus,
-                                &contact.display_name(),
-                                ButtonVariant::Ghost,
-                            )
-                            .activated
-                            {
-                                chosen = Some(contact.id);
-                            }
-                        });
-                        table_cell(ui, widths[1], |ui| {
-                            ui.label(contact.company_name.as_deref().unwrap_or(""));
-                        });
-                        table_cell(ui, widths[2], |ui| {
-                            ui.label(contact.email.as_deref().unwrap_or(""));
-                        });
-                        table_cell(ui, widths[3], |ui| {
-                            ui.label(contact.city.as_deref().unwrap_or(""));
-                        });
-                    });
-                }
-            });
-    });
+        ui.add_space(10.0);
+        index += count;
+    }
     if let Some(id) = chosen {
         state.select(id);
     }
+}
+
+/// The category pills of the reference, scrolled instead of wrapped on phone widths.
+fn filter_pills(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &ContactsState,
+    wanted: &mut Option<Option<ContactType>>,
+) {
+    egui::Frame::none()
+        .fill(theme.palette.surface_muted)
+        .rounding(Rounding::same(10.0))
+        .inner_margin(egui::Margin::same(3.0))
+        .show(ui, |ui| {
+            egui::ScrollArea::horizontal()
+                .id_source("contacts-filter-scroll")
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        for (kind, label) in [
+                            (None, texts.get("contacts_filter_all").to_string()),
+                            (
+                                Some(ContactType::Customer),
+                                format!(
+                                    "{} ({})",
+                                    texts.get("contacts_type_customer"),
+                                    state.type_count(ContactType::Customer)
+                                ),
+                            ),
+                            (
+                                Some(ContactType::Guest),
+                                format!(
+                                    "{} ({})",
+                                    texts.get("contacts_type_guest"),
+                                    state.type_count(ContactType::Guest)
+                                ),
+                            ),
+                            (
+                                Some(ContactType::Vendor),
+                                format!(
+                                    "{} ({})",
+                                    texts.get("contacts_type_vendor"),
+                                    state.type_count(ContactType::Vendor)
+                                ),
+                            ),
+                        ] {
+                            let selected = state.type_filter == kind;
+                            if chip(ui, theme, focus, &label, selected) {
+                                *wanted = Some(kind);
+                            }
+                        }
+                    });
+                });
+        });
+}
+
+/// Search field below or beside the pills, depending on the width.
+fn contact_search(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    query: &mut String,
+) {
+    search_field_reserved(ui, theme, focus, query, texts.get("contacts_search"), 0.0);
+}
+
+/// One contact card of the reference grid: avatar tile, name, category badge and the contact lines.
+fn contact_card(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    contact: &Contact,
+) -> bool {
+    let inner = card(ui, theme, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 6.0;
+        // Header row of the reference: avatar and name on the left, the type badge on the right.
+        ui.horizontal(|ui| {
+            let initials = initials_of(contact);
+            let (tile, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+            ui.painter()
+                .rect(tile, Rounding::same(12.0), theme.accent.base, Stroke::NONE);
+            let galley = ui.painter().layout_no_wrap(
+                initials,
+                egui::FontId::proportional(FONT_SMALL),
+                theme.palette.accent_on,
+            );
+            ui.painter().galley(
+                tile.center() - galley.size() / 2.0,
+                galley,
+                theme.palette.accent_on,
+            );
+            ui.add_space(12.0);
+            let badge_width = 96.0_f32.min(ui.available_width() * 0.45);
+            let name_width = (ui.available_width() - badge_width).max(60.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(name_width, 36.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(contact.display_name())
+                                .size(FONT_SMALL)
+                                .family(crate::theme::semibold())
+                                .color(theme.palette.text),
+                        )
+                        .truncate(true),
+                    );
+                    if let Some(company) = contact.company_name.as_deref() {
+                        let company = company.trim();
+                        if !company.is_empty() && company != contact.display_name() {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(company)
+                                        .size(11.0)
+                                        .color(theme.palette.text_muted),
+                                )
+                                .truncate(true),
+                            );
+                        }
+                    }
+                },
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                let (key, tone) = match contact.contact_type {
+                    ContactType::Customer => ("contacts_type_customer", Tone::Success),
+                    ContactType::Vendor => ("contacts_type_vendor", Tone::Accent),
+                    ContactType::Both => ("contacts_type_both", Tone::Warning),
+                    ContactType::Guest => ("contacts_type_guest", Tone::Neutral),
+                };
+                badge(ui, theme, texts.get(key), tone);
+            });
+        });
+        ui.add_space(6.0);
+        for (icon, value) in [
+            (Icon::Globe, contact.email.as_deref()),
+            (Icon::Speaker, contact.phone.as_deref()),
+            (Icon::Building, contact.city.as_deref()),
+        ] {
+            let text = value.unwrap_or("").trim();
+            if text.is_empty() {
+                continue;
+            }
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                icon.draw(ui.painter(), rect, theme.palette.text_muted, 1.5);
+                ui.add_space(6.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(text)
+                            .size(11.0)
+                            .color(theme.palette.text_muted),
+                    )
+                    .truncate(true),
+                );
+            });
+        }
+    });
+    let rect = inner.response.rect;
+    let id = egui::Id::new(("contact-card", contact.id));
+    let focused = focus.register(id);
+    let response = ui.interact(rect, id, Sense::click());
+    if response.clicked() {
+        focus.set_focus(Some(id));
+    }
+    if response.hovered() || focused {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        ui.painter().rect_stroke(
+            rect.shrink(0.5),
+            Rounding::same(RADIUS_CARD),
+            Stroke::new(1.0_f32, theme.accent.border),
+        );
+    }
+    if focused {
+        focus_ring(ui, theme, rect);
+    }
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, contact.display_name()));
+    response.clicked() || focus.activate(id)
+}
+
+/// First two letters of the display name, like the reference avatar tile.
+fn initials_of(contact: &Contact) -> String {
+    contact
+        .display_name()
+        .chars()
+        .take(2)
+        .collect::<String>()
+        .to_uppercase()
+}
+
+/// Small segmented chip used by the contact filters.
+fn chip(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    label: &str,
+    selected: bool,
+) -> bool {
+    let galley = ui.painter().layout_no_wrap(
+        label.to_string(),
+        egui::FontId::proportional(FONT_SMALL),
+        theme.palette.text,
+    );
+    let width = galley.size().x + 20.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 28.0), Sense::click());
+    let id = egui::Id::new(("contact-chip", label));
+    let focused = focus.register(id);
+    if selected {
+        ui.painter().rect(
+            rect,
+            Rounding::same(8.0),
+            theme.palette.surface,
+            Stroke::NONE,
+        );
+    }
+    ui.painter().galley(
+        rect.center() - galley.size() / 2.0,
+        galley,
+        if selected {
+            theme.palette.text
+        } else {
+            theme.palette.text_muted
+        },
+    );
+    if response.clicked() {
+        focus.set_focus(Some(id));
+    }
+    if focused {
+        focus_ring(ui, theme, rect);
+    }
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
+    response.clicked() || focus.activate(id)
 }
 fn detail_view(
     ui: &mut egui::Ui,

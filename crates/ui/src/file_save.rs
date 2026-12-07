@@ -66,7 +66,7 @@ fn download(name: &str, bytes: &[u8]) -> Result<(), String> {
         let _ = body.append_child(anchor.as_ref());
     }
     anchor.click();
-    let _ = anchor.remove();
+    anchor.remove();
     web_sys::Url::revoke_object_url(&url).ok();
     Ok(())
 }

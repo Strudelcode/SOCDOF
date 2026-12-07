@@ -294,6 +294,7 @@ fn seed_purchase_orders(store: &Store, vendors: Vec<uuid::Uuid>) -> CoreResult<(
             quantity_milli: 1_000,
             unit_cost: Money::from_cents(130_000),
             tax_rate_bp: 1900,
+            discount_bp: 0,
         };
         let order = PurchaseOrder {
             id: uuid::Uuid::new_v4(),

@@ -1092,6 +1092,10 @@ struct WidgetLabels {
     quick_calendar: &'static str,
     stock_ok: &'static str,
     stock_check: &'static str,
+    /// Long weekday names, Sunday first to match [`weekday_index`].
+    weekdays_long: [&'static str; 7],
+    /// Three letter month names, January first, uppercase for the date chip.
+    months_short: [&'static str; 12],
 }
 
 impl WidgetLabels {
@@ -1134,6 +1138,19 @@ impl WidgetLabels {
                 quick_calendar: "Kalender",
                 stock_ok: "Alle Bestände im Soll",
                 stock_check: "Mindestbestand-Prüfung",
+                weekdays_long: [
+                    "Sonntag",
+                    "Montag",
+                    "Dienstag",
+                    "Mittwoch",
+                    "Donnerstag",
+                    "Freitag",
+                    "Samstag",
+                ],
+                months_short: [
+                    "JAN", "FEB", "MÄR", "APR", "MAI", "JUN", "JUL", "AUG", "SEP", "OKT", "NOV",
+                    "DEZ",
+                ],
             },
             Language::En => Self {
                 search: "Search widgets & sticky notes...",
@@ -1172,6 +1189,19 @@ impl WidgetLabels {
                 quick_calendar: "Calendar",
                 stock_ok: "All stock levels are fine",
                 stock_check: "Minimum stock check",
+                weekdays_long: [
+                    "Sunday",
+                    "Monday",
+                    "Tuesday",
+                    "Wednesday",
+                    "Thursday",
+                    "Friday",
+                    "Saturday",
+                ],
+                months_short: [
+                    "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV",
+                    "DEC",
+                ],
             },
             Language::Fr => Self {
                 search: "Rechercher des widgets et notes...",
@@ -1210,6 +1240,13 @@ impl WidgetLabels {
                 quick_calendar: "Agenda",
                 stock_ok: "Tous les stocks sont corrects",
                 stock_check: "Contrôle du stock minimum",
+                weekdays_long: [
+                    "dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi",
+                ],
+                months_short: [
+                    "JAN", "FÉV", "MAR", "AVR", "MAI", "JUIN", "JUIL", "AOÛ", "SEP", "OCT", "NOV",
+                    "DÉC",
+                ],
             },
             Language::Es => Self {
                 search: "Buscar widgets y notas...",
@@ -1248,6 +1285,19 @@ impl WidgetLabels {
                 quick_calendar: "Agenda",
                 stock_ok: "Todo el stock está correcto",
                 stock_check: "Control de stock mínimo",
+                weekdays_long: [
+                    "domingo",
+                    "lunes",
+                    "martes",
+                    "miércoles",
+                    "jueves",
+                    "viernes",
+                    "sábado",
+                ],
+                months_short: [
+                    "ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV",
+                    "DIC",
+                ],
             },
         }
     }
@@ -2358,7 +2408,7 @@ fn paint_preview(
             painter.text(
                 Pos2::new(chip.center().x, chip.top() + 9.0),
                 egui::Align2::CENTER_CENTER,
-                month_short(now),
+                month_short(labels, now),
                 FontId::new(8.0, crate::theme::heavy()),
                 Color32::WHITE,
             );
@@ -2372,7 +2422,7 @@ fn paint_preview(
             painter.text(
                 Pos2::new(chip.right() + 12.0, chip.top() + 10.0),
                 egui::Align2::LEFT_CENTER,
-                weekday_long(now),
+                weekday_long(labels, now),
                 FontId::new(12.0, crate::theme::heavy()),
                 theme.palette.text,
             );
@@ -2528,26 +2578,14 @@ fn paint_preview(
     }
 }
 
-/// Three letter month of the current date, for the calendar preview chip.
-fn month_short(millis: i64) -> &'static str {
-    const MONTHS: [&str; 12] = [
-        "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
-    ];
-    MONTHS[(month_index(millis) as usize).min(11)]
+/// Three letter month of the current date, localised, for the calendar preview chip.
+fn month_short(labels: &WidgetLabels, millis: i64) -> &'static str {
+    labels.months_short[(month_index(millis) as usize).min(11)]
 }
 
-/// Long weekday of the current date.
-fn weekday_long(millis: i64) -> &'static str {
-    const DAYS: [&str; 7] = [
-        "Sunday",
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday",
-    ];
-    DAYS[(weekday_index(millis) as usize).min(6)]
+/// Long weekday of the current date, localised.
+fn weekday_long(labels: &WidgetLabels, millis: i64) -> &'static str {
+    labels.weekdays_long[(weekday_index(millis) as usize).min(6)]
 }
 
 /// Month index (0 based) of a UTC millisecond timestamp.
@@ -2737,5 +2775,20 @@ mod tests {
             "13:01:00"
         );
         assert_eq!(format_clock_option(noon, 0), "12:00:00 PM");
+    }
+
+    #[test]
+    fn the_calendar_card_names_the_day_in_the_ui_language() {
+        // 2026-11-07 12:00 UTC is a Saturday.
+        let sample = 1_794_052_800_000;
+        let de = WidgetLabels::new(Language::De);
+        assert_eq!(weekday_long(&de, sample), "Samstag");
+        assert_eq!(month_short(&de, sample), "NOV");
+        let en = WidgetLabels::new(Language::En);
+        assert_eq!(weekday_long(&en, sample), "Saturday");
+        let fr = WidgetLabels::new(Language::Fr);
+        assert_eq!(weekday_long(&fr, sample), "samedi");
+        let es = WidgetLabels::new(Language::Es);
+        assert_eq!(weekday_long(&es, sample), "sábado");
     }
 }

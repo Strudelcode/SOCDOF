@@ -235,7 +235,10 @@ impl eframe::App for DesktopApp {
             }
             runtime.last_heartbeat = Instant::now();
         }
+        // The display scale owns the zoom, the font scale grows the text styles — a zoom would also
+        // shrink the point-space the desktop windows are laid out in.
         ctx.set_zoom_factor(runtime.state.settings.ui_scale_factor());
+        socdof_ui::theme::apply_text_scale(ctx, runtime.state.settings.font_scale_factor());
         gallery(ctx, &mut runtime.state);
         if let Some(tint) = runtime.state.settings.night_light_overlay() {
             let layer = egui::LayerId::new(

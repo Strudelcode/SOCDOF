@@ -26,6 +26,7 @@ use crate::components::{
 use crate::controls::{select, switch, text_field, PopupState};
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
+use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::tokens::{FONT_SMALL, FONT_TITLE};
 
@@ -227,6 +228,12 @@ pub struct ProductsState {
     pub link_note: Option<&'static str>,
     /// Products matching the last loaded query.
     pub products: Vec<Product>,
+    /// Units handed to customers per product, summed over the completed counter sales.
+    pub sold: std::collections::HashMap<Uuid, i64>,
+    /// Number of counter sales the allocation figures were computed from.
+    loaded_orders: Option<i64>,
+    /// Currency symbol of the company profile, for every amount of the module.
+    pub currency_symbol: String,
     /// Selected product, shown by the detail view.
     pub selected: Option<Uuid>,
     /// Current view.
@@ -275,6 +282,9 @@ impl Default for ProductsState {
             link_input: String::new(),
             link_note: None,
             products: Vec::new(),
+            sold: std::collections::HashMap::new(),
+            loaded_orders: None,
+            currency_symbol: "€".to_string(),
             selected: None,
             view: ProductsView::List,
             draft: ProductDraft::default(),
@@ -307,7 +317,10 @@ impl ProductsState {
 
     /// Reloads the list when the query changed or a write invalidated it.
     pub fn refresh(&mut self, store: &Store) -> socdof_core::CoreResult<()> {
-        if !self.reload && self.loaded_query == self.query {
+        // A sale at the counter changes `An Kunden vergeben` without touching the catalogue, so the
+        // order count decides whether the figures have to be recomputed.
+        let orders = store.pos_order_count()?;
+        if !self.reload && self.loaded_query == self.query && self.loaded_orders == Some(orders) {
             return Ok(());
         }
 
@@ -316,6 +329,29 @@ impl ProductsState {
         } else {
             store.search_products(&self.query)?
         };
+        self.currency_symbol = store
+            .company_profile()
+            .ok()
+            .map(|profile| profile.currency.trim().to_string())
+            .filter(|currency| !currency.is_empty())
+            .unwrap_or_else(|| "€".to_string());
+        // `An Kunden vergeben` of the reference counts the units of the non-cancelled invoices. The
+        // Rust invoice line carries no product link yet, so the counter sales are the real source of
+        // the same figure instead of a separate demo value.
+        self.sold.clear();
+        for order in store.pos_orders_between(0, i64::MAX)? {
+            for line in &order.lines {
+                let Some(product_id) = line.product_id else {
+                    continue;
+                };
+                let units = line.quantity_milli / 1_000;
+                if units == 0 {
+                    continue;
+                }
+                *self.sold.entry(product_id).or_insert(0) += units;
+            }
+        }
+        self.loaded_orders = Some(orders);
         self.loaded_query = self.query.clone();
         self.reload = false;
         Ok(())
@@ -742,8 +778,8 @@ fn messages(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &ProductsS
     }
 }
 
-fn money(amount: Money) -> String {
-    amount.format_localized("€")
+fn money(amount: Money, symbol: &str) -> String {
+    amount.format_localized(symbol)
 }
 /// Renders the products screen into the context.
 /// Renders products in the full application work area.
@@ -793,7 +829,7 @@ pub fn products_window(
     }
 
     egui::ScrollArea::vertical().show(ui, |ui| match state.view {
-        ProductsView::List => list_view(ui, theme, texts, focus, state),
+        ProductsView::List => list_view(ui, theme, texts, focus, state, store, now),
         ProductsView::Detail => detail_view(ui, theme, texts, focus, state, store, now),
         ProductsView::Form => form_view(ui, theme, texts, focus, state, store, now),
         ProductsView::Journal => {
@@ -1347,12 +1383,39 @@ fn reorder_modal(
     state.reorder_open = open && !close;
 }
 
+/// One row action of the catalogue table, applied after the row was drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RowAction {
+    Edit,
+    Stock,
+    Duplicate,
+    Delete,
+}
+
+/// Compact icon button of the action column, like the icon buttons of the reference.
+fn icon_action(ui: &mut egui::Ui, theme: &Theme, icon: Icon, tip: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
+    let color = if response.hovered() {
+        theme.palette.text
+    } else {
+        theme.palette.text_muted
+    };
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, egui::Rounding::same(6.0), theme.palette.surface_muted);
+    }
+    icon.draw(ui.painter(), rect.shrink(5.0), color, 1.3);
+    response.on_hover_text(tip)
+}
+
 fn list_view(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &UiTexts,
     focus: &mut FocusState,
     state: &mut ProductsState,
+    store: &Store,
+    now: i64,
 ) {
     let subtitle = format!(
         "{} · {}",
@@ -1482,6 +1545,7 @@ fn list_view(
     }
 
     let mut chosen = None;
+    let mut action: Option<(Uuid, RowAction)> = None;
     card(ui, theme, |ui| {
         // Five columns with an unwrapping name button do not fit the phone panel: below the
         // stacking width each product keeps its name on the first line and the figures below it.
@@ -1496,7 +1560,7 @@ fn list_view(
                         product.sku,
                         product.stock,
                         product.unit,
-                        money(product.price)
+                        money(product.price, &state.currency_symbol)
                     ))
                     .size(FONT_SMALL)
                     .color(theme.palette.text_muted),
@@ -1510,43 +1574,179 @@ fn list_view(
             }
             return;
         }
-        egui::Grid::new("socdof-products-table")
-            .num_columns(5)
-            .spacing(egui::vec2(16.0, 8.0))
-            .show(ui, |ui| {
-                for key in [
-                    "products_col_name",
-                    "products_col_sku",
-                    "products_col_stock",
-                    "products_col_price",
-                    "products_col_status",
-                ] {
-                    ui.label(
-                        RichText::new(texts.get(key))
-                            .size(FONT_SMALL)
-                            .strong()
-                            .color(theme.palette.text_muted),
+        // The reference lists the catalogue as a full-width table with the thumbnail, the category,
+        // the purchase and sale price, the margin, the stock, the units handed to customers and the
+        // row actions (`ProductsModule.tsx`, desktop table view). A plain grid shrank to its content
+        // and left half of the window empty.
+        let gap = 12.0;
+        let widths = crate::components::table_columns(
+            ui.available_width(),
+            &[0.05, 0.15, 0.09, 0.10, 0.09, 0.09, 0.09, 0.08, 0.12, 0.14],
+            gap,
+        );
+        ui.spacing_mut().item_spacing.x = gap;
+        ui.horizontal(|ui| {
+            for (index, key) in [
+                "products_col_image",
+                "products_col_name",
+                "products_col_sku",
+                "products_col_category",
+                "products_cost",
+                "products_col_sale",
+                "products_col_margin",
+                "products_col_stock",
+                "products_col_allocated",
+                "products_col_actions",
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                crate::components::table_cell(ui, widths[index], |ui| {
+                    let label = RichText::new(texts.get(key))
+                        .size(FONT_SMALL)
+                        .strong()
+                        .color(theme.palette.text_muted);
+                    // The reference right-aligns the cost, sale and margin columns.
+                    if matches!(
+                        key,
+                        "products_cost" | "products_col_sale" | "products_col_margin"
+                    ) {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(label);
+                        });
+                    } else {
+                        ui.label(label);
+                    }
+                });
+            }
+        });
+        ui.separator();
+        for product in &visible {
+            ui.horizontal(|ui| {
+                crate::components::table_cell(ui, widths[0], |ui| {
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
+                    ui.painter().rect_filled(
+                        rect,
+                        egui::Rounding::same(8.0),
+                        theme.palette.surface_muted,
                     );
-                }
-                ui.end_row();
-                for product in &visible {
+                    let emoji = product
+                        .image_emoji
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|emoji| !emoji.is_empty())
+                        .unwrap_or("📦");
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        emoji,
+                        egui::FontId::proportional(16.0),
+                        theme.palette.text,
+                    );
+                });
+                crate::components::table_cell(ui, widths[1], |ui| {
                     if button(ui, theme, focus, &product.name, ButtonVariant::Ghost).activated {
                         chosen = Some(product.id);
                     }
+                });
+                crate::components::table_cell(ui, widths[2], |ui| {
                     ui.label(&product.sku);
-                    ui.label(format!("{} {}", product.stock, product.unit));
-                    ui.label(money(product.price));
-                    if product.needs_reorder() {
-                        badge(ui, theme, texts.get("products_low_stock"), Tone::Warning);
+                });
+                crate::components::table_cell(ui, widths[3], |ui| {
+                    let category = if product.category.trim().is_empty() {
+                        texts.get("products_category_general")
                     } else {
-                        badge(ui, theme, texts.get("products_in_stock"), Tone::Success);
+                        product.category.as_str()
+                    };
+                    ui.label(category);
+                });
+                crate::components::table_cell(ui, widths[4], |ui| {
+                    let text = money(product.cost_price, &state.currency_symbol);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(text);
+                    });
+                });
+                crate::components::table_cell(ui, widths[5], |ui| {
+                    let text = money(product.price, &state.currency_symbol);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(text);
+                    });
+                });
+                crate::components::table_cell(ui, widths[6], |ui| {
+                    let margin =
+                        Money::from_cents(product.price.cents() - product.cost_price.cents());
+                    let text = money(margin, &state.currency_symbol);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(text);
+                    });
+                });
+                crate::components::table_cell(ui, widths[7], |ui| {
+                    // The reference shows the quantity and its unit inside the status pill.
+                    let label = format!("{} {}", product.stock, product.unit);
+                    if product.needs_reorder() {
+                        badge(ui, theme, &label, Tone::Warning);
+                    } else {
+                        badge(ui, theme, &label, Tone::Success);
                     }
-                    ui.end_row();
-                }
+                });
+                crate::components::table_cell(ui, widths[8], |ui| {
+                    let units = state.sold.get(&product.id).copied().unwrap_or(0);
+                    if units > 0 {
+                        badge(
+                            ui,
+                            theme,
+                            &format!("{} {}", units, product.unit),
+                            Tone::Accent,
+                        );
+                    } else {
+                        ui.label(
+                            RichText::new("–")
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                        );
+                    }
+                });
+                crate::components::table_cell(ui, widths[9], |ui| {
+                    ui.horizontal(|ui| {
+                        if icon_action(ui, theme, Icon::Edit, texts.get("products_edit")).clicked()
+                        {
+                            action = Some((product.id, RowAction::Edit));
+                        }
+                        if icon_action(ui, theme, Icon::Layers, texts.get("products_stock_title"))
+                            .clicked()
+                        {
+                            action = Some((product.id, RowAction::Stock));
+                        }
+                        if icon_action(ui, theme, Icon::Package, texts.get("products_duplicate"))
+                            .clicked()
+                        {
+                            action = Some((product.id, RowAction::Duplicate));
+                        }
+                        if icon_action(ui, theme, Icon::Trash, texts.get("products_delete"))
+                            .clicked()
+                        {
+                            action = Some((product.id, RowAction::Delete));
+                        }
+                    });
+                });
             });
+        }
     });
     if let Some(id) = chosen {
         state.select(id);
+    }
+    if let Some((id, row_action)) = action {
+        state.select(id);
+        match row_action {
+            RowAction::Edit => state.start_edit(),
+            RowAction::Stock => state.view = ProductsView::Detail,
+            RowAction::Duplicate => {
+                let suffix = format!(" {}", texts.get("products_copy_suffix"));
+                let _ = state.duplicate_selected(store, &suffix, now);
+            }
+            RowAction::Delete => state.confirm_delete = true,
+        }
     }
 }
 
@@ -1597,8 +1797,14 @@ fn detail_view(
             ("products_col_sku", product.sku.clone()),
             ("products_category", product.category.clone()),
             ("products_unit", product.unit.clone()),
-            ("products_price", money(product.price)),
-            ("products_cost", money(product.cost_price)),
+            (
+                "products_price",
+                money(product.price, &state.currency_symbol),
+            ),
+            (
+                "products_cost",
+                money(product.cost_price, &state.currency_symbol),
+            ),
             (
                 "products_tax",
                 format!("{} %", product.tax_rate_bp as f64 / 100.0),
@@ -2050,6 +2256,7 @@ fn form_view(
 mod tests {
     use super::*;
     use crate::theme::Appearance;
+    use socdof_core::domain::pos::{PaymentMethod, PosOrder, PosOrderLine};
     use socdof_core::domain::settings::Language;
 
     fn seeded() -> (Store, ProductsState, UiTexts) {
@@ -2209,8 +2416,26 @@ mod tests {
         let painted = render(&mut state, &store);
         assert!(painted.contains(texts.get("products_title")));
         assert!(painted.contains(texts.get("products_sample_product_a")));
-        assert!(painted.contains(texts.get("products_low_stock")));
+        // The reference marks a low stock in the quantity pill, not in a separate status column.
+        assert!(painted.contains("12 kg"));
         assert!(painted.contains(texts.get("products_new")));
+        // The reference table lists category, purchase price, sale price and margin beside the
+        // name, the SKU and the stock.
+        for key in [
+            "products_col_image",
+            "products_col_category",
+            "products_cost",
+            "products_col_sale",
+            "products_col_margin",
+            "products_col_stock",
+            "products_col_allocated",
+            "products_col_actions",
+        ] {
+            assert!(painted.contains(texts.get(key)), "{key} header missing");
+        }
+        let first = state.products.first().expect("seeded product");
+        let margin = Money::from_cents(first.price.cents() - first.cost_price.cents());
+        assert!(painted.contains(&money(margin, &state.currency_symbol)));
 
         let id = state.products[0].id;
         state.select(id);
@@ -2223,6 +2448,40 @@ mod tests {
         let painted = render(&mut state, &store);
         assert!(painted.contains(texts.get("products_save")));
         assert!(painted.contains(texts.get("products_tax")));
+    }
+
+    #[test]
+    fn counts_the_units_handed_to_customers_from_the_counter_sales() {
+        let (store, mut state, _texts) = seeded();
+        let product = state.products[0].clone();
+        assert_eq!(state.sold.get(&product.id).copied().unwrap_or(0), 0);
+
+        let order = PosOrder {
+            id: Uuid::new_v4(),
+            receipt_number: "BON-0001".to_string(),
+            contact_id: None,
+            payment_method: PaymentMethod::Cash,
+            paid_at: SAMPLE_NOW_MS,
+            currency_symbol: "€".to_string(),
+            note: None,
+            tax_total_override_cents: None,
+            cash_given: None,
+            discount_bp: 0,
+            lines: vec![PosOrderLine {
+                product_id: Some(product.id),
+                description: product.name.clone(),
+                quantity_milli: 3_000,
+                unit_price: product.price,
+                tax_rate_bp: product.tax_rate_bp,
+            }],
+            legacy_id: None,
+        };
+        store.pos_checkout(&order, None).expect("checkout");
+
+        state.refresh(&store).expect("refresh");
+        assert_eq!(state.sold.get(&product.id).copied(), Some(3));
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(&format!("3 {}", product.unit)));
     }
 
     #[test]
