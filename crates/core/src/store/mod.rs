@@ -27,7 +27,7 @@ use crate::domain::stock::{StockJournalEntry, StockMove};
 use crate::domain::support::{
     SupportTicket, SupportWorkAttachment, SupportWorkItem, TicketStatus, TimeEntry,
 };
-use crate::domain::therapy::{TherapyClient, TherapySession, TherapyTrip};
+use crate::domain::therapy::{TherapyAppointment, TherapyClient, TherapySession, TherapyTrip};
 use crate::domain::user::User;
 use crate::domain::workspace::{Report, Widget};
 use crate::error::{CoreError, CoreResult};
@@ -60,7 +60,7 @@ pub mod users;
 pub mod workspace;
 
 /// Schema version written to `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 27;
+pub const SCHEMA_VERSION: i64 = 28;
 
 const SCHEMA_V10: &str = r#"
 -- Contact persons of a company ("sub-contacts" in the legacy application). They belong to exactly
@@ -808,6 +808,11 @@ impl Store {
         if version < 27 {
             self.conn.execute_batch(SCHEMA_V27)?;
             version = 27;
+        }
+
+        if version < 28 {
+            self.conn.execute_batch(SCHEMA_V28)?;
+            version = 28;
         }
 
         self.conn.pragma_update(None, "user_version", version)?;
@@ -2054,6 +2059,31 @@ impl Store {
         therapy::delete_trip(&self.conn, id)
     }
 
+    /// Lists every practice appointment, earliest first.
+    pub fn therapy_appointments(&self) -> CoreResult<Vec<TherapyAppointment>> {
+        therapy::list_appointments(&self.conn)
+    }
+
+    /// Inserts a practice appointment.
+    pub fn insert_therapy_appointment(&self, appointment: &TherapyAppointment) -> CoreResult<()> {
+        therapy::insert_appointment(&self.conn, appointment)
+    }
+
+    /// Replaces a practice appointment.
+    pub fn update_therapy_appointment(&self, appointment: &TherapyAppointment) -> CoreResult<()> {
+        therapy::update_appointment(&self.conn, appointment)
+    }
+
+    /// Deletes a practice appointment.
+    pub fn delete_therapy_appointment(&self, id: uuid::Uuid) -> CoreResult<()> {
+        therapy::delete_appointment(&self.conn, id)
+    }
+
+    /// Lists every practice session, newest first.
+    pub fn therapy_all_sessions(&self) -> CoreResult<Vec<TherapySession>> {
+        therapy::list_all_sessions(&self.conn)
+    }
+
     /// Puts every still open session of a client on one invoice.
     pub fn link_therapy_sessions(
         &self,
@@ -2491,6 +2521,23 @@ ALTER TABLE pos_orders ADD COLUMN discount_bp INTEGER NOT NULL DEFAULT 0;
 /// Schema v26: sales channel of an invoice (`own`, `amazon`, `ebay`, `shop`).
 const SCHEMA_V26: &str = r#"
 ALTER TABLE invoices ADD COLUMN channel TEXT NOT NULL DEFAULT 'own';
+"#;
+
+/// Schema v28: planned practice appointments of the therapy appointments tab.
+const SCHEMA_V28: &str = r#"
+CREATE TABLE IF NOT EXISTS therapy_appointments (
+    id         TEXT PRIMARY KEY,
+    client_id  TEXT NOT NULL REFERENCES therapy_clients(id) ON DELETE CASCADE,
+    date       TEXT NOT NULL,
+    time       TEXT NOT NULL DEFAULT '',
+    status     TEXT NOT NULL DEFAULT 'scheduled',
+    notes      TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_therapy_appointments_date
+    ON therapy_appointments(date, time);
 "#;
 
 /// Schema v27: service positions (work items) and their attachments of a support ticket.

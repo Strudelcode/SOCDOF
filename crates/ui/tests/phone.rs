@@ -296,6 +296,26 @@ fn the_appointments_screen_fits_the_phone_panel() {
 }
 
 #[test]
+fn the_appointments_quick_sheet_fits_the_phone_panel() {
+    let store = Store::open_in_memory().expect("store");
+    let texts = texts();
+    let now = seeds_module(&store, &texts);
+    let mut state = AppointmentsState::new();
+    state.refresh(&store).expect("refresh");
+    state.start_quick_sheet(now);
+    let mut focus = FocusState::default();
+    let theme = theme();
+    let lines = render(|ctx| {
+        appointments::appointments(ctx, &theme, &texts, &mut focus, &mut state, &store, now);
+    });
+    assert_inside(
+        "appointment quick sheet",
+        &lines,
+        texts.get("appointments_quick_add"),
+    );
+}
+
+#[test]
 fn the_restaurant_screen_fits_the_phone_panel() {
     let store = Store::open_in_memory().expect("store");
     let texts = texts();

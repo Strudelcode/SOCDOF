@@ -3,7 +3,9 @@
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
-use crate::domain::therapy::{TherapyClient, TherapySession, TherapyTrip};
+use crate::domain::therapy::{
+    TherapyAppointment, TherapyAppointmentStatus, TherapyClient, TherapySession, TherapyTrip,
+};
 use crate::error::{CoreError, CoreResult};
 use crate::money::Money;
 
@@ -330,6 +332,103 @@ fn map_session(row: &Row<'_>) -> rusqlite::Result<TherapySession> {
         invoice_id: invoice_text
             .as_deref()
             .and_then(|value| Uuid::parse_str(value).ok()),
+        created_at: row.get("created_at")?,
+        updated_at: row.get("updated_at")?,
+    })
+}
+
+const APPOINTMENT_COLUMNS: &str =
+    "id, client_id, date, time, status, notes, created_at, updated_at";
+
+/// Inserts one practice appointment.
+pub fn insert_appointment(conn: &Connection, appointment: &TherapyAppointment) -> CoreResult<()> {
+    appointment.validate().map_err(CoreError::Validation)?;
+    conn.execute(
+        "INSERT INTO therapy_appointments
+            (id, client_id, date, time, status, notes, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            appointment.id.to_string(),
+            appointment.client_id.to_string(),
+            appointment.date.trim(),
+            appointment.time.trim(),
+            appointment.status.as_str(),
+            appointment.notes.trim(),
+            appointment.created_at,
+            appointment.updated_at,
+        ],
+    )?;
+    Ok(())
+}
+
+/// Replaces an existing practice appointment.
+pub fn update_appointment(conn: &Connection, appointment: &TherapyAppointment) -> CoreResult<()> {
+    appointment.validate().map_err(CoreError::Validation)?;
+    let changed = conn.execute(
+        "UPDATE therapy_appointments SET client_id = ?2, date = ?3, time = ?4, status = ?5,
+            notes = ?6, updated_at = ?7 WHERE id = ?1",
+        params![
+            appointment.id.to_string(),
+            appointment.client_id.to_string(),
+            appointment.date.trim(),
+            appointment.time.trim(),
+            appointment.status.as_str(),
+            appointment.notes.trim(),
+            appointment.updated_at,
+        ],
+    )?;
+    if changed == 0 {
+        return Err(CoreError::NotFound(appointment.id.to_string()));
+    }
+    Ok(())
+}
+
+/// Deletes one practice appointment.
+pub fn delete_appointment(conn: &Connection, id: Uuid) -> CoreResult<()> {
+    let changed = conn.execute(
+        "DELETE FROM therapy_appointments WHERE id = ?1",
+        params![id.to_string()],
+    )?;
+    if changed == 0 {
+        return Err(CoreError::NotFound(id.to_string()));
+    }
+    Ok(())
+}
+
+/// Loads every practice session, newest first, for the dashboard.
+pub fn list_all_sessions(conn: &Connection) -> CoreResult<Vec<TherapySession>> {
+    let sql = format!("SELECT {SESSION_COLUMNS} FROM therapy_sessions ORDER BY started_at DESC");
+    let mut statement = conn.prepare(&sql)?;
+    let rows = statement.query_map([], map_session)?;
+    collect_sessions(rows)
+}
+
+/// Loads all practice appointments, earliest first.
+pub fn list_appointments(conn: &Connection) -> CoreResult<Vec<TherapyAppointment>> {
+    let sql = format!(
+        "SELECT {APPOINTMENT_COLUMNS} FROM therapy_appointments \
+         ORDER BY date ASC, time ASC, rowid ASC"
+    );
+    let mut statement = conn.prepare(&sql)?;
+    let rows = statement.query_map([], map_appointment)?;
+    let mut appointments = Vec::new();
+    for row in rows {
+        appointments.push(row?);
+    }
+    Ok(appointments)
+}
+
+fn map_appointment(row: &Row<'_>) -> rusqlite::Result<TherapyAppointment> {
+    let id_text: String = row.get("id")?;
+    let client_text: String = row.get("client_id")?;
+    let status_text: String = row.get("status")?;
+    Ok(TherapyAppointment {
+        id: Uuid::parse_str(&id_text).map_err(|_| rusqlite::Error::InvalidQuery)?,
+        client_id: Uuid::parse_str(&client_text).map_err(|_| rusqlite::Error::InvalidQuery)?,
+        date: row.get("date")?,
+        time: row.get("time")?,
+        status: TherapyAppointmentStatus::parse_status(&status_text),
+        notes: row.get("notes")?,
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
     })

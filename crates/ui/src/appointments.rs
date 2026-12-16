@@ -40,6 +40,9 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1_000;
 /// Length of one minute in milliseconds.
 const MINUTE_MS: i64 = 60 * 1_000;
 
+/// Panel width below which the calendar shows the floating quick-create button and its sheet.
+const QUICK_SHEET_WIDTH: f32 = 480.0;
+
 /// Statuses in display order.
 const STATUSES: [AppointmentStatus; 5] = [
     AppointmentStatus::Scheduled,
@@ -547,6 +550,8 @@ pub struct AppointmentsState {
     pub filter_popup: PopupState,
     /// Whether the delete confirmation is open.
     pub confirm_delete: bool,
+    /// Whether the mobile quick-create bottom sheet is open.
+    pub quick_sheet: bool,
     /// Catalogue key of the validation or storage error.
     pub error: Option<&'static str>,
     /// Catalogue key of the last success message.
@@ -582,6 +587,7 @@ impl Default for AppointmentsState {
             category_popup: PopupState::default(),
             filter_popup: PopupState::default(),
             confirm_delete: false,
+            quick_sheet: false,
             error: None,
             status: None,
             back: false,
@@ -834,6 +840,36 @@ impl AppointmentsState {
         self.screen = AppointmentsDetail::Form;
     }
 
+    /// Opens the mobile quick-create bottom sheet with the focused day and the current hour.
+    pub fn start_quick_sheet(&mut self, now: i64) {
+        self.selected = None;
+        self.selected_invoice = None;
+        let day = self.calendar.formatted();
+        let end = now + 60 * MINUTE_MS;
+        self.draft = AppointmentDraft {
+            title: String::new(),
+            date: day,
+            start: format_time(now),
+            end_date: format_date(end),
+            end: format_time(end),
+            all_day: false,
+            location: String::new(),
+            notes: String::new(),
+            contact: 0,
+            status: 0,
+            category: AppointmentCategory::ALL.len() - 1,
+        };
+        self.error = None;
+        self.status = None;
+        self.quick_sheet = true;
+    }
+
+    /// Closes the mobile quick-create bottom sheet without writing.
+    pub fn cancel_quick_sheet(&mut self) {
+        self.quick_sheet = false;
+        self.error = None;
+    }
+
     /// Opens the form with the selected appointment.
     pub fn start_edit(&mut self) {
         let Some(appointment) = self.current() else {
@@ -899,6 +935,7 @@ impl AppointmentsState {
         self.selected_invoice = None;
         self.calendar = CalendarState::from_millis(appointment.starts_at);
         self.screen = AppointmentsDetail::Detail;
+        self.quick_sheet = false;
         self.error = None;
         self.status = Some("appointments_saved");
         self.reload = true;
@@ -1181,10 +1218,14 @@ pub fn appointments_window(
     now: i64,
 ) {
     if active && !state.confirm_delete && ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
-        match state.screen {
-            AppointmentsDetail::Calendar => state.back = true,
-            AppointmentsDetail::Detail => state.screen = AppointmentsDetail::Calendar,
-            AppointmentsDetail::Form => state.cancel_edit(),
+        if state.quick_sheet {
+            state.cancel_quick_sheet();
+        } else {
+            match state.screen {
+                AppointmentsDetail::Calendar => state.back = true,
+                AppointmentsDetail::Detail => state.screen = AppointmentsDetail::Calendar,
+                AppointmentsDetail::Form => state.cancel_edit(),
+            }
         }
     }
 
@@ -1197,6 +1238,11 @@ pub fn appointments_window(
         AppointmentsDetail::Detail => detail_view(ui, theme, texts, focus, state, store, now),
         AppointmentsDetail::Form => form_view(ui, theme, texts, focus, state, store, now),
     });
+
+    if state.quick_sheet && ui.available_width() >= QUICK_SHEET_WIDTH {
+        state.cancel_quick_sheet();
+    }
+    quick_sheet(ctx, theme, texts, focus, state, store, now);
 
     let mut open = state.confirm_delete;
     let mut confirm = false;
@@ -1469,6 +1515,23 @@ fn calendar_view(
 
     ui.add_space(12.0);
     agenda(ui, theme, texts, focus, state);
+
+    if ui.available_width() < QUICK_SHEET_WIDTH {
+        ui.add_space(12.0);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("appointments_quick_add"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                state.start_quick_sheet(now);
+            }
+        });
+    }
 }
 
 fn range_label(state: &AppointmentsState, texts: &UiTexts) -> String {
@@ -2208,6 +2271,342 @@ fn detail_view(
     }
 }
 
+/// Form fields shared by the full-page form and the mobile quick-create sheet.
+fn draft_fields(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut AppointmentsState,
+) -> Option<i64> {
+    let mut quick: Option<i64> = None;
+    text_field(
+        ui,
+        theme,
+        focus,
+        &mut state.draft.title,
+        texts.get("appointments_title_label"),
+        texts.get("appointments_title_hint"),
+        None,
+    );
+    ui.add_space(6.0);
+    let stack = ui.available_width() < crate::components::FORM_STACK_WIDTH;
+    if stack {
+        for (value, label, hint) in [
+            (
+                &mut state.draft.date,
+                texts.get("appointments_date"),
+                texts.get("appointments_date_hint"),
+            ),
+            (
+                &mut state.draft.end_date,
+                texts.get("appointments_end_date"),
+                texts.get("appointments_date_hint"),
+            ),
+        ] {
+            text_field(ui, theme, focus, value, label, hint, None);
+            ui.add_space(4.0);
+        }
+    } else {
+        ui.columns(2, |columns| {
+            text_field(
+                &mut columns[0],
+                theme,
+                focus,
+                &mut state.draft.date,
+                texts.get("appointments_date"),
+                texts.get("appointments_date_hint"),
+                None,
+            );
+            text_field(
+                &mut columns[1],
+                theme,
+                focus,
+                &mut state.draft.end_date,
+                texts.get("appointments_end_date"),
+                texts.get("appointments_date_hint"),
+                None,
+            );
+        });
+    }
+    let mut all_day = state.draft.all_day;
+    if switch(
+        ui,
+        theme,
+        focus,
+        &mut all_day,
+        texts.get("appointments_all_day"),
+    )
+    .activated
+    {
+        state.draft.all_day = all_day;
+    }
+    if !state.draft.all_day {
+        ui.add_space(4.0);
+        if stack {
+            for (value, label, hint) in [
+                (
+                    &mut state.draft.start,
+                    texts.get("appointments_start"),
+                    texts.get("appointments_start_hint"),
+                ),
+                (
+                    &mut state.draft.end,
+                    texts.get("appointments_end_time"),
+                    texts.get("appointments_start_hint"),
+                ),
+            ] {
+                text_field(ui, theme, focus, value, label, hint, None);
+                ui.add_space(4.0);
+            }
+        } else {
+            ui.columns(2, |columns| {
+                text_field(
+                    &mut columns[0],
+                    theme,
+                    focus,
+                    &mut state.draft.start,
+                    texts.get("appointments_start"),
+                    texts.get("appointments_start_hint"),
+                    None,
+                );
+                text_field(
+                    &mut columns[1],
+                    theme,
+                    focus,
+                    &mut state.draft.end,
+                    texts.get("appointments_end_time"),
+                    texts.get("appointments_start_hint"),
+                    None,
+                );
+            });
+        }
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            for (label, minutes) in [
+                ("15m", 15_i64),
+                ("30m", 30),
+                ("45m", 45),
+                ("1h", 60),
+                ("2h", 120),
+            ] {
+                if button(ui, theme, focus, label, ButtonVariant::Ghost).activated {
+                    quick = Some(minutes);
+                }
+            }
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("appointments_all_day"),
+                ButtonVariant::Ghost,
+            )
+            .activated
+            {
+                quick = Some(0);
+            }
+        });
+    }
+    ui.add_space(6.0);
+    text_field(
+        ui,
+        theme,
+        focus,
+        &mut state.draft.location,
+        texts.get("appointments_location"),
+        texts.get("appointments_location_hint"),
+        None,
+    );
+    ui.add_space(6.0);
+    text_field(
+        ui,
+        theme,
+        focus,
+        &mut state.draft.notes,
+        texts.get("appointments_notes"),
+        texts.get("appointments_notes_hint"),
+        None,
+    );
+    ui.add_space(6.0);
+    let select_width = ui.available_width();
+    let stack_selects = select_width < crate::components::FORM_STACK_WIDTH;
+    let mut contact_names: Vec<String> = vec![texts.get("appointments_no_contact").to_string()];
+    contact_names.extend(state.contacts.iter().map(contact_label));
+    let contact_labels: Vec<&str> = contact_names.iter().map(String::as_str).collect();
+    let status_names: Vec<String> = STATUSES
+        .iter()
+        .map(|status| texts.get(status_key(*status)).to_string())
+        .collect();
+    let status_labels: Vec<&str> = status_names.iter().map(String::as_str).collect();
+    let category_names: Vec<String> = AppointmentCategory::ALL
+        .iter()
+        .map(|category| texts.get(category.label_key()).to_string())
+        .collect();
+    let category_labels: Vec<&str> = category_names.iter().map(String::as_str).collect();
+    let row = |ui: &mut egui::Ui,
+               theme: &Theme,
+               focus: &mut FocusState,
+               state: &mut AppointmentsState| {
+        ui.label(
+            RichText::new(texts.get("appointments_contact"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+        select(
+            ui,
+            theme,
+            focus,
+            &mut state.contact_popup,
+            "appointment-contact",
+            &mut state.draft.contact,
+            &contact_labels,
+        );
+        ui.add_space(12.0);
+        ui.label(
+            RichText::new(texts.get("appointments_status"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+        select(
+            ui,
+            theme,
+            focus,
+            &mut state.status_popup,
+            "appointment-status",
+            &mut state.draft.status,
+            &status_labels,
+        );
+        ui.add_space(12.0);
+        ui.label(
+            RichText::new(texts.get("appointments_category"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+        select(
+            ui,
+            theme,
+            focus,
+            &mut state.category_popup,
+            "appointment-category",
+            &mut state.draft.category,
+            &category_labels,
+        );
+    };
+    if stack_selects {
+        row(ui, theme, focus, state);
+    } else {
+        ui.horizontal(|ui| row(ui, theme, focus, state));
+    }
+    quick
+}
+
+/// Draws the mobile quick-create bottom sheet over the calendar.
+fn quick_sheet(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut AppointmentsState,
+    store: &Store,
+    now: i64,
+) {
+    if !state.quick_sheet {
+        return;
+    }
+    let screen = ctx.screen_rect();
+    let width = screen.width();
+    let max_scroll = (screen.height() * 0.88 - 180.0).max(160.0);
+    crate::components::modal_scrim(ctx);
+    let mut save = false;
+    let mut cancel = false;
+    let mut quick: Option<i64> = None;
+    egui::Area::new(egui::Id::new("socdof-appointments-quick-sheet"))
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_BOTTOM, egui::Vec2::ZERO)
+        .show(ctx, |ui| {
+            egui::Frame::none()
+                .fill(theme.palette.surface)
+                .stroke(egui::Stroke::new(1.0_f32, theme.palette.border))
+                .rounding(egui::Rounding {
+                    nw: 24.0,
+                    ne: 24.0,
+                    sw: 0.0,
+                    se: 0.0,
+                })
+                .inner_margin(egui::Margin {
+                    left: 16.0,
+                    right: 16.0,
+                    top: 10.0,
+                    bottom: 18.0,
+                })
+                .show(ui, |ui| {
+                    ui.set_width((width - 34.0).max(220.0));
+                    ui.vertical_centered(|ui| {
+                        let (handle, _) =
+                            ui.allocate_exact_size(egui::vec2(40.0, 6.0), egui::Sense::hover());
+                        ui.painter().rect_filled(
+                            handle,
+                            egui::Rounding::same(3.0),
+                            theme.palette.border,
+                        );
+                    });
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new(texts.get("appointments_quick_add"))
+                            .size(FONT_TITLE)
+                            .strong(),
+                    );
+                    ui.label(
+                        RichText::new(&state.draft.date)
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                    ui.add_space(6.0);
+                    messages(ui, theme, texts, state);
+                    egui::ScrollArea::vertical()
+                        .id_source("socdof-appointments-quick-sheet-scroll")
+                        .max_height(max_scroll)
+                        .show(ui, |ui| {
+                            quick = draft_fields(ui, theme, texts, focus, state);
+                            ui.add_space(12.0);
+                            ui.horizontal(|ui| {
+                                if button(
+                                    ui,
+                                    theme,
+                                    focus,
+                                    texts.get("appointments_save"),
+                                    ButtonVariant::Primary,
+                                )
+                                .activated
+                                {
+                                    save = true;
+                                }
+                                if button(
+                                    ui,
+                                    theme,
+                                    focus,
+                                    texts.get("appointments_cancel"),
+                                    ButtonVariant::Ghost,
+                                )
+                                .activated
+                                {
+                                    cancel = true;
+                                }
+                            });
+                        });
+                });
+        });
+    if let Some(minutes) = quick {
+        state.draft.quick_duration(minutes);
+    }
+    if save && state.save(store, now).is_err() {
+        state.error = Some("appointments_error_save");
+    }
+    if cancel {
+        state.cancel_quick_sheet();
+    }
+}
+
 fn form_view(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -2233,223 +2632,7 @@ fn form_view(
     let mut cancel = false;
     let mut quick: Option<i64> = None;
     card(ui, theme, |ui| {
-        text_field(
-            ui,
-            theme,
-            focus,
-            &mut state.draft.title,
-            texts.get("appointments_title_label"),
-            texts.get("appointments_title_hint"),
-            None,
-        );
-        ui.add_space(6.0);
-        let stack = ui.available_width() < crate::components::FORM_STACK_WIDTH;
-        if stack {
-            for (value, label, hint) in [
-                (
-                    &mut state.draft.date,
-                    texts.get("appointments_date"),
-                    texts.get("appointments_date_hint"),
-                ),
-                (
-                    &mut state.draft.end_date,
-                    texts.get("appointments_end_date"),
-                    texts.get("appointments_date_hint"),
-                ),
-            ] {
-                text_field(ui, theme, focus, value, label, hint, None);
-                ui.add_space(4.0);
-            }
-        } else {
-            ui.columns(2, |columns| {
-                text_field(
-                    &mut columns[0],
-                    theme,
-                    focus,
-                    &mut state.draft.date,
-                    texts.get("appointments_date"),
-                    texts.get("appointments_date_hint"),
-                    None,
-                );
-                text_field(
-                    &mut columns[1],
-                    theme,
-                    focus,
-                    &mut state.draft.end_date,
-                    texts.get("appointments_end_date"),
-                    texts.get("appointments_date_hint"),
-                    None,
-                );
-            });
-        }
-        let mut all_day = state.draft.all_day;
-        if switch(
-            ui,
-            theme,
-            focus,
-            &mut all_day,
-            texts.get("appointments_all_day"),
-        )
-        .activated
-        {
-            state.draft.all_day = all_day;
-        }
-        if !state.draft.all_day {
-            ui.add_space(4.0);
-            if stack {
-                for (value, label, hint) in [
-                    (
-                        &mut state.draft.start,
-                        texts.get("appointments_start"),
-                        texts.get("appointments_start_hint"),
-                    ),
-                    (
-                        &mut state.draft.end,
-                        texts.get("appointments_end_time"),
-                        texts.get("appointments_start_hint"),
-                    ),
-                ] {
-                    text_field(ui, theme, focus, value, label, hint, None);
-                    ui.add_space(4.0);
-                }
-            } else {
-                ui.columns(2, |columns| {
-                    text_field(
-                        &mut columns[0],
-                        theme,
-                        focus,
-                        &mut state.draft.start,
-                        texts.get("appointments_start"),
-                        texts.get("appointments_start_hint"),
-                        None,
-                    );
-                    text_field(
-                        &mut columns[1],
-                        theme,
-                        focus,
-                        &mut state.draft.end,
-                        texts.get("appointments_end_time"),
-                        texts.get("appointments_start_hint"),
-                        None,
-                    );
-                });
-            }
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                for (label, minutes) in [
-                    ("15m", 15_i64),
-                    ("30m", 30),
-                    ("45m", 45),
-                    ("1h", 60),
-                    ("2h", 120),
-                ] {
-                    if button(ui, theme, focus, label, ButtonVariant::Ghost).activated {
-                        quick = Some(minutes);
-                    }
-                }
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("appointments_all_day"),
-                    ButtonVariant::Ghost,
-                )
-                .activated
-                {
-                    quick = Some(0);
-                }
-            });
-        }
-        ui.add_space(6.0);
-        text_field(
-            ui,
-            theme,
-            focus,
-            &mut state.draft.location,
-            texts.get("appointments_location"),
-            texts.get("appointments_location_hint"),
-            None,
-        );
-        ui.add_space(6.0);
-        text_field(
-            ui,
-            theme,
-            focus,
-            &mut state.draft.notes,
-            texts.get("appointments_notes"),
-            texts.get("appointments_notes_hint"),
-            None,
-        );
-        ui.add_space(6.0);
-        let select_width = ui.available_width();
-        let stack_selects = select_width < crate::components::FORM_STACK_WIDTH;
-        let mut contact_names: Vec<String> = vec![texts.get("appointments_no_contact").to_string()];
-        contact_names.extend(state.contacts.iter().map(contact_label));
-        let contact_labels: Vec<&str> = contact_names.iter().map(String::as_str).collect();
-        let status_names: Vec<String> = STATUSES
-            .iter()
-            .map(|status| texts.get(status_key(*status)).to_string())
-            .collect();
-        let status_labels: Vec<&str> = status_names.iter().map(String::as_str).collect();
-        let category_names: Vec<String> = AppointmentCategory::ALL
-            .iter()
-            .map(|category| texts.get(category.label_key()).to_string())
-            .collect();
-        let category_labels: Vec<&str> = category_names.iter().map(String::as_str).collect();
-        let row = |ui: &mut egui::Ui,
-                   theme: &Theme,
-                   focus: &mut FocusState,
-                   state: &mut AppointmentsState| {
-            ui.label(
-                RichText::new(texts.get("appointments_contact"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            );
-            select(
-                ui,
-                theme,
-                focus,
-                &mut state.contact_popup,
-                "appointment-contact",
-                &mut state.draft.contact,
-                &contact_labels,
-            );
-            ui.add_space(12.0);
-            ui.label(
-                RichText::new(texts.get("appointments_status"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            );
-            select(
-                ui,
-                theme,
-                focus,
-                &mut state.status_popup,
-                "appointment-status",
-                &mut state.draft.status,
-                &status_labels,
-            );
-            ui.add_space(12.0);
-            ui.label(
-                RichText::new(texts.get("appointments_category"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            );
-            select(
-                ui,
-                theme,
-                focus,
-                &mut state.category_popup,
-                "appointment-category",
-                &mut state.draft.category,
-                &category_labels,
-            );
-        };
-        if stack_selects {
-            row(ui, theme, focus, state);
-        } else {
-            ui.horizontal(|ui| row(ui, theme, focus, state));
-        }
+        quick = draft_fields(ui, theme, texts, focus, state);
     });
 
     if let Some(minutes) = quick {
@@ -2758,6 +2941,33 @@ mod tests {
         assert!(content.contains("DTSTART;VALUE=DATE:"));
         assert!(content.contains("CATEGORIES:DEADLINE"));
         std::fs::remove_file(export_path).expect("cleanup");
+    }
+
+    #[test]
+    fn quick_sheet_prefills_the_focused_day_and_the_current_hour() {
+        let (store, mut state, _texts) = seeded();
+        let now = day_start(state.calendar) + 20 * 60 * MINUTE_MS;
+        let before = store.list_appointments().expect("list").len();
+        state.start_quick_sheet(now);
+        assert!(state.quick_sheet);
+        assert_eq!(state.draft.date, state.calendar.formatted());
+        assert_eq!(state.draft.start, format_time(now));
+        assert_eq!(state.draft.end_date, state.draft.date);
+        assert_eq!(state.draft.end, format_time(now + 60 * MINUTE_MS));
+        assert_eq!(state.draft.title, "");
+
+        state.draft.title = "Kurzbuchung".to_string();
+        state.draft.quick_duration(30);
+        assert_eq!(state.draft.end, "20:30");
+        state.save(&store, now).expect("quick insert");
+        assert!(state.error.is_none());
+        assert!(!state.quick_sheet);
+        assert_eq!(store.list_appointments().expect("list").len(), before + 1);
+
+        state.start_quick_sheet(now);
+        state.cancel_quick_sheet();
+        assert!(!state.quick_sheet);
+        assert_eq!(store.list_appointments().expect("list").len(), before + 1);
     }
 
     #[test]

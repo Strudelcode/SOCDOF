@@ -276,6 +276,18 @@
       sie schon), Test `builtin_din5008_html_matches_ts_structure_and_recipient_fields`. Therapie: `Sammelrechnung
       erstellen` legt eine Rechnung mit einer Zeile je offener Sitzung an, verknüpft die Sitzungen und öffnet den
       Druck nicht automatisch; Test `creates_one_collective_invoice_for_all_open_sessions`.
+- [x] Therapie: Praxis-Dashboard und Termin-Tab (Runde 149): Die Praxis hat vier Reiter (Übersicht, Klienten, Termine,
+      Fahrtenbuch). Die Übersicht zeigt fünf Kennzahlen, die nächsten geplanten Termine und die letzten Sitzungen;
+      der Termin-Tab bietet Suche, Statusfilter, Anlegen/Bearbeiten im Dialog und Löschen mit Rückfrage. Termine liegen in
+      `therapy_appointments` (Schema v28), Domäne mit Datum/Uhrzeit-Prüfung, 39 neue Texte je Sprache (Katalog 3.739).
+      Tests `appointments_roundtrip_in_date_order`, `appointments_are_updated_and_deleted`,
+      `invalid_appointments_are_rejected`, `appointments_are_saved_filtered_and_deleted`,
+      `invalid_appointments_keep_the_dialog_open`.
+- [x] Kalender: mobiler Schnell-Anlegen-Knopf und Bottom-Sheet (Runde 150): unter 480 Punkten öffnet
+      „Termin hinzufügen“ ein unten angedocktes Sheet mit den gemeinsamen Formularfeldern, vorbelegt mit dem
+      gewählten Tag, der aktuellen Uhrzeit und +60 Minuten; Escape und breiteres Fenster schließen es.
+      Test `quick_sheet_prefills_the_focused_day_and_the_current_hour`, Telefon-Test
+      `the_appointments_quick_sheet_fits_the_phone_panel`; Katalog 3.740.
 - [x] Platzhalter in den Eingabefeldern sahen aus wie eingegebene Werte (Runde 144): `Theme::apply`
       setzte `override_text_color` nachträglich auf die Textfarbe, egui malte damit jeden Hinweistext weiß.
       Zuweisung entfernt, Test `applies_palette_and_accent_to_the_context` prüft `None`; Belege

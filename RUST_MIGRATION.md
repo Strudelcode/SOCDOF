@@ -5962,3 +5962,38 @@ nothing is left. Test `creates_one_collective_invoice_for_all_open_sessions`.
 
 Full run: `cargo fmt --all` 0, clippy core 0, core 533 ok, clippy core+ui (`dialogs`) 0, ui 645 ok,
 clippy web wasm32 0, app tests 84 ok.
+
+## Round 149 — therapy practice dashboard and appointments tab (2026-12-16)
+
+**Practice dashboard.** The therapy screen opens on an overview like `TherapyDashboard.tsx`:
+five key figures (clients, sessions, treatment hours, open amount, billed amount), the next five
+scheduled appointments (a click on the client opens its detail view) and the last five sessions
+with their amount. Two quick actions open the client form and the appointment dialog. A tab bar
+(overview, clients, appointments, mileage) switches between the practice areas and Escape returns
+to the overview.
+
+**Appointments tab.** The new tab follows `TherapyAppointments.tsx`: search across client names
+and notes, a status filter (all, scheduled, attended, cancelled, missed), cards with client,
+date/time, status badge and note, an editor dialog (client, date, time, status, notes) and a
+delete confirmation. Appointments live in `therapy_appointments` (schema v28, cascades with the
+client); `TherapyAppointment` and `TherapyAppointmentStatus` validate dates and times in the
+domain. The sample practice seeds one upcoming appointment.
+
+39 new catalogue keys in de/en/fr/es (catalogue 3,739). Core tests:
+`appointments_roundtrip_in_date_order`, `appointments_are_updated_and_deleted`,
+`invalid_appointments_are_rejected`, `validates_appointments`. UI tests:
+`appointments_are_saved_filtered_and_deleted`, `invalid_appointments_keep_the_dialog_open`,
+`renders_the_dashboard_the_list_the_detail_and_the_form`.
+
+## Round 150 — mobile quick-create button and bottom sheet in the calendar (2026-12-16)
+
+Below 480 points the calendar shows an "Add appointment" button at the end of the screen. It opens
+a bottom-anchored sheet like `isQuickEventSheetOpen` in `CalendarModule.tsx`: drag handle, heading
+with the focused day, the shared form fields (title, all-day, dates/times, quick duration chips,
+location, notes, contact, status, category) in a scroll area and save/cancel buttons. Escape and a
+wider panel (480 points and up) close the sheet. The draft starts with the focused day, the
+current time from `now` and +60 minutes as end. The dark scrim sits behind the sheet.
+
+New catalogue key `appointments_quick_add` in de/en/fr/es (catalogue 3,740).
+Tests: `quick_sheet_prefills_the_focused_day_and_the_current_hour`,
+`the_appointments_quick_sheet_fits_the_phone_panel`.

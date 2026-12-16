@@ -5,16 +5,19 @@
 //! [`socdof_core::domain::therapy::session_amount`], and validation stays in the domain, so the
 //! screen only maps the returned snake_case code to a catalogue key.
 //!
-//! Views are list, detail and form. The detail view is the practice day-to-day surface: it shows the
-//! key figures of the client, the session history with the amount of every session, and books new
-//! sessions. Linking puts every still open session of the client on one invoice by number.
+//! Views are overview, list, detail, form, mileage and appointments. The overview is the practice
+//! dashboard with key figures, upcoming appointments and recent sessions; the detail view is the
+//! practice day-to-day surface: it shows the key figures of the client, the session history with
+//! the amount of every session, and books new sessions. Linking puts every still open session of
+//! the client on one invoice by number.
 
 use egui::{Context, RichText, Vec2};
 use socdof_core::document_layout;
 use socdof_core::domain::contact::{Contact, ContactKind};
 use socdof_core::domain::invoice::{Invoice, InvoiceLine, InvoiceStatus};
 use socdof_core::domain::therapy::{
-    self, TherapyClient, TherapySession, TherapySummary, TherapyTrip,
+    self, TherapyAppointment, TherapyAppointmentStatus, TherapyClient, TherapySession,
+    TherapySummary, TherapyTrip,
 };
 use socdof_core::invoice_template;
 use socdof_core::money::Money;
@@ -41,8 +44,10 @@ const DAY_MS: i64 = 86_400_000;
 /// View currently shown by the therapy screen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TherapieView {
-    /// Searchable client list.
+    /// Practice dashboard with key figures, upcoming appointments and recent sessions.
     #[default]
+    Overview,
+    /// Searchable client list.
     List,
     /// Client detail with the session history.
     Detail,
@@ -50,6 +55,8 @@ pub enum TherapieView {
     Form,
     /// Practice mileage logbook.
     Mileage,
+    /// Planned practice appointments.
+    Appointments,
 }
 
 /// Editable values of one client.
@@ -167,6 +174,30 @@ pub struct TherapieState {
     pub session_to_delete: Option<Uuid>,
     /// Trip awaiting explicit deletion confirmation.
     pub trip_to_delete: Option<Uuid>,
+    /// All practice sessions, newest first, for the dashboard.
+    pub all_sessions: Vec<TherapySession>,
+    /// All practice appointments, earliest first.
+    pub appointments: Vec<TherapyAppointment>,
+    /// Search text of the appointments tab.
+    pub appointment_query: String,
+    /// Status filter of the appointments tab; empty shows every status.
+    pub appointment_filter: String,
+    /// Whether the appointment editor dialog is open.
+    pub appointment_dialog_open: bool,
+    /// Existing appointment being edited.
+    pub editing_appointment: Option<Uuid>,
+    /// Client of the appointment being booked.
+    pub appointment_client_id: Option<Uuid>,
+    /// Date of the appointment being booked as YYYY-MM-DD.
+    pub appointment_date: String,
+    /// Start time of the appointment being booked as HH:MM.
+    pub appointment_time: String,
+    /// Status of the appointment being booked.
+    pub appointment_status: TherapyAppointmentStatus,
+    /// Notes of the appointment being booked.
+    pub appointment_notes: String,
+    /// Appointment awaiting explicit deletion confirmation.
+    pub appointment_to_delete: Option<Uuid>,
     /// Catalogue key of the validation or storage error.
     pub error: Option<&'static str>,
     /// Catalogue key of the last success message.
@@ -202,6 +233,8 @@ impl TherapieState {
         }
         self.clients = clients;
         self.trips = store.therapy_trips()?;
+        self.appointments = store.therapy_appointments()?;
+        self.all_sessions = store.therapy_all_sessions()?;
         self.loaded_query = self.query.clone();
         self.reload = false;
         self.load_sessions(store)?;
@@ -344,6 +377,37 @@ impl TherapieState {
         Ok(())
     }
 
+    /// Opens the practice dashboard.
+    pub fn open_overview(&mut self, store: &Store) -> socdof_core::CoreResult<()> {
+        self.cancel_appointment_edit();
+        self.view = TherapieView::Overview;
+        self.error = None;
+        self.status = None;
+        self.reload = true;
+        self.refresh(store)
+    }
+
+    /// Opens the client list.
+    pub fn open_clients(&mut self, store: &Store) -> socdof_core::CoreResult<()> {
+        self.cancel_appointment_edit();
+        self.selected = None;
+        self.view = TherapieView::List;
+        self.error = None;
+        self.status = None;
+        self.reload = true;
+        self.refresh(store)
+    }
+
+    /// Opens the appointments tab.
+    pub fn open_appointments(&mut self, store: &Store) -> socdof_core::CoreResult<()> {
+        self.cancel_appointment_edit();
+        self.view = TherapieView::Appointments;
+        self.error = None;
+        self.status = None;
+        self.reload = true;
+        self.refresh(store)
+    }
+
     /// Opens the practice mileage logbook.
     pub fn open_mileage(&mut self, store: &Store) -> socdof_core::CoreResult<()> {
         self.trips = store.therapy_trips()?;
@@ -454,6 +518,144 @@ impl TherapieState {
         self.clear_trip_draft();
         self.error = None;
         self.status = Some("therapie_trip_saved");
+        Ok(())
+    }
+
+    /// Name of a practice client, falling back to the translated placeholder.
+    pub fn client_name(&self, texts: &UiTexts, client_id: Uuid) -> String {
+        self.clients
+            .iter()
+            .find(|client| client.id == client_id)
+            .map(|client| client.name.clone())
+            .unwrap_or_else(|| texts.get("therapie_appointments_unknown").to_string())
+    }
+
+    /// Appointments matching the search text and the status filter, earliest first.
+    pub fn filtered_appointments(&self, texts: &UiTexts) -> Vec<TherapyAppointment> {
+        let needle = self.appointment_query.trim().to_lowercase();
+        self.appointments
+            .iter()
+            .filter(|appointment| {
+                (self.appointment_filter.is_empty()
+                    || appointment.status.as_str() == self.appointment_filter)
+                    && (needle.is_empty()
+                        || appointment.notes.to_lowercase().contains(&needle)
+                        || self
+                            .client_name(texts, appointment.client_id)
+                            .to_lowercase()
+                            .contains(&needle))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Catalogue key of an appointment status badge.
+    pub fn appointment_status_key(status: TherapyAppointmentStatus) -> &'static str {
+        match status {
+            TherapyAppointmentStatus::Scheduled => "therapie_appointment_scheduled",
+            TherapyAppointmentStatus::Attended => "therapie_appointment_attended",
+            TherapyAppointmentStatus::Cancelled => "therapie_appointment_cancelled",
+            TherapyAppointmentStatus::Missed => "therapie_appointment_missed",
+        }
+    }
+
+    /// Opens the appointment editor for a new appointment.
+    pub fn start_appointment(&mut self, now: i64) {
+        self.editing_appointment = None;
+        self.appointment_client_id = self.selected.or_else(|| self.clients.first().map(|c| c.id));
+        let timestamp = socdof_core::date::format_iso8601(now);
+        self.appointment_date = timestamp
+            .split_once('T')
+            .map_or(timestamp.as_str(), |(date, _)| date)
+            .to_string();
+        self.appointment_time = "14:00".to_string();
+        self.appointment_status = TherapyAppointmentStatus::Scheduled;
+        self.appointment_notes.clear();
+        self.appointment_dialog_open = true;
+        self.error = None;
+        self.status = None;
+    }
+
+    /// Opens the appointment editor for an existing appointment.
+    pub fn edit_appointment(&mut self, id: Uuid) {
+        let Some(appointment) = self.appointments.iter().find(|a| a.id == id) else {
+            return;
+        };
+        self.editing_appointment = Some(id);
+        self.appointment_client_id = Some(appointment.client_id);
+        self.appointment_date = appointment.date.clone();
+        self.appointment_time = appointment.time.clone();
+        self.appointment_status = appointment.status;
+        self.appointment_notes = appointment.notes.clone();
+        self.appointment_dialog_open = true;
+        self.error = None;
+        self.status = None;
+    }
+
+    /// Leaves the appointment editor without writing.
+    pub fn cancel_appointment_edit(&mut self) {
+        self.editing_appointment = None;
+        self.appointment_dialog_open = false;
+        self.appointment_to_delete = None;
+        self.error = None;
+    }
+
+    /// Validates and persists the appointment draft.
+    pub fn save_appointment(&mut self, store: &Store, now: i64) -> socdof_core::CoreResult<()> {
+        let Some(client_id) = self.appointment_client_id else {
+            self.error = Some("therapie_error_name");
+            self.status = None;
+            return Ok(());
+        };
+        if self.clients.iter().all(|client| client.id != client_id) {
+            self.error = Some("therapie_error_name");
+            self.status = None;
+            return Ok(());
+        }
+        let existing = self
+            .editing_appointment
+            .and_then(|id| self.appointments.iter().find(|a| a.id == id).cloned());
+        let appointment = TherapyAppointment {
+            id: existing.as_ref().map(|a| a.id).unwrap_or_else(Uuid::new_v4),
+            client_id,
+            date: self.appointment_date.trim().to_string(),
+            time: self.appointment_time.trim().to_string(),
+            status: self.appointment_status,
+            notes: self.appointment_notes.trim().to_string(),
+            created_at: existing.as_ref().map(|a| a.created_at).unwrap_or(now),
+            updated_at: now,
+        };
+        if let Err(code) = appointment.validate() {
+            self.error = Some(match code.as_str() {
+                "appointment_time_invalid" => "therapie_appointment_time_invalid",
+                _ => "therapie_appointment_date_invalid",
+            });
+            self.status = None;
+            return Ok(());
+        }
+        if existing.is_some() {
+            store.update_therapy_appointment(&appointment)?;
+        } else {
+            store.insert_therapy_appointment(&appointment)?;
+        }
+        self.appointments = store.therapy_appointments()?;
+        self.editing_appointment = None;
+        self.appointment_dialog_open = false;
+        self.error = None;
+        self.status = Some("therapie_appointment_saved");
+        Ok(())
+    }
+
+    /// Deletes one practice appointment.
+    pub fn delete_appointment(&mut self, store: &Store, id: Uuid) -> socdof_core::CoreResult<()> {
+        store.delete_therapy_appointment(id)?;
+        self.appointments = store.therapy_appointments()?;
+        if self.editing_appointment == Some(id) {
+            self.cancel_appointment_edit();
+        }
+        self.appointment_to_delete = None;
+        self.status = Some("therapie_appointment_deleted");
+        self.error = None;
         Ok(())
     }
 
@@ -804,7 +1006,8 @@ impl TherapieState {
         self.session_to_delete = None;
         self.trip_to_delete = None;
         self.cancel_session_edit();
-        self.view = TherapieView::List;
+        self.cancel_appointment_edit();
+        self.view = TherapieView::Overview;
         self.selected = None;
         self.sessions.clear();
         self.linked_invoices.clear();
@@ -891,6 +1094,11 @@ pub fn seed_sample(store: &Store, texts: &UiTexts) -> socdof_core::CoreResult<()
     third.notes = texts.get("therapie_sample_session_three").to_string();
     store.insert_therapy_session(&third)?;
 
+    let mut appointment = TherapyAppointment::new(first.id, SAMPLE_NOW_MS - DAY_MS);
+    appointment.date = "2026-12-20".to_string();
+    appointment.time = "14:00".to_string();
+    store.insert_therapy_appointment(&appointment)?;
+
     Ok(())
 }
 
@@ -939,6 +1147,599 @@ fn kpi(ui: &mut egui::Ui, theme: &Theme, label: &str, value: &str) {
     });
 }
 
+/// Top-level tabs of the practice module, mirroring `TherapyPracticeModule.tsx`.
+fn tabs(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut TherapieState,
+    store: &Store,
+) {
+    let current = state.view;
+    let mut switch = None;
+    ui.horizontal_wrapped(|ui| {
+        for (view, key) in [
+            (TherapieView::Overview, "therapie_tab_overview"),
+            (TherapieView::List, "therapie_tab_clients"),
+            (TherapieView::Appointments, "therapie_tab_appointments"),
+            (TherapieView::Mileage, "therapie_tab_mileage"),
+        ] {
+            let variant = if current == view {
+                ButtonVariant::Primary
+            } else {
+                ButtonVariant::Ghost
+            };
+            if button(ui, theme, focus, texts.get(key), variant).activated {
+                switch = Some(view);
+            }
+        }
+    });
+    let result = match switch {
+        Some(TherapieView::Overview) => state.open_overview(store),
+        Some(TherapieView::List) => state.open_clients(store),
+        Some(TherapieView::Appointments) => state.open_appointments(store),
+        Some(TherapieView::Mileage) => state.open_mileage(store),
+        _ => return,
+    };
+    if result.is_err() {
+        state.error = Some("therapie_error_load");
+    }
+}
+
+/// Practice dashboard: key figures, upcoming appointments and recent sessions.
+#[allow(clippy::too_many_arguments)]
+fn overview_view(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut TherapieState,
+    store: &Store,
+    now: i64,
+) {
+    screen_header(
+        ui,
+        theme,
+        texts,
+        focus,
+        state,
+        texts.get("therapie_dashboard_title"),
+        texts.get("therapie_dashboard_subtitle"),
+    );
+    ui.add_space(8.0);
+    messages(ui, theme, texts, state);
+    tabs(ui, theme, texts, focus, state, store);
+    ui.add_space(8.0);
+
+    let mut new_client = false;
+    let mut new_appointment = false;
+    card(ui, theme, |ui| {
+        ui.label(
+            RichText::new(texts.get("therapie_dashboard_title"))
+                .size(FONT_TITLE)
+                .strong(),
+        );
+        ui.label(
+            RichText::new(texts.get("therapie_dashboard_subtitle"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("therapie_dashboard_new_client"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                new_client = true;
+            }
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("therapie_dashboard_new_appointment"),
+                ButtonVariant::Secondary,
+            )
+            .activated
+            {
+                new_appointment = true;
+            }
+        });
+    });
+    if new_client {
+        state.start_new();
+        return;
+    }
+    if new_appointment {
+        state.start_appointment(now);
+    }
+    ui.add_space(12.0);
+
+    let mut minutes = 0_i64;
+    let mut open = Money::ZERO;
+    let mut billed = Money::ZERO;
+    for session in &state.all_sessions {
+        minutes += session.minutes.max(0);
+        if let Some(client) = state.clients.iter().find(|c| c.id == session.client_id) {
+            let amount = therapy::session_amount(session, client);
+            if session.is_billed() {
+                billed = billed + amount;
+            } else {
+                open = open + amount;
+            }
+        }
+    }
+    let kpis = [
+        ("therapie_kpi_clients", state.clients.len().to_string()),
+        (
+            "therapie_kpi_sessions",
+            state.all_sessions.len().to_string(),
+        ),
+        (
+            "therapie_kpi_hours",
+            format!("{} h", decimal(minutes as f64 / 60.0, 1)),
+        ),
+        ("therapie_kpi_open", money(open)),
+        ("therapie_kpi_billed", money(billed)),
+    ];
+    if ui.available_width() < crate::components::FORM_STACK_WIDTH {
+        for (label, value) in &kpis {
+            kpi(ui, theme, texts.get(label), value);
+            ui.add_space(6.0);
+        }
+    } else {
+        ui.columns(kpis.len(), |columns| {
+            for (index, (label, value)) in kpis.iter().enumerate() {
+                kpi(&mut columns[index], theme, texts.get(label), value);
+            }
+        });
+    }
+    ui.add_space(12.0);
+
+    let upcoming: Vec<_> = state
+        .appointments
+        .iter()
+        .filter(|appointment| appointment.status == TherapyAppointmentStatus::Scheduled)
+        .take(5)
+        .cloned()
+        .collect();
+    let mut chosen = None;
+    card(ui, theme, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.label(
+            RichText::new(texts.get("therapie_dashboard_upcoming"))
+                .size(FONT_TITLE)
+                .strong(),
+        );
+        ui.add_space(6.0);
+        if upcoming.is_empty() {
+            ui.label(
+                RichText::new(texts.get("therapie_dashboard_empty_upcoming"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+        }
+        for appointment in &upcoming {
+            ui.horizontal_wrapped(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    &state.client_name(texts, appointment.client_id),
+                    ButtonVariant::Ghost,
+                )
+                .activated
+                {
+                    chosen = Some(appointment.client_id);
+                }
+                let mut when = appointment.date.clone();
+                if !appointment.time.trim().is_empty() {
+                    when.push_str(" · ");
+                    when.push_str(appointment.time.trim());
+                }
+                ui.label(
+                    RichText::new(when)
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+            });
+            if !appointment.notes.trim().is_empty() {
+                ui.label(
+                    RichText::new(appointment.notes.trim())
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+            }
+            ui.add_space(4.0);
+        }
+    });
+    if let Some(id) = chosen.filter(|id| state.clients.iter().any(|client| client.id == *id)) {
+        if state.select(store, id).is_err() {
+            state.error = Some("therapie_error_load");
+        }
+        return;
+    }
+    ui.add_space(12.0);
+
+    card(ui, theme, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.label(
+            RichText::new(texts.get("therapie_dashboard_recent"))
+                .size(FONT_TITLE)
+                .strong(),
+        );
+        ui.add_space(6.0);
+        if state.all_sessions.is_empty() {
+            ui.label(
+                RichText::new(texts.get("therapie_dashboard_empty_recent"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            return;
+        }
+        egui::Grid::new("socdof-therapie-recent")
+            .num_columns(4)
+            .spacing(egui::vec2(16.0, 8.0))
+            .show(ui, |ui| {
+                for key in [
+                    "therapie_col_date",
+                    "therapie_appointments_client",
+                    "therapie_col_minutes",
+                    "therapie_col_amount",
+                ] {
+                    ui.label(
+                        RichText::new(texts.get(key))
+                            .size(FONT_SMALL)
+                            .strong()
+                            .color(theme.palette.text_muted),
+                    );
+                }
+                ui.end_row();
+                for session in state.all_sessions.iter().take(5) {
+                    ui.label(format_date(session.started_at));
+                    ui.label(state.client_name(texts, session.client_id));
+                    ui.label(format!("{} min", session.minutes.max(0)));
+                    match state.clients.iter().find(|c| c.id == session.client_id) {
+                        Some(client) => ui.label(money(therapy::session_amount(session, client))),
+                        None => ui.label("—"),
+                    };
+                    ui.end_row();
+                }
+            });
+    });
+}
+
+/// Planned practice appointments with search, status filter and an editor dialog.
+#[allow(clippy::too_many_lines)]
+fn appointments_view(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut TherapieState,
+    store: &Store,
+    now: i64,
+) {
+    let subtitle = format!(
+        "{} · {}",
+        state.appointments.len(),
+        texts.get("therapie_appointments_subtitle")
+    );
+    screen_header(
+        ui,
+        theme,
+        texts,
+        focus,
+        state,
+        texts.get("therapie_appointments_title"),
+        &subtitle,
+    );
+    ui.add_space(8.0);
+    messages(ui, theme, texts, state);
+    tabs(ui, theme, texts, focus, state, store);
+    ui.add_space(8.0);
+
+    let mut create = false;
+    toolbar(
+        ui,
+        focus,
+        300.0,
+        |ui, focus, reserve| {
+            search_field_reserved(
+                ui,
+                theme,
+                focus,
+                &mut state.appointment_query,
+                texts.get("therapie_appointments_search"),
+                reserve,
+            );
+        },
+        |ui, focus| {
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("therapie_appointments_new"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                create = true;
+            }
+        },
+    );
+    if create {
+        state.start_appointment(now);
+    }
+    ui.add_space(8.0);
+
+    ui.horizontal_wrapped(|ui| {
+        let mut options = vec![(String::new(), texts.get("therapie_appointments_filter_all"))];
+        for status in [
+            TherapyAppointmentStatus::Scheduled,
+            TherapyAppointmentStatus::Attended,
+            TherapyAppointmentStatus::Cancelled,
+            TherapyAppointmentStatus::Missed,
+        ] {
+            options.push((
+                status.as_str().to_string(),
+                texts.get(TherapieState::appointment_status_key(status)),
+            ));
+        }
+        for (value, label) in options {
+            let variant = if state.appointment_filter == value {
+                ButtonVariant::Primary
+            } else {
+                ButtonVariant::Ghost
+            };
+            if button(ui, theme, focus, label, variant).activated {
+                state.appointment_filter = value;
+            }
+        }
+    });
+    ui.add_space(8.0);
+
+    let appointments = state.filtered_appointments(texts);
+    if appointments.is_empty() {
+        card(ui, theme, |ui| {
+            empty_state(
+                ui,
+                theme,
+                texts.get("therapie_appointments_empty"),
+                texts.get("therapie_appointments_empty_hint"),
+            );
+        });
+        return;
+    }
+    let mut edit = None;
+    let mut delete = None;
+    let mut chosen = None;
+    card(ui, theme, |ui| {
+        ui.set_min_width(ui.available_width());
+        for appointment in &appointments {
+            ui.horizontal_wrapped(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    &state.client_name(texts, appointment.client_id),
+                    ButtonVariant::Ghost,
+                )
+                .activated
+                {
+                    chosen = Some(appointment.client_id);
+                }
+                let mut when = appointment.date.clone();
+                if !appointment.time.trim().is_empty() {
+                    when.push_str(" · ");
+                    when.push_str(appointment.time.trim());
+                }
+                ui.label(
+                    RichText::new(when)
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                let tone = match appointment.status {
+                    TherapyAppointmentStatus::Attended => Tone::Success,
+                    TherapyAppointmentStatus::Cancelled => Tone::Accent,
+                    TherapyAppointmentStatus::Missed => Tone::Danger,
+                    TherapyAppointmentStatus::Scheduled => Tone::Accent,
+                };
+                badge(
+                    ui,
+                    theme,
+                    texts.get(TherapieState::appointment_status_key(appointment.status)),
+                    tone,
+                );
+            });
+            if !appointment.notes.trim().is_empty() {
+                ui.label(
+                    RichText::new(appointment.notes.trim())
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+            }
+            ui.horizontal(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("therapie_edit"),
+                    ButtonVariant::Ghost,
+                )
+                .activated
+                {
+                    edit = Some(appointment.id);
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("therapie_session_delete"),
+                    ButtonVariant::Ghost,
+                )
+                .activated
+                {
+                    delete = Some(appointment.id);
+                }
+            });
+            ui.add_space(6.0);
+        }
+    });
+    if let Some(id) = edit {
+        state.edit_appointment(id);
+    }
+    if let Some(id) = delete {
+        state.appointment_to_delete = Some(id);
+    }
+    if let Some(id) = chosen.filter(|id| state.clients.iter().any(|client| client.id == *id)) {
+        if state.select(store, id).is_err() {
+            state.error = Some("therapie_error_load");
+        }
+    }
+}
+
+/// Editor dialog for a planned practice appointment.
+fn appointment_dialog(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut TherapieState,
+    store: &Store,
+    now: i64,
+) {
+    if !state.appointment_dialog_open {
+        return;
+    }
+    let mut open = true;
+    let mut save = false;
+    {
+        let focus = &mut *focus;
+        modal(
+            ctx,
+            theme,
+            &mut open,
+            texts.get("therapie_appointments_title"),
+            |ui| {
+                ui.label(
+                    RichText::new(texts.get("therapie_appointments_client"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                egui::ComboBox::from_id_source("therapy-appointment-client")
+                    .selected_text(
+                        state
+                            .appointment_client_id
+                            .and_then(|id| state.clients.iter().find(|client| client.id == id))
+                            .map(|client| client.name.as_str())
+                            .unwrap_or(texts.get("therapie_appointments_unknown")),
+                    )
+                    .show_ui(ui, |ui| {
+                        for client in &state.clients {
+                            ui.selectable_value(
+                                &mut state.appointment_client_id,
+                                Some(client.id),
+                                &client.name,
+                            );
+                        }
+                    });
+                text_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.appointment_date,
+                    texts.get("therapie_appointments_date"),
+                    "2026-12-20",
+                    None,
+                );
+                text_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.appointment_time,
+                    texts.get("therapie_appointments_time"),
+                    "14:00",
+                    None,
+                );
+                ui.label(
+                    RichText::new(texts.get("therapie_appointments_status"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                egui::ComboBox::from_id_source("therapy-appointment-status")
+                    .selected_text(texts.get(TherapieState::appointment_status_key(
+                        state.appointment_status,
+                    )))
+                    .show_ui(ui, |ui| {
+                        for status in [
+                            TherapyAppointmentStatus::Scheduled,
+                            TherapyAppointmentStatus::Attended,
+                            TherapyAppointmentStatus::Cancelled,
+                            TherapyAppointmentStatus::Missed,
+                        ] {
+                            ui.selectable_value(
+                                &mut state.appointment_status,
+                                status,
+                                texts.get(TherapieState::appointment_status_key(status)),
+                            );
+                        }
+                    });
+                text_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.appointment_notes,
+                    texts.get("therapie_appointments_notes"),
+                    texts.get("therapie_appointments_notes_hint"),
+                    None,
+                );
+                ui.add_space(12.0);
+                let mut close = false;
+                ui.horizontal(|ui| {
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("therapie_appointments_save"),
+                        ButtonVariant::Primary,
+                    )
+                    .activated
+                    {
+                        save = true;
+                    }
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("therapie_cancel"),
+                        ButtonVariant::Secondary,
+                    )
+                    .activated
+                    {
+                        close = true;
+                    }
+                });
+                close
+            },
+        );
+    }
+    if !open {
+        state.cancel_appointment_edit();
+        state.error = None;
+        state.status = None;
+        return;
+    }
+    if save && state.save_appointment(store, now).is_err() {
+        state.error = Some("therapie_error_load");
+    }
+}
+
 fn mileage_view(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -963,6 +1764,7 @@ fn mileage_view(
     );
     ui.add_space(8.0);
     messages(ui, theme, texts, state);
+    tabs(ui, theme, texts, focus, state, store);
     ui.add_space(6.0);
 
     let total_km_milli: i64 = state.trips.iter().map(TherapyTrip::distance_km_milli).sum();
@@ -1254,10 +2056,12 @@ pub fn therapie_window(
 ) {
     if active && !state.confirm_delete && ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
         match state.view {
-            TherapieView::List => state.back = true,
+            TherapieView::Overview => state.back = true,
+            TherapieView::List => state.view = TherapieView::Overview,
             TherapieView::Detail => state.view = TherapieView::List,
             TherapieView::Form => state.cancel_edit(),
-            TherapieView::Mileage => state.view = TherapieView::List,
+            TherapieView::Mileage => state.view = TherapieView::Overview,
+            TherapieView::Appointments => state.view = TherapieView::Overview,
         }
     }
 
@@ -1266,11 +2070,68 @@ pub fn therapie_window(
     }
 
     egui::ScrollArea::vertical().show(ui, |ui| match state.view {
+        TherapieView::Overview => overview_view(ui, theme, texts, focus, state, store, now),
         TherapieView::List => list_view(ui, theme, texts, focus, state, store),
         TherapieView::Detail => detail_view(ui, theme, texts, focus, state, store, now),
         TherapieView::Form => form_view(ui, theme, texts, focus, state, store, now),
         TherapieView::Mileage => mileage_view(ui, theme, texts, focus, state, store),
+        TherapieView::Appointments => appointments_view(ui, theme, texts, focus, state, store, now),
     });
+
+    appointment_dialog(ctx, theme, texts, focus, state, store, now);
+
+    let mut appointment_dialog_open = state.appointment_to_delete.is_some();
+    let mut confirm_appointment_delete = false;
+    {
+        let focus = &mut *focus;
+        modal(
+            ctx,
+            theme,
+            &mut appointment_dialog_open,
+            texts.get("therapie_appointments_delete_title"),
+            |ui| {
+                ui.label(texts.get("therapie_appointments_delete_body"));
+                ui.add_space(12.0);
+                let mut close = false;
+                ui.horizontal(|ui| {
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("therapie_delete_confirm"),
+                        ButtonVariant::Danger,
+                    )
+                    .activated
+                    {
+                        confirm_appointment_delete = true;
+                        close = true;
+                    }
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("therapie_delete_cancel"),
+                        ButtonVariant::Secondary,
+                    )
+                    .activated
+                    {
+                        close = true;
+                    }
+                });
+                close
+            },
+        );
+    }
+    if !appointment_dialog_open {
+        state.appointment_to_delete = None;
+    }
+    if confirm_appointment_delete {
+        if let Some(id) = state.appointment_to_delete.take() {
+            if state.delete_appointment(store, id).is_err() {
+                state.error = Some("therapie_error_delete");
+            }
+        }
+    }
 
     linked_invoice_print_dialog(ctx, theme, texts, focus, state, store, now);
 
@@ -1526,6 +2387,7 @@ fn list_view(
     );
     ui.add_space(8.0);
     messages(ui, theme, texts, state);
+    tabs(ui, theme, texts, focus, state, store);
     ui.add_space(6.0);
 
     let mut create = false;
@@ -2724,9 +3586,20 @@ mod tests {
     }
 
     #[test]
-    fn renders_the_list_the_detail_and_the_form() {
+    fn renders_the_dashboard_the_list_the_detail_and_the_form() {
         let (store, mut state, texts) = seeded();
 
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("therapie_dashboard_title")));
+        assert!(painted.contains(texts.get("therapie_dashboard_upcoming")));
+        assert!(painted.contains(texts.get("therapie_sample_client_one")));
+
+        state.open_appointments(&store).expect("open appointments");
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("therapie_appointments_title")));
+        assert!(painted.contains(texts.get("therapie_appointments_new")));
+
+        state.open_clients(&store).expect("open clients");
         let painted = render(&mut state, &store);
         assert!(painted.contains(texts.get("therapie_title")));
         assert!(painted.contains(texts.get("therapie_sample_client_one")));
@@ -2772,6 +3645,64 @@ mod tests {
             .any(|trip| trip.destination.to_lowercase().contains(&state.trip_query)));
         state.delete_trip(&store, id).expect("delete trip");
         assert!(state.trips.is_empty());
+    }
+
+    #[test]
+    fn appointments_are_saved_filtered_and_deleted() {
+        let (store, mut state, _texts) = seeded();
+        assert_eq!(state.appointments.len(), 1);
+        state.open_appointments(&store).expect("open appointments");
+        assert_eq!(state.view, TherapieView::Appointments);
+
+        state.start_appointment(SAMPLE_NOW_MS);
+        assert!(state.appointment_dialog_open);
+        state.appointment_date = "2026-12-22".to_string();
+        state.appointment_time = "09:00".to_string();
+        state.appointment_notes = "Nachgespräch".to_string();
+        state
+            .save_appointment(&store, SAMPLE_NOW_MS)
+            .expect("save appointment");
+        assert_eq!(state.appointments.len(), 2);
+        assert_eq!(state.status, Some("therapie_appointment_saved"));
+
+        state.appointment_query = "nachgespräch".to_string();
+        let filtered = state.filtered_appointments(&UiTexts::embedded(Language::De).expect("de"));
+        assert_eq!(filtered.len(), 1);
+        state.appointment_query.clear();
+        state.appointment_filter = TherapyAppointmentStatus::Attended.as_str().to_string();
+        let filtered = state.filtered_appointments(&UiTexts::embedded(Language::De).expect("de"));
+        assert!(filtered.is_empty());
+        state.appointment_filter.clear();
+
+        let id = state.appointments[0].id;
+        state.edit_appointment(id);
+        state.appointment_status = TherapyAppointmentStatus::Attended;
+        state
+            .save_appointment(&store, SAMPLE_NOW_MS)
+            .expect("attend appointment");
+        assert!(state
+            .appointments
+            .iter()
+            .any(|a| a.id == id && a.status == TherapyAppointmentStatus::Attended));
+
+        state
+            .delete_appointment(&store, id)
+            .expect("delete appointment");
+        assert_eq!(state.appointments.len(), 1);
+        assert_eq!(state.status, Some("therapie_appointment_deleted"));
+    }
+
+    #[test]
+    fn invalid_appointments_keep_the_dialog_open() {
+        let (store, mut state, _texts) = seeded();
+        state.start_appointment(SAMPLE_NOW_MS);
+        state.appointment_date = "20.12.2026".to_string();
+        state
+            .save_appointment(&store, SAMPLE_NOW_MS)
+            .expect("validated");
+        assert_eq!(state.error, Some("therapie_appointment_date_invalid"));
+        assert!(state.appointment_dialog_open);
+        assert_eq!(state.appointments.len(), 1);
     }
 
     #[test]

@@ -213,6 +213,106 @@ impl TherapyTrip {
     }
 }
 
+/// Status of a practice appointment, mirroring `TherapyAppointments.tsx`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TherapyAppointmentStatus {
+    /// Planned but not yet held.
+    #[default]
+    Scheduled,
+    /// Took place.
+    Attended,
+    /// Cancelled by the client or the practice.
+    Cancelled,
+    /// Neither attended nor cancelled.
+    Missed,
+}
+
+impl TherapyAppointmentStatus {
+    /// Parses the stored status string; unknown values fall back to scheduled.
+    pub fn parse_status(value: &str) -> Self {
+        match value {
+            "attended" => Self::Attended,
+            "cancelled" => Self::Cancelled,
+            "missed" => Self::Missed,
+            _ => Self::Scheduled,
+        }
+    }
+
+    /// Stable string stored in the database.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Scheduled => "scheduled",
+            Self::Attended => "attended",
+            Self::Cancelled => "cancelled",
+            Self::Missed => "missed",
+        }
+    }
+}
+
+/// One planned practice appointment from the legacy appointments tab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TherapyAppointment {
+    /// Stable identifier.
+    pub id: Uuid,
+    /// Client the appointment belongs to.
+    pub client_id: Uuid,
+    /// Calendar date in YYYY-MM-DD format.
+    pub date: String,
+    /// Start time as HH:MM, empty when unset.
+    pub time: String,
+    /// Current status.
+    pub status: TherapyAppointmentStatus,
+    /// Notes or the room, empty when unset.
+    pub notes: String,
+    /// Creation time in milliseconds since the Unix epoch.
+    pub created_at: i64,
+    /// Last change in milliseconds since the Unix epoch.
+    pub updated_at: i64,
+}
+
+impl TherapyAppointment {
+    /// Builds an empty appointment of a client with the given creation time.
+    pub fn new(client_id: Uuid, now: i64) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            client_id,
+            date: String::new(),
+            time: String::new(),
+            status: TherapyAppointmentStatus::Scheduled,
+            notes: String::new(),
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    /// Validates the appointment before it is stored.
+    pub fn validate(&self) -> Result<(), String> {
+        let date = self.date.trim();
+        let valid_shape = date.len() == 10
+            && date.as_bytes().get(4) == Some(&b'-')
+            && date.as_bytes().get(7) == Some(&b'-')
+            && date
+                .chars()
+                .enumerate()
+                .all(|(index, value)| matches!(index, 4 | 7) || value.is_ascii_digit());
+        if !valid_shape {
+            return Err("appointment_date_invalid".to_string());
+        }
+        let time = self.time.trim();
+        if !time.is_empty() {
+            let valid_time = time.len() == 5
+                && time.as_bytes().get(2) == Some(&b':')
+                && time[..2].parse::<u32>().is_ok_and(|h| h < 24)
+                && time[3..].parse::<u32>().is_ok_and(|m| m < 60);
+            if !valid_time {
+                return Err("appointment_time_invalid".to_string());
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Amount of one session: treatment time at the hourly rate plus the driven kilometres.
 pub fn session_amount(session: &TherapySession, client: &TherapyClient) -> Money {
     let minutes = session.minutes.max(0);
@@ -328,6 +428,32 @@ mod tests {
         session.minutes = 20;
         session.kilometers_milli = -1;
         assert_eq!(session.validate(), Err("kilometers_invalid".to_string()));
+    }
+
+    #[test]
+    fn validates_appointments() {
+        let mut appointment = TherapyAppointment::new(Uuid::new_v4(), 0);
+        assert_eq!(
+            appointment.validate(),
+            Err("appointment_date_invalid".to_string())
+        );
+        appointment.date = "2026-12-20".to_string();
+        assert!(appointment.validate().is_ok());
+        appointment.time = "25:00".to_string();
+        assert_eq!(
+            appointment.validate(),
+            Err("appointment_time_invalid".to_string())
+        );
+        appointment.time = "14:30".to_string();
+        assert!(appointment.validate().is_ok());
+        assert_eq!(
+            TherapyAppointmentStatus::parse_status("cancelled"),
+            TherapyAppointmentStatus::Cancelled
+        );
+        assert_eq!(
+            TherapyAppointmentStatus::parse_status("unknown"),
+            TherapyAppointmentStatus::Scheduled
+        );
     }
 
     #[test]

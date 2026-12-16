@@ -1852,10 +1852,12 @@ fn sweep_therapie(
     let mut state = TherapieState::new();
     state.refresh(store).expect("refresh");
     for view in [
+        TherapieView::Overview,
         TherapieView::List,
         TherapieView::Detail,
         TherapieView::Form,
         TherapieView::Mileage,
+        TherapieView::Appointments,
     ] {
         if view == TherapieView::Detail {
             if let Some(client) = state.clients.first() {
@@ -1868,10 +1870,12 @@ fn sweep_therapie(
             state.view = view;
         }
         let title = match view {
+            TherapieView::Overview => "therapie_dashboard_title",
             TherapieView::List => "therapie_title",
             TherapieView::Detail => "therapie_detail_title",
             TherapieView::Form => "therapie_form_title",
             TherapieView::Mileage => "therapie_mileage_title",
+            TherapieView::Appointments => "therapie_appointments_title",
         };
         report.case(&format!("therapy {view:?}"), texts.get(title), |ctx| {
             crate::therapie::therapie(ctx, theme, texts, focus, &mut state, store, now);
