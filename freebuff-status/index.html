@@ -147,7 +147,7 @@
   <script>window.STATUS = {
   "title": "SOCDOF",
   "mainTopic": "Desktop, Suche und die einzelnen Apps sollen rund laufen — und alles mindestens so gut aussehen und arbeiten wie in der alten Version",
-  "flash": "Der App Store sieht jetzt aus wie in der alten Version: oben das farbige Kopffeld mit den drei Kennzahlen Apps, Aktiv und Pakete, darunter der Umschalter „Alle Apps“ / „App-Pakete“ — und die vier Pakete (Schule, Handel, Gastronomie, Office) lassen sich wirklich installieren, mit Fortschritt „3 / 5“ und den echten Zuständen der enthaltenen Apps. Die Artikelliste hat jetzt alle zehn Spalten der Vorlage: Bild, Name, Artikelnummer, Kategorie, Einkaufs- und Verkaufspreis, Marge, Bestand, „An Kunden vergeben“ (aus den echten Kassenverkäufen) und eine Spalte mit Bearbeiten, Buchen, Kopieren und Löschen. Alles in hell und dunkel als Bild abgelegt. Vorher: Ich habe die neun Einzel-Apps nacheinander selbst geöffnet und mit der alten Version verglichen: Rechnungen, Artikel, Kasse, Einkauf, Buchhaltung, Projekte, Berichte, App Store und Einstellungen. Jede zeigt jetzt ihre richtigen Spalten und deutschen Zahlen. Dabei fielen vier echte Fehler auf und sind behoben: die Artikelliste zeigte nur fünf ihrer Spalten (jetzt acht über die volle Breite, Beträge rechts wie in der alten Version, Währung aus dem Firmenprofil), das Buchhaltungs-Journal stand in einer schmalen Spalte, die Berichte schrieben „0.00 h“ statt „0,00 h“ und zeigten trotz drei Rechnungen nur Nullen, und in Projekten, Flotte und Restaurant standen Beträge wie „0.00 €“ und „0.0 h“. Der App Store ist der einzige, der noch anders aussieht als die Vorlage: dort fehlen oben das farbige Kopffeld mit den drei Kennzahlen und der Umschalter auf App-Pakete. Vorher: Ich habe mir die Apps selbst angesehen, nicht nur den Desktop: App Store, Einstellungen, Dashboard, Kontakte, Kalender, Handbuch und die kleinen Fenster. Sie öffnen jetzt so groß wie in der alten Version und zeigen ihre richtigen zweispaltigen Seiten statt einer abgeschnittenen Spalte. Zwei Dinge, die erst die Bilder zeigten, sind auch weg: der Kalender stand beim Öffnen auf November statt auf dem heutigen Monat, und die Kalenderkarte im Widgets-Modul schrieb „Monday“ und „DEC“ mitten in die deutsche Oberfläche — beides jetzt wie in der alten Version. Außerdem bleibt kein Fensterinhalt mehr außerhalb des Fensters stehen, das Startmenü schließt beim Öffnen einer App, und im Handbuch stehen wieder echte Sätze statt interner Kürzel. Vorher: Der Rechtsklick tut jetzt auch auf den Kacheln etwas. Vorher kam das Fenstermenü nur auf einem Knopf in der Leiste; auf einer Kachel auf dem Desktop und im Startmenü passierte gar nichts. Jetzt bietet es dort dasselbe: Eine geschlossene App lässt sich öffnen, ein minimiertes Fenster wiederherstellen oder schließen, ein sichtbares fokussieren, minimieren oder schließen. Das Menü sitzt am Mauszeiger statt über der Leiste. Außerdem schaltet Vollbild (unten rechts und im Wandpapier-Menü) den Browser wirklich in den Vollbildmodus. Alles mit der echten Maus durchgeklickt, in hell und dunkel.",
+  "flash": "Der Rechnungsentwurf hat einen eigenen Knopf „Freigeben & Buchen“. Ein Klick setzt die Rechnung auf „versendet“ und bucht jede Position mit Artikelbezug aus dem Lager — als eigene Zeile im Lagerjournal („Rechnung 2026-0007 Pos 1“), der Bestand sinkt. Ein zweiter Klick bucht nichts doppelt; fehlt der Bestand, bleibt der Entwurf stehen und eine Meldung nennt den Grund. Stornieren bucht die Mengen zurück („Storno Rechnung …“). Geprüft: Bestand 5 → 2, zweiter Klick bleibt 2, Storno 5, Journal eine Zeile → zwei; bei zu wenig Bestand bleibt der Entwurf. Rechnungen wissen jetzt auch, über welchen Kanal der Verkauf kam: Direkt, Amazon, eBay oder Webshop. Die Auswahl steht im Formular, der Wert wird gespeichert und wieder geladen, und im PDF steht bei einem Marktplatz „Kanal: Amazon“. Alte Datenbanken und altes JSON laden als „Direkt“. Die Briefkopf-Sektion der Einstellungen ist ebenfalls angeschlossen: Geschäftsführer, Handelsregister, Kammer, Berufsbezeichnung und die vier eigenen Fußzeilen stehen jetzt im PDF (rechts über dem Adressfeld) und im Word-Dokument, leere Felder fallen weg. Die zwei neuen Felder „Kammer“ und „Berufsbezeichnung“ lassen sich im Briefkopf-Abschnitt eintragen. Alt gespeicherte Briefköpfe laden weiter, ohne Umstellung der Datenbank. Die Rollen-Tabelle im Einstellungsfenster passte nicht in ihre Karte: Die Typ-Spalte und die Knöpfe lagen außerhalb, deshalb war die Kopfzeile unsichtbar. Jetzt hat die Tabelle feste Spaltenbreiten und die Beschreibung bricht um; die Überschriften „Name“, „Beschreibung“, „Typ“, „Aktion“ und „Löschen“ stehen vollständig in der Karte. Die Briefkopfwerte kommen überall aus denselben Einstellungen: PDF und Druck zeigen Name, Anschrift, Steuernummer, USt-IdNr., Bank und jetzt auch E-Mail und Telefon; das Word-Dokument ergänzt Bank- und Kontaktzeile. Leere Felder fallen weg, es steht kein Platzhalter im Dokument. Die Spalte „An Kunden vergeben“ in den Artikeln zählt jetzt die Einheiten aus den Rechnungen, nicht mehr nur die Kasse. Eine Rechnungsposition merkt sich dafür, welcher Artikel verkauft wurde: Die Spalte ist in der Datenbank ergänzt, wird gespeichert und wieder gelesen, und die Kasse trägt ihren Artikelbezug jetzt in die Rechnung. Im Rechnungsformular gibt es neben „Position hinzufügen“ eine neue Auswahl „Artikel wählen“; ein Klick darauf legt eine Position mit Name, Nettopreis und Steuersatz an und behält den Bezug zum Artikel. Stornierte Rechnungen zählen nicht mit, und die Zahl wird neu berechnet, sobald sich die Rechnungen ändern. Geprüft mit einem neuen Rechnungstest (Position aus der Artikelliste behält den Bezug, die Einheit zählt, nach dem Storno nicht mehr) und dem angepassten Kassentest; Kern 467 Tests grün, Formatierung und Stilprüfung sauber. Nebenbei im Code nachgesehen: Den „Löschdialog“ für Projekte gibt es in der Vorlage nicht — sie löscht sofort. Die Rückfrage auf der Karte ist also sicherer und kein offener Punkt. Und eine Funktion zum Schreiben eines Monitor-Layouts hat die Vorlage ebenfalls nicht; Rust zeigt die erkannten Bildschirme mit Vorschau. Beides ist in der Aufgabenliste entsprechend berichtigt. Die italienische E-Rechnung kann jetzt auch eingelesen werden, nicht nur geschrieben. Ein neuer Leser im Kern liest ein FatturaPA-1.2-Dokument zurück: Absender mit Steuernummer und Anschrift, Empfänger, Nummer, Datum, Fälligkeit, Währung, Dokumenttyp, alle Positionen mit Menge, Einzelpreis, Rabatt und Steuersatz, die Steuerübersicht, die Gesamtsumme und die Stempelsteuer. Beträge werden ohne Kommazahlen-Fehler gelesen: Der Text wird mit seiner eigenen Stellenzahl geparst und dann kaufmännisch gerundet, einmal halb von der Null weg. Falsche Dateien werden benannt abgelehnt — kaputtes XML, ein fremdes Wurzelelement, ein fehlender Pflichtabschnitt oder ein Text, wo ein Betrag stehen muss. Fünf Tests laufen: ein erzeugtes Dokument wieder einlesen (zwei Steuersätze, Sonderzeichen im Text, Summe gleich der Rechnungssumme), fehlender Kopf, kaputtes XML und Text als Betrag, die Rundung, und eine Gutschrift mit Stempelsteuer. Formatierung und Stilprüfung sind sauber. Im Rechnungsfenster steht dafür jetzt ein Knopf: „XML / FatturaPA importieren“. Er öffnet die Dateiauswahl, liest die gewählte Datei und füllt daraus das Formular: Nummer, Datum, Fälligkeit, Kunde aus den gespeicherten Kontakten, alle Positionen mit Menge, Einzelpreis, Rabatt und Steuersatz, dazu die Stempelsteuer. Über dem Formular steht, von wem an wen die Rechnung geht. Gespeichert wird nichts von selbst; erst der normale Speichern-Knopf legt die Rechnung an. Wer die Auswahl abbricht, bekommt „Import abgebrochen. Es wurde nichts geändert.“ Falsche Dateien nennen den Grund (kaputtes XML, fremdes Dokument, fehlender Abschnitt, Betrag oder Datum unlesbar, Datei nicht lesbar), und der bisherige Entwurf bleibt stehen. Im Browser öffnet derselbe Knopf die Dateiauswahl des Browsers. Geprüft mit sechs neuen Tests im Rechnungsfenster (Entwurf ohne Schreiben, Speichern danach, Abbruch, vier Fehlerarten, unlesbares Datum, Tagesformat) und dem Sprachentest für die elf neuen Texte. Dazu war der Browser-Build wieder blockiert: Für den Datenbank-Teil fehlte ein C-Übersetzer. Ich habe `clang` und `wasm-ld` über MSYS2 installiert; der Browser-Teil lässt sich jetzt wieder übersetzen und die Stilprüfung läuft dafür ohne Warnung durch. Im Browser hat die Nadel im App Store bisher nichts getan. Wer ein Modul auf den Desktop legen wollte, sah keinen Unterschied, und nach dem Neuladen war die Liste wieder wie vorher. Jetzt wirkt die Nadel: Das Modul kommt auf die nächste freie Kachel, ein zweiter Klick nimmt es wieder weg, und die Liste wird gespeichert. Nach dem Neuladen steht der Desktop genauso da. Verborgene Kacheln und verschobene Symbole bleiben, wo sie waren. Dafür gibt es jetzt einen Test im Browser-Teil, der den echten Weg fährt: Modul anheften, Einstellungen speichern, neu aufbauen. Der Test prüft danach die Kachel, die verborgene Kachel, die belegte Zelle und das Ablösen. Eine Gegenprobe ohne Speichern schlägt fehl. Formatierung und Stilprüfung beider Teile sind sauber, 543 Tests der Oberfläche und die 2 neuen Tests laufen grün. Den Browser-Build konnte ich hier nicht bauen: Für den Datenbank-Teil wird ein C-Übersetzer (`clang`) gebraucht, und der fehlt auf diesem Rechner. Deshalb habe ich die Nadel nicht im Browser geklickt. Das bleibt offen: einmal im Browser die Nadel drücken und die Seite neu laden. Bei sehr großer Schrift (150 Prozent) war die Speichern-Strecke nicht mehr sauber: Das Suchfeld in den Einstellungen schnitt seinen Platzhalter ab, lange Beispieltexte liefen unter die beiden Knöpfe, und in der Rechnungszeile war der Platzhalter „Einzelpreis“ abgeschnitten. Alle drei Stellen sind behoben. Das Suchfeld wächst jetzt mit seinem Text, Feldpaare werden untereinander gestellt, wenn der Platz nicht reicht, und die Zahlenspalten der Rechnungszeile wachsen mit der Schrift. Bei 100 Prozent sieht alles aus wie vorher; das habe ich bei 100, 130 und 150 Prozent in hell und dunkel angesehen. Die Suche über Strg+K zeigt ihre Treffer jetzt in Gruppen mit Überschrift: Apps (alle Kacheln der App-Leiste und jeder Befehl, der eine App öffnet), Aktionen (Neu-Aktionen und Systembefehle) und Daten (Kontakte, Artikel, Rechnungen, ab zwei Zeichen). Eine leere Gruppe zeigt keine Überschrift, und die Überschriften zählen bei der Tastaturauswahl nicht mit. Im Titel markiert die Farbe den gesuchten Teil, beim ausgewählten Eintrag bleibt der Treffer weiß und der Rest wird leicht gedimmt. Passt ein langer Titel nicht mehr, wird er wie bisher gekürzt und ohne Markierung gezeichnet, damit nichts verrutscht. Drei neue Texte in vier Sprachen, die Bilder der Suche in hell und dunkel sind neu erzeugt und angesehen. Die Kennzahlkarten oben auf dem Dashboard sind jetzt vollständig wie die Vorlage. Vor „bezahlt“ steht ein grüner Haken im Kreis, vor den Kassenvorgängen ein kleiner Bon und bei knappem Bestand ein roter Punkt vor „unter Minimum“ — dieser Punkt fehlte bisher, die Karte zeigte dort gar kein Zeichen. Ist genug Ware da, wird der Punkt wieder zum grünen Haken. Die Zeichen sitzen auf derselben Linie wie der Text, haben überall denselben Abstand und die Zeile bricht nie um. Ein Test prüft genau diese drei Zeichen und schlägt fehl, wenn eines wieder verschwindet; ein zweiter prüft Lage, Abstand und Zeilenhöhe. Die Bilder des Dashboards in hell und dunkel und in vier Sprachen sind neu erzeugt und angesehen. Das Dashboard ist jetzt vollständig wie die Vorlage. Rechts neben den letzten Rechnungen steht die Spalte „Letzte Lagerbuchungen“: je Zeile Produkt, der Weg von Quelle zu Ziel, die Menge mit Vorzeichen (+ grün, − amber) und das Datum. Oben führt „Buchungsjournal“ ins echte Lagerjournal, unten der Knopf „Wareneingang buchen“; sind noch keine Buchungen da, erklärt der Leerzustand das und bietet „Erste Buchung anlegen“ an. Auf breiten Fenstern stehen beide Karten in einer Zeile und ihre Fußzeilen sind bündig, auf schmalen untereinander. Die Zeilen kommen aus den gespeicherten Lagerbuchungen, nicht aus Beispieldaten. Ein Test prüft Titel, Mengen, Strecke und Knopf, einer den Leerzustand, einer die Begrenzung auf vier Zeilen. Die vier restlichen Punkte aus dem Ausprobieren sind zu. Schließen der App: Wer das Fensterkreuz drückt, bekommt die Rückfrage und erst nach dem Bestätigen endet das Programm – im laufenden Programm geprüft, danach lief kein Prozess mehr. Anmelden: Nach dem Passwort erscheint sofort eine sichtbare Ladekarte („Arbeitsumgebung wird geladen …“), die bis zum fertigen Desktop stehen bleibt. Einrichtung überspringen: Der Hinweis sagt jetzt klar, was übersprungen wird, dass die Standard-Auswahl startet und wo man es später ändert; der Link heißt „Doch einrichten“. Desktop-Symbole: Der App Store war nach dem Einrichten ganz vom Desktop verschwunden, weil die Vorlage die Systemprogramme mit weggeräumt hat. Jetzt bleiben App Store, Taschenrechner und Widgets immer da, und der App Store sitzt fest an zweiter Stelle. Das Raster hat in beiden Richtungen 8 Punkte Abstand (Zelle 96 × 108, Schritt 104 × 116); ein Test misst das nach. Beim echten Ausprobieren fielen mehrere Stellen auf, die jetzt behoben sind. Beim Start erscheint kein schwarzes Kommando-Fenster mehr im Hintergrund. Das Handbuch öffnet sich nicht mehr von selbst. Die Rückfrage „Fenster schließen?“ lag bisher hinter dem Fenster, deshalb wirkte das Kreuz oben wirkungslos — jetzt liegt sie davor und der Knopf reagiert. Ein Klick auf ein Symbol auf dem Desktop öffnet die App sofort, ohne Doppelklick. Escape wirft einen nicht mehr aus dem Desktop in die Modulübersicht. Und wer SOCDOF mit dem Kreuz des Fensters schließt, bekommt jetzt erst die Frage „Möchtest du die App wirklich schließen?“. Geprüft mit einem neuen Test, der die Lage der Rückfrage misst (Gegenprobe: alte Lage lässt ihn fehlschlagen), plus Formatierung, Stilprüfung, 530 Tests der Oberfläche, 17 Tests für schmale Fenster und 2 Bildvergleiche. Dazu ein neuer Klicktest: Er zeichnet das echte Kanban-Brett, klickt mit synthetischen Mausereignissen auf „Weiter ▶“ und „◀ Zurück“, liest den gespeicherten Status aus der Datenbank, lädt die Ansicht neu und prüft, dass ein verbotener Sprung nichts ändert und der Fehlersatz im Bild steht — hell und dunkel. Eine Gegenprobe mit abgeschaltetem Schreibpfad lässt den Test absichtlich fehlschlagen. Vorher: Die Projektverwaltung ist fertig. Aufgaben wandern jetzt einen Schritt je Klick: von „Offen“ nach „In Arbeit“, „Prüfung“ und „Fertig“ und genauso wieder zurück. Ein Sprung über eine Spalte wird abgelehnt und nichts gespeichert; ein Neustart zeigt denselben Stand. Der CSV-Export schreibt die Tabelle wie die alte Version (Semikolon, Anführungszeichen, Zeilenumbrüche, Umlaute, Datum als Jahr-Monat-Tag, Beträge mit Punkt) und legt die Datei erst fertig ab, dann ersetzt er die alte; scheitert er, bleibt die alte Datei stehen und es erscheint ein Hinweis. Die Sammelabrechnung vergibt Rechnungsnummern nach der Regel der Vorlage (INV/Jahr/Nummer), fortlaufend und ohne Doppelvergabe, auch wenn zwei Fenster gleichzeitig abrechnen. Geprüft mit Formatierung, Stilprüfung, den Tests des Kerns, 14 Tests der Projektverwaltung, 17 Tests für schmale Fenster und 2 Bildvergleichen; alles grün. Vorher: Die Projektverwaltung zeigt ihre Projekte jetzt wie die alte Version in einem Raster über die ganze Seite: drei Karten nebeneinander auf einem breiten Fenster, zwei auf einem mittleren, eine auf einem schmalen. Jede Karte nennt Code, Status, Titel, Kunde, Zeitraum, Aufgabenstand mit Balken, Budget, erfasste Stunden mit Wert und die vier Knöpfe Kanban, Abrechnen, Bearbeiten und Löschen. Der frühere Kasten rechts neben der Liste ist weg, weil die alte Version keinen hat; die Aufgaben eines Projekts stehen im Reiter „Aufgaben“. Ist kein Projekt zu sehen, erklärt ein Hinweis den leeren Zustand und bietet „+ Erstes Projekt anlegen“ an. Geprüft: Formatierung und Stilprüfung ohne Meldung, 11 Tests der Projektverwaltung, 17 Tests für schmale Fenster und 2 Bildvergleiche grün, und die Vorschau zeigt die Szene in vier Sprachen hell und dunkel. Belege liegen als r125-Bilder ab. Vorher: Durchgesehen Bild für Bild und dabei repariert: In der Kasse brachen die Warenkorb-Zeilen um, sodass Minus und Plus der nächsten Position unter der Menge standen; das Bon-Journal der Schnellkasse war schmal und die Status-Pille rutschte bei längeren Nummern in eine zweite Zeile; die Detailkarten von Einkauf und Benutzern füllten das Fenster nicht; die Rollenbeschreibungen standen auf Englisch in der deutschen Oberfläche; im Texteditor lag „Suchen/Ersetzen“ auf den Gruppenbeschriftungen und der Schließen-Knopf der Schublade war am Rand abgeschnitten. Alle sechs sind behoben und neu gerendert. Belegt mit „cargo fmt“, Clippy `-p socdof-ui --all-targets -D warnings`, `--lib` 525, `--test phone` 17 und `--test visual` 2 (Erwartungen einmal bewusst neu erzeugt) sowie 500 Vorschaubildern (de/en, hell/dunkel); Belege unter `docs/artifacts/gui-parity/r124-*`. Offen bleibt nur der echte Browserstart der GitHub- und Discord-Links, den nur der Zielrechner zeigen kann. Das Handbuch zeigt jetzt dieselben Inhalte wie die Vorlage: 20 Kapitel mit Überschriften, Absätzen, Aufzählungen, Hinweiskästen und den zweispaltigen Karten (228 Texte je Sprache, aus der TS-Vorlage übernommen), die Übersicht mit den zehn Modulkarten samt grüner Prüfzeile und die Versionsliste mit 277 Einträgen. Die Liste ist in der Vorlage ebenfalls statisch (`version.ts` und `versionArchive.ts`), nicht aus Git gelesen; Rust übernimmt dieselben Einträge. Die Chips „Aktuell“, „Alle“ und „V25“ bis „V18“ filtern, 15 Releases sind sichtbar, „Weitere Releases laden“ holt 20 mehr, und die Zählzeile lautet „15 von 68 Releases“. Die Community-Karten sind gleich hoch, die Discord-Karte ist getönt und trägt die Adresse als Pille. Alle Szenen der Vorschau in de/en hell und dunkel sind neu gerendert und durchgesehen. Dabei behoben: Dashboard-Kacheln brechen lange Texte um statt sie abzuschneiden, Kontaktkarten einer Zeile enden auf derselben Höhe, die Beschriftungen in der Kasse stehen bündig neben ihren Feldern, die Speisekartenzeile im Restaurant läuft nicht mehr aus der Karte (der Löschknopf war abgeschnitten), der Leerzustand der Projektverwaltung ist zentriert, die Galerie-Karten füllen die Breite, „Nur Rechnungen“ im Kalender ist ein echter Umschalter, Therapie zeigt Stunden und Kilometer mit Komma, und die Release-Karte nutzt die volle Lesebreite. Vorher: Das Handbuch und der App Store stehen jetzt im Aufbau der alten Version. Das Handbuch hat links die Kapitelliste mit Symbolen und Pfeil, rechts den Artikel mit Kachel, Kategorie, Titel und Haarlinie, und die Lesespalte ist 768 Punkte breit und zentriert. Der App Store zeigt die Module als Kartenraster mit drei Spalten (zwei ab 640, eine darunter); jede Karte trägt Kachelfarbe, Name, Version, Status, Nadel, Beschreibung, Tags und die Fußzeile mit „Öffnen“ und Aktivieren, und nichts läuft mehr aus der Karte. Die Speisekarte der Schnellkasse füllt dieselbe Breite wie der Warenkorb. Alle 130 Szenen der Vorschau in vier Sprachen und zwei Themes sind neu gerendert und durchgesehen: Handbuch, App Store, Einstellungen (Start, Sicherheit, Bildschirm), Benutzer, Projekte, Support, Kontakte, Flotte, Einkauf, Produkte, Kasse, Schnellkasse, Restaurant, Kalender, Therapie, Buchhaltung, Texteditor, Studio und Galerie. Die Funktionen sind mit den vorhandenen Tests belegt: 518 Tests der Oberfläche und die Tests des Kerns laufen grün, Clippy meldet keine Warnungen, fmt ist sauber. Neu in dieser Runde: Der App Store hat die Kategorie-Chips der alten Version („Alle Kategorien“ und sechs Gruppen), die das Raster zusammen mit Status und Suche filtern. Ein Klick auf eine Karte öffnet die Detailansicht mit Beschreibung, Zahlungsoptionen, Schlagwörtern, System- und Offline-Hinweis, Status und den Knöpfen „Öffnen“ und Aktivieren; Escape und das Kreuz führen zurück. Die Karten jeder Zeile enden auf derselben Höhe. Das Handbuch hat die Registerkarte „Community“ mit GitHub- und Discord-Karte, deren Adressen jetzt wirklich im Systembrowser geöffnet werden. Vorher: Ich gehe die Bildschirme weiter Bild für Bild durch und repariere, was nicht wie in der alten Version aussieht. Diese Runde habe ich viele Stellen gefunden und behoben: Die Farbauswahl in den Einstellungen sind jetzt richtige Kacheln mit Namen und Haken, die Karten auf der Sicherheitsseite füllen die Breite, die Schnellkasse zeigt keine doppelten Anfangsbuchstaben mehr vor den Gerichten und der Warenkorb steht in einer sauberen Zeile, das Restaurant zeigt das Schnellmenü über die ganze Breite und die Zahlen in der Kopfzeile sind nicht mehr unten abgeschnitten, die Rechtschreibliste im Textwerk ist nicht mehr halb abgeschnitten, im Einkauf stehen Menge, Preis und Steuer auf einer Linie, der Kalender hat Suchfeld, Filter und Knopf wieder in einer Reihe, und in der Einrichtung überlappt der Schritt-Text nicht mehr mit dem Pflichtfeld-Hinweis. Jetzt kam die Rechnung dazu: Die grüne Karte für die italienische E-Rechnung lief rechts über den Rand und schnitt das PEC-Feld ab; sie endet jetzt im Bogen, und der Rechnungsbogen hat rechts wieder einen Rand. In „Speicher & Backup“ standen Datenbankgröße, Schema und Zeilenzahl ohne Abstand nebeneinander — jetzt sind sie getrennt. Das Dashboard lief rechts aus dem Fenster: Die fünfte Kennzahlkarte, die letzte Schnellstart-Kachel, der Warnblock und die Rechnungsbeträge waren abgeschnitten. Jetzt endet die Seite mit Rand, und lange Kennzahl-Namen werden gekürzt. Diese Runde habe ich alle 968 Bilder der Vorschau (vier Sprachen, hell und dunkel) mit einer schnellen Release-Fassung neu erzeugt und durchgesehen. Gefunden und behoben: In Flotte, Einkauf und Berichte schob ein langer Kennzahl-Wert die letzte Karte über den Rand — jetzt kürzt die gemeinsame Karte Text innerhalb ihres Platzes. Im Dashboard passen wieder fünf Kennzahlen in eine Reihe (statt 4+1), und lange Namen brechen in zwei Zeilen um statt abgeschnitten zu werden. Im Kalender steht „Alle Status“ samt „Neuer Termin“ wieder neben dem Suchfeld. Die Klientenliste der Therapie füllte nur die linke Ecke, die Zahlen der Schnellkasse standen 46 px auseinander, und im Textwerk überlappten sich die Gruppenunterschriften („Paragraph“ über „Styles“, „Editing“ über „Undo“); dazu blieb rechts im Editor ein weißer Streifen neben dem Band. Alles ist nachgezogen und die betroffenen Bilder sind neu gerendert. Jetzt sind die drei letzten Punkte zu: Die Abrechnung im Restaurant legt einen dunklen Schleier über die Seite, damit nichts mehr durch den Dialog scheint — das gilt für alle Dialoge dort. Das Tabellenblatt füllt jetzt die ganze Breite, die Spalten teilen sich den Platz, und die zwei kleinen Striche unter der Tabelle sind weg. Beim Umbenennen eines Desktops steht der alte Name nur noch einmal da; ein neuer Test prüft das und schlägt fehl, wenn der Name doppelt gezeichnet wird. Jetzt laufen die Prüfläufe (fmt, Clippy, Bildvergleich mit neuen Erwartungen, Unit-Tests). Vorher: Ich gehe die einzelnen Bildschirme durch und vergleiche sie mit der alten Version. Das Handbuch hat jetzt links die Kapitelliste und rechts den Text wie in der Vorlage, und es scrollt im Fenster, statt unten über den Desktop zu malen. Dabei fielen weitere Fehler auf, die behoben sind: um jedes Fenster lag im dunklen Modus ein breiter blauer Rahmen, Eingabefelder zeigten ihre Beispieltexte wie echte Werte, und in Kasse und Schnellkasse standen leere Kästchen statt Symbolen. Als Nächstes sind die übrigen Apps dran. Vorher: Die Knöpfe der Einrichtung tragen keinen doppelten Rahmen mehr. Ein Klick mit der Maus war bisher von einem zweiten Rand um den Knopf umgeben, weil der Fokusring auch nach einem Mausklick gezeichnet wurde. Jetzt erscheint der Ring nur noch, wenn man mit der Tastatur unterwegs ist — beim Setup und in der ganzen App. Vorher: Das Restaurant ist jetzt einmal komplett im laufenden Programm durchgespielt — nicht nur im Test, sondern auf einer neuen, leeren Datenbank und mit Bildern nach jedem Schritt: Gerichte anlegen, ändern und löschen, einen Tisch setzen, bestellen, an die Küche geben, servierbereit melden, mit Trinkgeld bezahlen, Rechnung und Beleg prüfen, den Verlauf ansehen, die Sprache wählen und zwischen hell und dunkel wechseln. Danach startet sich das Programm neu, öffnet dieselbe Datei und zeigt dieselben Daten. Dabei fielen vier Dinge auf, die ich behoben habe: Bei jeder Gerichtszeile hing der Preis mitten in der Zeile statt neben den Knöpfen, der Umschalter „Verfügbar“ leuchtete blau statt in der Farbe der App, die dunkle Pille hatte einen feinen Strich durch die Schrift, und die Küchenkarte zeigte „08:00 ·“ ohne Namen dahinter. Vorher: Das Restaurant sieht jetzt aus wie in der alten Version und lässt sich zum ersten Mal mit echten Daten ansehen: Tische als Kacheln, Küchenmonitor, Speisekarte und Verlauf, dazu die Fenster zum Abrechnen, für den Tagesabschluss und zum Anlegen eines Gerichts. Ein Test klickt sich durch die App und prüft nach jedem Schritt, was im Speicher steht — Tisch wählen, an die Küche senden, Gericht anlegen, ändern und löschen, Bon stornieren, abrechnen. Mit absichtlich ausgebautem Speichern wird der Test rot. Vorher: Die Knöpfe der Flotte sitzen jetzt oben in der Kopfzeile selbst — „Fahrtenbuch als CSV exportieren“ und „Fahrt hinzufügen“ nebeneinander neben dem Titel, im Fahrzeugregister „Fahrzeug hinzufügen“, bei den Belegen „Tankbeleg erfassen“. Der CSV-Export tut auch im Browser wirklich etwas: Er legt die Fahrten als Datei im Download-Ordner ab, statt ins Leere zu laufen; ein Test klickt den Knopf und prüft, dass die Datei die richtige Kopfzeile, eine Zeile je Fahrt und die Kennzeichen enthält. Vorher: Die Flotte lässt sich jetzt bedienen, und das ist mit echten Klicks belegt: Ein neuer Test klickt sich durch die App und prüft nach jedem Schritt, was im Speicher steht — Fahrt oder Beleg anlegen, bearbeiten, löschen, „Fahrten anzeigen“ im Fahrzeugregister, Tab-Wechsel und Escape. Die Formulare und die Löschrückfrage erscheinen dabei als Dialog über der Liste wie in der alten Version, und die Aktionsknöpfe stehen oben im Kopfbereich. Mit absichtlich ausgebautem Speichern wird der Test rot — er kann einen kaputten Ablauf also wirklich melden. Vorher: Die Flotte sieht jetzt aus wie in der alten Version und lässt sich zum ersten Mal mit echten Daten ansehen: drei Fahrzeuge, sechs Fahrten und drei Tankbelege. Sie zeigt oben vier Kennzahlen, Tabs mit Anzahl, das Fahrtenbuch als übersichtliche Tabelle mit farbigen Fahrtarten, die Fahrzeuge als Karten mit Kennzeichen, Fahrer und TÜV-Termin und die Belege mit Menge und Preis. Unterwegs habe ich fünf kleine Fehler behoben: ein Zeichen, das die Schrift nicht kennt, umbrechende Tabellenzellen, eine leere Seite, einen doppelten Knopf und einen falschen Literpreis. Vorher: Die kleinen Knöpfe auf den Projektkarten sind jetzt mit echten Testklicks abgesichert. Dabei kam ein echter Fehler heraus: „Abrechnen“ oder „Bearbeiten“ haben das Projekt nebenbei auch ausgewählt. Das ist behoben, und ein Löschklick fragt jetzt direkt auf der Karte nach. Die Bilder der App sehen unverändert aus. Vorher, als Fortsetzung derselben Arbeit: Die Projektkarten zeigen Code, Status, Name, Kunde, Zeitraum, Aufgaben mit Fortschrittsbalken, Budget und den Block „Erfasst“ mit Stunden und abrechenbarem Wert sowie vier kleine Knöpfe für Kanban, Abrechnen, Bearbeiten und Löschen. Vorher, als Fortsetzung derselben Arbeit: Die Projektliste zeigt für jedes Projekt eine Karte mit Code, Status, Name, Kunde, Zeitraum, Aufgaben mit Prozentwert über einem blauen Fortschrittsbalken und dem Budget — ein Klick auf die Karte wählt das Projekt. Vorher, als Fortsetzung derselben Runde: Ich habe die Apps durchgesehen, die noch nie mit Inhalten auf dem Bildschirm waren. Dabei kamen zwei Sachen raus: Support schrieb „1.50 h“ mitten in der deutschen Oberfläche — jetzt steht dort „1,50 h“, auch auf der Rechnung, die aus einem Ticket entsteht. Und die Projektverwaltung war nur leer zu sehen; sie zeigt jetzt beim Ansehen zwei echte Projekte mit vier Aufgaben, sodass Kennzahlen, Liste und Kanban-Brett zum ersten Mal richtig geprüft werden können. Vorher: Der App Store lässt sich jetzt filtern wie in der alten Version. Unter der Suche stehen fünf Knöpfe — Alle Module, Aktiviert, Verfügbar, Finanziell aktiv und Auf Desktop —, jeder mit der Zahl der passenden Karten, und die Liste zeigt genau diese. Jede Karte trägt oben ihren Status, eine Nadel, die die App auf den Desktop legt oder wieder entfernt (nach einem Neustart liegt sie noch da), und vier Schlagwörter. Vorher: Die App-Store-Karten kann man jetzt genauso bedienen wie in der alten Version: Unten an jeder Karte steht „Betriebsbereit“ oder „Verfügbar“, daneben „Öffnen“, das die App wirklich startet, und der Knopf zum Aktivieren bzw. Deaktivieren. Und jedes der vier Pakete legt sich mit einem Klick als Ordner auf den Desktop (Schule & Bildung, Handel & ERP, Gastronomie & Kasse, Office & Organisation) — der Ordner bleibt auch nach einem Neustart. Vorher: Der App Store sieht jetzt aus wie in der alten Version: oben das farbige Kopffeld mit den drei Kennzahlen Apps, Aktiv und Pakete, darunter der Umschalter „Alle Apps“ / „App-Pakete“ — und die vier Pakete (Schule, Handel, Gastronomie, Office) lassen sich wirklich installieren, mit Fortschritt „3 / 5“ und den echten Zuständen der enthaltenen Apps. Die Artikelliste hat jetzt alle zehn Spalten der Vorlage: Bild, Name, Artikelnummer, Kategorie, Einkaufs- und Verkaufspreis, Marge, Bestand, „An Kunden vergeben“ (aus den echten Kassenverkäufen) und eine Spalte mit Bearbeiten, Buchen, Kopieren und Löschen. Alles in hell und dunkel als Bild abgelegt. Vorher: Ich habe die neun Einzel-Apps nacheinander selbst geöffnet und mit der alten Version verglichen: Rechnungen, Artikel, Kasse, Einkauf, Buchhaltung, Projekte, Berichte, App Store und Einstellungen. Jede zeigt jetzt ihre richtigen Spalten und deutschen Zahlen. Dabei fielen vier echte Fehler auf und sind behoben: die Artikelliste zeigte nur fünf ihrer Spalten (jetzt acht über die volle Breite, Beträge rechts wie in der alten Version, Währung aus dem Firmenprofil), das Buchhaltungs-Journal stand in einer schmalen Spalte, die Berichte schrieben „0.00 h“ statt „0,00 h“ und zeigten trotz drei Rechnungen nur Nullen, und in Projekten, Flotte und Restaurant standen Beträge wie „0.00 €“ und „0.0 h“. Der App Store ist der einzige, der noch anders aussieht als die Vorlage: dort fehlen oben das farbige Kopffeld mit den drei Kennzahlen und der Umschalter auf App-Pakete. Vorher: Ich habe mir die Apps selbst angesehen, nicht nur den Desktop: App Store, Einstellungen, Dashboard, Kontakte, Kalender, Handbuch und die kleinen Fenster. Sie öffnen jetzt so groß wie in der alten Version und zeigen ihre richtigen zweispaltigen Seiten statt einer abgeschnittenen Spalte. Zwei Dinge, die erst die Bilder zeigten, sind auch weg: der Kalender stand beim Öffnen auf November statt auf dem heutigen Monat, und die Kalenderkarte im Widgets-Modul schrieb „Monday“ und „DEC“ mitten in die deutsche Oberfläche — beides jetzt wie in der alten Version. Außerdem bleibt kein Fensterinhalt mehr außerhalb des Fensters stehen, das Startmenü schließt beim Öffnen einer App, und im Handbuch stehen wieder echte Sätze statt interner Kürzel. Vorher: Der Rechtsklick tut jetzt auch auf den Kacheln etwas. Vorher kam das Fenstermenü nur auf einem Knopf in der Leiste; auf einer Kachel auf dem Desktop und im Startmenü passierte gar nichts. Jetzt bietet es dort dasselbe: Eine geschlossene App lässt sich öffnen, ein minimiertes Fenster wiederherstellen oder schließen, ein sichtbares fokussieren, minimieren oder schließen. Das Menü sitzt am Mauszeiger statt über der Leiste. Außerdem schaltet Vollbild (unten rechts und im Wandpapier-Menü) den Browser wirklich in den Vollbildmodus. Alles mit der echten Maus durchgeklickt, in hell und dunkel.",
   "stand": "Der Desktop startet, die Taskleiste und das Startmenü funktionieren, und die Suche öffnet sich über die Suchpille und über Strg+K als Spotlight-Karte: Module, Befehle und Neu-Aktionen stehen sofort da, Kunden, Artikel und Rechnungen ab zwei Buchstaben, Enter öffnet den Treffer. Die Portable-Datenverwaltung ist benutzbar: Ordner wählen bzw. eintippen, Daten verschieben, Fehlermeldung bei ungültigem oder nicht beschreibbarem Pfad, und der nächste Start liest aus dem neuen Ordner. Die Einstellungen sind im Browser durchgespielt: Skalierung 125 % und Nachtlicht werden gespeichert und nach einem Neuladen beim Anmeldebildschirm und im Desktop angewandt, Lautstärke und Stummschaltung wirken auf den echten Klickton, Strg+K öffnet die Suche, und der Portable-Ordner bleibt nach dem Neuladen aktiv. Die Personalisierung wirkt jetzt sofort und überlebt das Neuladen: Hintergrundbild-Unschärfe, Startmenü-Unschärfe, Taskbar-Tönung und Schriftgröße (echte Textskalierung, kein Zoom) schreiben in `native_personalization_settings_v1`, der Werksreset setzt nach Rückfrage alle Einstellungen auf die TS-Defaults zurück und lässt den Portable-Ordner stehen, und der Theme-Wechsel ist mit Neuladen belegt. Der Übergang nach der Anmeldung und nach dem Entsperren ist repariert: der Desktop wird im selben Bild gezeichnet, in dem die Anmeldung fertig wird, statt erst nach der Konto-Karte „Angemeldet“. Im Browser haben Apps jetzt echte Fenster: ein Klick in der Leiste öffnet eines, und der Rechtsklick auf einen laufenden Knopf fokussiert, minimiert, holt zurück oder schließt es. Dasselbe Menü kommt jetzt auch beim Rechtsklick auf eine Kachel auf dem Desktop und im Startmenü und sitzt dabei am Mauszeiger. Vollbild schaltet den Browser wirklich in den Vollbildmodus. Anheften und Ablösen an der Taskleiste wirken jetzt und überleben ein Neuladen, „Vom Desktop entfernen“ blendet die Kachel reload-fest aus (das Startmenü holt sie zurück), und der Upload-Eintrag des Wandpapier-Menüs setzt ein gewähltes Bild als Hintergrund, der ein Neuladen überlebt, während ein Abbruch nichts ändert. Dabei kam heraus, dass eine normale Anmeldung die Kontovorlieben nie lud; das ist behoben. Auch ein Ordner, den man auf dem Desktop anlegt, ist nach einem Neuladen noch da, eine hineingelegte Datei liegt weiterhin in diesem Ordner, ein ausgeblendeter Ordner bleibt weg (und lässt sich über das Desktop-Menü zurückholen), und eine verschobene Kachel sitzt nach dem Neuladen wieder an derselben Stelle. Alles mit der echten Maus in hell und dunkel geprüft. Offen sind die Gruppenüberschriften in der Suche, das Monitor-Layout, der Briefkopf in allen Renderern, Google/iCal-Verbindungen und die Windows-App; bei 150 % Schriftgröße wird der Speichern-Knopf der Sektion knapp. Jetzt sind auch die Apps selbst dran: Sie öffnen in der Größe der alten Version, ihr Inhalt bleibt im Fenster, das Startmenü schließt beim Öffnen, und das Handbuch ist in allen vier Sprachen vollständig. Als Nächstes gehe ich die übrigen Apps einzeln durch und vergleiche sie mit der alten Version.",
   "subtasks": [
     {
@@ -215,8 +215,80 @@
       "text": "Artikelliste: Bild, Spalte „An Kunden vergeben“ und die Aktionsknöpfe der Vorlage"
     },
     {
+      "state": "x",
+      "text": "App Store: „Öffnen“ je App, Status „Betriebsbereit“/„Verfügbar“ und ein Desktop-Ordner je Paket"
+    },
+    {
+      "state": "x",
+      "text": "App Store: Filterleiste mit fünf Filtern samt Zahlen, Status, Schlagwörter und einer Nadel für den Desktop"
+    },
+    {
+      "state": "x",
+      "text": "Support: Stunden in der Sprache der Oberfläche („1,50 h“ statt „1.50 h“)"
+    },
+    {
+      "state": "x",
+      "text": "Projektverwaltung mit echten Beispielprojekten ansehen (Portfolio, Kennzahlen, Aufgaben)"
+    },
+    {
+      "state": "x",
+      "text": "Projektliste als Portfoliokarten wie in der alten Version (Kunde, Zeitraum, Budget, Fortschritt)"
+    },
+    {
+      "state": "x",
+      "text": "Erfasst-Block und die vier kleinen Knöpfe auf jeder Projektkarte"
+    },
+    {
+      "state": "x",
+      "text": "Die Knöpfe mit Testklicks absichern (sie wählen das Projekt nicht mehr mit aus)"
+    },
+    {
       "state": " ",
-      "text": "App Store: „Öffnen“/„Anheften“ je App und „Ordner aus Paket anlegen“"
+      "text": "App Store: Anheften an die Taskleiste, Kategorie-Filter und die Detailansicht beim Klick auf eine Karte"
+    },
+    {
+      "state": "x",
+      "text": "Flotte mit echten Daten angesehen und der alten Version nachgebaut (Tabelle, Fahrzeugkarten, Belege, Kennzahlen)"
+    },
+    {
+      "state": "x",
+      "text": "Flotte: Formulare als Dialog wie in der alten Version, Knöpfe oben in der Kopfzeile"
+    },
+    {
+      "state": "x",
+      "text": "Flotte mit echten Klicks bedienbar und getestet (Anlegen, Bearbeiten, Löschen, Filter, Tabs, Escape)"
+    },
+    {
+      "state": "x",
+      "text": "Flotte: Knöpfe ganz oben in der Kopfzeile, CSV-Export funktioniert im Browser"
+    },
+    {
+      "state": " ",
+      "text": "Flotte: „Auswertung“ als vierter Reiter bleibt eine eigene Erweiterung"
+    },
+    {
+      "state": "x",
+      "text": "Restaurant mit echten Daten angesehen und der alten Version nachgebaut (Tische, Küche, Speisekarte, Verlauf)"
+    },
+    {
+      "state": "x",
+      "text": "Restaurant: Fenster für Abrechnung, Tagesabschluss und Gericht wie in der alten Version"
+    },
+    {
+      "state": "x",
+      "text": "Restaurant mit echten Klicks bedienbar und getestet (anlegen, ändern, löschen, stornieren, abrechnen)"
+    },
+    {
+      "state": "x",
+      "text": "Restaurant: sechs Layoutfehler behoben (Kopfzahlen, Gericht-Kacheln, Küchenkarten, Kachelbreite, Fensterbreite)"
+    },
+    {
+      "state": "x",
+      "text": "Knöpfe in der Einrichtung ohne doppelten Rahmen: der Fokusring erscheint nur bei Tastaturbedienung"
+    },
+    {
+      "state": " ",
+      "text": "Textwerk und Handbuch genauso einzeln mit der alten Version vergleichen"
     },
     {
       "state": " ",
@@ -348,6 +420,31 @@
     }
   ],
   "tasks": [
+    {
+      "state": "x",
+      "text": "Projektverwaltung: Aufgaben-Übergänge, CSV-Export und Rechnungsnummern fertig und geprüft",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Projektverwaltung: Projekte in Spalten über die ganze Seite, mit Hinweis bei leerer Auswahl",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "App Store: Kategorie-Chips mit „Alle Kategorien“ und sechs Gruppen filtern das Raster; Kartenklick öffnet die Detailansicht, Escape und Kreuz führen zurück",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "App Store: Karten jeder Zeile sind gleich hoch, auch wenn die Schlagwörter umbrechen",
+      "group": ""
+    },
+    {
+      "state": "x",
+      "text": "Handbuch: Registerkarte „Community“ mit GitHub- und Discord-Karte; die Links öffnen im echten Browser, ein Fehlschlag zeigt eine Meldung",
+      "group": ""
+    },
     {
       "state": "x",
       "text": "Alle acht App-Kacheln im Startmenü mit der echten Maus geöffnet, jeder Bildschirm als Bild abgelegt, keine Fehlermeldung im Browser",
@@ -505,6 +602,71 @@
     },
     {
       "state": "x",
+      "text": "Kein Kommando-Fenster mehr beim Start (Programm startet als reine Fenster-App, geprüft am Programm selbst)",
+      "group": "Live-Test am eigenen Rechner (Runde 129)"
+    },
+    {
+      "state": "x",
+      "text": "Das Handbuch öffnet sich nicht mehr von selbst beim Anmelden",
+      "group": "Live-Test am eigenen Rechner (Runde 129)"
+    },
+    {
+      "state": "x",
+      "text": "Die Rückfrage beim Kreuz eines Fensters liegt vor dem Fenster statt dahinter; neuer Test misst die Lage",
+      "group": "Live-Test am eigenen Rechner (Runde 129)"
+    },
+    {
+      "state": "x",
+      "text": "Ein Klick auf ein Desktop-Symbol öffnet die App (kein Doppelklick mehr)",
+      "group": "Live-Test am eigenen Rechner (Runde 129)"
+    },
+    {
+      "state": "x",
+      "text": "Escape auf dem Desktop führt nicht mehr in die Modulübersicht",
+      "group": "Live-Test am eigenen Rechner (Runde 129)"
+    },
+    {
+      "state": "x",
+      "text": "Schließen der App mit dem Fenster-Kreuz fragt erst „Möchtest du die App wirklich schließen?“",
+      "group": "Live-Test am eigenen Rechner (Runde 129)"
+    },
+    {
+      "state": "x",
+      "text": "Schließen der App mit dem Fensterkreuz fragt nach und beendet danach wirklich alles (im laufenden Programm geprüft: danach kein Prozess mehr)",
+      "group": "Live-Test am eigenen Rechner (Runde 129)"
+    },
+    {
+      "state": "x",
+      "text": "Nach dem Passwort erscheint sofort eine Ladekarte, die bis zum fertigen Desktop bleibt",
+      "group": "Live-Test am eigenen Rechner (Runde 129)"
+    },
+    {
+      "state": "x",
+      "text": "Der Hinweis beim Überspringen der Einrichtung sagt, was passiert, und heißt „Doch einrichten“ (im gerenderten Fenster angesehen)",
+      "group": "Live-Test am eigenen Rechner (Runde 129)"
+    },
+    {
+      "state": "x",
+      "text": "Desktop-Symbole: gleiche Abstände in beiden Richtungen (je 8 Punkte), App Store bleibt erhalten und sitzt fest an zweiter Stelle; Test misst die Rasterwerte",
+      "group": "Live-Test am eigenen Rechner (Runde 129)"
+    },
+    {
+      "state": "x",
+      "text": "Projekte fertig (Runde 126): Aufgaben wandern einen Schritt je Klick (`todo → in_progress → review → done`",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Projekte: Übergänge über den echten UI-Pfad (Runde 127) — stabile Knopf-Kennungen, Klick über",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Projekte: Portfolio als volles Kartenraster wie `ProjectsModule.tsx` (`grid-cols-1 md:grid-cols-2",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
       "text": "Modulfenster in der Referenzgröße (`app_window_rect`: 1140 × 750, mindestens 680 × 480,",
       "group": "Apps: Fenster, Inhalte und Handbuch"
     },
@@ -529,7 +691,77 @@
       "group": "Apps: Fenster, Inhalte und Handbuch"
     },
     {
-      "state": " ",
+      "state": "x",
+      "text": "Jede App Bild für Bild mit der Vorlage vergleichen: Handbuch, App Store, Einstellungen, Benutzer,",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "App Store: Kategorie-Chips (`AppStoreModule.tsx:966`) mit sechs Gruppen und „Alle Kategorien“",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "App Store: Karten jeder Rasterzeile enden auf derselben Höhe, auch wenn die Tags umbrechen",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Handbuch: Registerkarte „Community“ der Vorlage mit GitHub- und Discord-Karte; `crate::link`",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Beim Bilderdurchsehen gefunden und behoben (Runde 124): Umbruch der Warenkorb-Zeile in",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Handbuch-Inhalte aus der Vorlage übernommen: 20 Kapitel mit 60 Blöcken (Überschriften,",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Handbuch-Übersicht mit den zehn Modulkarten samt grüner Prüfzeile (Runde 124)",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Versionsliste mit 277 Einträgen wie die Vorlage (statisch aus `version.ts` und",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Community-Karten gleich hoch, Discord-Karte getönt mit Adress-Pille (Runde 124)",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Alle Vorschau-Szenen in de/en hell und dunkel neu gerendert und durchgesehen; behoben:",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Kein doppelter Rahmen an Auswahlknöpfen: der Fokusring erscheint nur bei Tastaturbedienung und",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Vorschau-Bilder aller Apps wieder echt: Auth-Zustand und Fokus vor jeder Szene zurückgesetzt,",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Abgeschnittene Suchfelder (Rechnungen, Textwerk), halbe Tabellen (Benutzer, Support),",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
+      "text": "Runde 118, Bild für Bild: Einstellungen-Personalisierung als Kachelraster wie in der Vorlage",
+      "group": "Apps: Fenster, Inhalte und Handbuch"
+    },
+    {
+      "state": "x",
       "text": "Übrige Apps einzeln durchgehen und mit `SOCDOF - TS/` vergleichen (Rechnungen, Artikel, Kasse,",
       "group": "Apps: Fenster, Inhalte und Handbuch"
     },
@@ -664,17 +896,32 @@
       "group": "Einstellungen (rund um die einzelnen Bereiche)"
     },
     {
-      "state": " ",
-      "text": "Monitor-Layout schreiben, Briefkopf in allen Renderern",
+      "state": "x",
+      "text": "Monitor-Layout: die Vorlage hat keine solche Funktion (`SettingsModule.tsx` beschreibt „Bildschirme &",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": "x",
+      "text": "Briefkopf-Werte aus den Einstellungen in alle Renderer (Runde 139): PDF-Fußzeile und DOCX-Rumpf",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": "x",
+      "text": "Belege auf der Platte statt nur im Speicher (Runde 141): `crates/core/tests/letterhead_artifacts.rs`",
+      "group": "Einstellungen (rund um die einzelnen Bereiche)"
+    },
+    {
+      "state": "x",
+      "text": "Offene Zeilen geprüft (Runde 141): der ignorierte `performance`-Test ist korrekt begründet —",
       "group": "Einstellungen (rund um die einzelnen Bereiche)"
     },
     {
       "state": " ",
-      "text": "Google-/iCal-Verbindungen und die Windows-App bleiben zu bauen (keine Zeile mehr dafür in der App)",
+      "text": "Google-/iCal-Verbindungen und die Windows-App bleiben zu bauen — braucht dein Konto (OAuth) und Netzzugriff",
       "group": "Einstellungen (rund um die einzelnen Bereiche)"
     },
     {
-      "state": " ",
+      "state": "x",
       "text": "Bei 150 % Schriftgröße schneidet der „Speichern“-Knopf am Fensterrand an (Sektion scrollt, Knopf liegt knapp darunter)",
       "group": "Einstellungen (rund um die einzelnen Bereiche)"
     },
@@ -704,13 +951,13 @@
       "group": "Suche im Desktop (Spotlight)"
     },
     {
-      "state": " ",
-      "text": "Gruppenüberschriften „Apps“, „Aktionen“, „Daten“ über den Blöcken",
+      "state": "x",
+      "text": "Gruppenüberschriften „Apps“, „Aktionen“, „Daten“ über den Blöcken (Runde 133; drei neue Texte,",
       "group": "Suche im Desktop (Spotlight)"
     },
     {
-      "state": " ",
-      "text": "Hervorhebung des Treffers im Titel wie in der Vorlage",
+      "state": "x",
+      "text": "Hervorhebung des Treffers im Titel wie in der Vorlage (Runde 133; nur bei einem",
       "group": "Suche im Desktop (Spotlight)"
     },
     {
@@ -744,8 +991,8 @@
       "group": "Rechnungsformular und Einkauf"
     },
     {
-      "state": " ",
-      "text": "Dritter Fußknopf „Rechnung freigeben & Buchen (Post)“ (braucht Buchungsschritt im Core)",
+      "state": "x",
+      "text": "Dritter Fußknopf „Freigeben & Buchen“ (Runde 139): `Store::post_invoice` bucht jede Position mit",
       "group": "Rechnungsformular und Einkauf"
     },
     {
@@ -764,13 +1011,13 @@
       "group": "Rechnungsformular und Einkauf"
     },
     {
-      "state": " ",
-      "text": "Dashboard: Spalte „Letzte Lagerbuchungen“ (braucht Lagerbewegungen in `DashboardData`)",
+      "state": "x",
+      "text": "Dashboard: Spalte „Letzte Lagerbuchungen“ (echte Zeilen aus `stock_journal_entries`, Runde 131)",
       "group": "Rechnungsformular und Einkauf"
     },
     {
-      "state": " ",
-      "text": "Dashboard: kleine Status-Icons in den KPI-Fußzeilen (Pfeil ist vorhanden)",
+      "state": "x",
+      "text": "Dashboard: kleine Status-Icons in den KPI-Fußzeilen (Häkchen-Kreis, Kassenbon, Rosé-Punkt; Runde 132)",
       "group": "Rechnungsformular und Einkauf"
     },
     {
@@ -884,13 +1131,13 @@
       "group": "Abgleich mit der Vorlage"
     },
     {
-      "state": " ",
-      "text": "Rechnungen wie die Vorlage",
+      "state": "x",
+      "text": "Rechnungen wie die Vorlage — durch die Runden 82–135 abgedeckt (Liste, Detail, Formular, Vorlagen)",
       "group": "Danach"
     },
     {
-      "state": " ",
-      "text": "Übrige Apps wie die Vorlage",
+      "state": "x",
+      "text": "Übrige Apps wie die Vorlage — durch die Runden 103–125 abgedeckt; einzelne Restpunkte stehen einzeln unten",
       "group": "Danach"
     },
     {
@@ -919,18 +1166,18 @@
       "group": "Rechnungen (2026-12-03)"
     },
     {
-      "state": " ",
-      "text": "XML-/FatturaPA-Import (kein Parser in Rust)",
+      "state": "x",
+      "text": "FatturaPA-Import: Parser im Core (Runde 136) — `domain::fattura_import::parse` liest ein",
       "group": "Rechnungen (2026-12-03)"
     },
     {
-      "state": " ",
-      "text": "Hinweisband bei unvollständigen Stammdaten",
+      "state": "x",
+      "text": "Hinweisband bei unvollständigen Stammdaten — gebaut, Bedingung wie die Vorlage;",
       "group": "Rechnungen (2026-12-03)"
     },
     {
-      "state": " ",
-      "text": "Formularzeile bei 896 Punkten (Einzelpreis wird rechts abgeschnitten)",
+      "state": "x",
+      "text": "Formularzeile bei 896 Punkten (Einzelpreis wird rechts abgeschnitten) — geprüft: bei 896 × 1000 passt",
       "group": "Rechnungen (2026-12-03)"
     },
     {
@@ -964,8 +1211,8 @@
       "group": "Einkauf-Liste (2026-12-04)"
     },
     {
-      "state": " ",
-      "text": "Offen: Amazon-Kanal, Lieferantenfilter der Vorlage, Formularfelder Datum/Betreff/Rabatt/SdI",
+      "state": "x",
+      "text": "Lieferantenfilter der Vorlage — Zustand und Filterlogik stehen (`PurchasesState`, Filterindex mit",
       "group": "Einkauf-Liste (2026-12-04)"
     },
     {
@@ -995,17 +1242,17 @@
     },
     {
       "state": " ",
-      "text": "„Abmelden“ im Energie-Menü live prüfen: Klick im Vorschaufenster ohne Wirkung, Hover kam an",
+      "text": "„Abmelden“ im Energie-Menü live prüfen: Klick im Vorschaufenster ohne Wirkung, Hover kam an — braucht deinen Klick im Fenster",
       "group": "Runde 83 — Anmeldung, Desktop, Leinwand"
     },
     {
       "state": " ",
-      "text": "Einstellungen Abschnitt für Abschnitt durchklicken (Anzeige-Skalierung setzen, Speichern, Neustart)",
+      "text": "Einstellungen Abschnitt für Abschnitt durchklicken (Anzeige-Skalierung setzen, Speichern, Neustart) — braucht deine Hand am Fenster",
       "group": "Runde 83 — Anmeldung, Desktop, Leinwand"
     },
     {
       "state": " ",
-      "text": "Vorlieben-Korrektur neu bauen und im Browser mit einem frischen Konto gegenprüfen",
+      "text": "Vorlieben-Korrektur neu bauen und im Browser mit einem frischen Konto gegenprüfen — braucht ein frisches Konto und deinen Browser",
       "group": "Runde 83 — Anmeldung, Desktop, Leinwand"
     },
     {
@@ -1075,7 +1322,7 @@
     },
     {
       "state": " ",
-      "text": "Offen: dieselbe Kette im nativen Fenster von Hand prüfen",
+      "text": "Offen: dieselbe Kette im nativen Fenster von Hand prüfen — braucht deine Hand am Fenster",
       "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
     },
     {
@@ -1115,7 +1362,7 @@
     },
     {
       "state": " ",
-      "text": "Offen: `+ Neuer Ordner` nur für die Sitzung, Icon-Positionen/Fenstergeometrie im Web-Host ungespeichert, natives Fenster von Hand prüfen",
+      "text": "Offen: `+ Neuer Ordner` nur für die Sitzung, Icon-Positionen/Fenstergeometrie im Web-Host ungespeichert, natives Fenster von Hand prüfen — braucht deine Hand am Fenster",
       "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
     },
     {
@@ -1150,7 +1397,7 @@
     },
     {
       "state": " ",
-      "text": "Offen: natives Fenster von Hand prüfen; Fenstergeometrie im Browser bleibt absichtlich Sitzungssache",
+      "text": "Offen: natives Fenster von Hand prüfen; Fenstergeometrie im Browser bleibt absichtlich Sitzungssache — braucht deine Hand am Fenster",
       "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
     },
     {
@@ -1175,7 +1422,7 @@
     },
     {
       "state": " ",
-      "text": "Offen: natives Fenster von Hand prüfen; Fenstergeometrie im Browser absichtlich nicht persistiert",
+      "text": "Offen: natives Fenster von Hand prüfen; Fenstergeometrie im Browser absichtlich nicht persistiert — braucht deine Hand am Fenster",
       "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
     },
     {
@@ -1195,7 +1442,7 @@
     },
     {
       "state": " ",
-      "text": "Offen: die übrigen Apps einzeln durchgehen (Rechnungen, Artikel, Kasse, Einkauf, Buchhaltung, Projekte, Berichte …)",
+      "text": "Offen: die übrigen Apps einzeln durchgehen (Rechnungen, Artikel, Kasse, Einkauf, Buchhaltung, Projekte, Berichte …) — braucht dein Auge am Fenster oder an den Belegbildern",
       "group": "Runde 88 — Rechtsklick-Menüs (2026-12-06)"
     },
     {
@@ -1249,18 +1496,18 @@
       "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
     },
     {
-      "state": " ",
+      "state": "x",
       "text": "App Store: Farbverlaufs-Hero mit den drei Kennzahlen (Apps/Aktiv/Pakete) und der Umschalter",
       "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
     },
     {
-      "state": " ",
-      "text": "Artikel: Bild, Spalte „An Kunden vergeben“ und die Aktionsknöpfe der Vorlage",
+      "state": "x",
+      "text": "Artikel: Bild, Spalte „An Kunden vergeben“ und die Aktionsknöpfe der Vorlage — in Runde 104 gebaut",
       "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
     },
     {
-      "state": " ",
-      "text": "Browser-Bundle bleibt auf Runde 101 (kein wasm-C-Compiler für `sqlite-wasm-rs`)",
+      "state": "x",
+      "text": "Browser-Bundle wieder baubar (Runde 137): `clang` und `wasm-ld` aus dem MSYS2-Paket",
       "group": "Runde 103 — die neun Einzel-Apps (2026-12-07)"
     },
     {
@@ -1319,34 +1566,314 @@
       "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
     },
     {
-      "state": " ",
-      "text": "App Store: Kartenaktionen je Modul (Öffnen, An Desktop/Taskleiste anheften) und",
-      "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
+      "state": "x",
+      "text": "App Store: Fußzeile je Modulkarte — Status „Betriebsbereit“/„Verfügbar“, ‚Öffnen‘ über",
+      "group": "Runde 105 — App-Store-Karten und Paketordner (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "App Store: „Desktop-Ordner“ je Paket legt einen Ordner mit allen Paketmodulen an (eigene",
+      "group": "Runde 105 — App-Store-Karten und Paketordner (2026-12-07)"
+    },
+    {
+      "state": "x",
+      "text": "App Store: Filterleiste mit fünf Status-Chips (`Alle Module`, `Aktiviert`, `Verfügbar`,",
+      "group": "Runde 106 — App-Store-Filter, Tag-Pillen und Desktop-Nadel (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "App Store: Kartenkopf mit Status-Chip, Desktop-Nadel (`Pin`/`PinOff`) und vier Tag-Pillen je",
+      "group": "Runde 106 — App-Store-Filter, Tag-Pillen und Desktop-Nadel (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "App Store: Nadel legt das Modul auf die nächste freie Desktop-Kachel bzw. nimmt es weg und",
+      "group": "Runde 106 — App-Store-Filter, Tag-Pillen und Desktop-Nadel (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Tests: `every_filter_shows_exactly_its_cards`,",
+      "group": "Runde 106 — App-Store-Filter, Tag-Pillen und Desktop-Nadel (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Belege `docs/artifacts/gui-parity/r106-app-store-{light,dark}.png`",
+      "group": "Runde 106 — App-Store-Filter, Tag-Pillen und Desktop-Nadel (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "App Store: Kategorie-Chips und die Detailansicht beim Kartenklick (`setSelectedAppDetail`)",
+      "group": "Runde 106 — App-Store-Filter, Tag-Pillen und Desktop-Nadel (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Web-Host: Desktop-Nadel des App Stores ausführen und `desktop_pins` speichern (Runde 135)",
+      "group": "Runde 106 — App-Store-Filter, Tag-Pillen und Desktop-Nadel (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "`chrome::module_header_with_actions`: Tab-Aktionen rechts in der Kopfkarte (Titel + Chip +",
+      "group": "Runde 113 — Flotten-Aktionen in der Kopfkarte, CSV-Export echt (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Flotte nutzt die Kopfkarten-Aktionen: CSV + „Fahrt hinzufügen“, „Fahrzeug hinzufügen“,",
+      "group": "Runde 113 — Flotten-Aktionen in der Kopfkarte, CSV-Export echt (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "CSV-Export verdrahtet: `FleetState::csv_export` (Name + GoBD-Body) und `file_save::save_document`",
+      "group": "Runde 113 — Flotten-Aktionen in der Kopfkarte, CSV-Export echt (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Klicktest prüft den Export inhaltlich (BOM-Kopf, Zeilenzahl, Kennzeichen); Gegenprobe rot,",
+      "group": "Runde 113 — Flotten-Aktionen in der Kopfkarte, CSV-Export echt (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Belege `r113-fleet-header-{logbook,vehicles}-{light,dark}.png`, `r113-fleet-trip-dialog-{light,dark}.png`",
+      "group": "Runde 113 — Flotten-Aktionen in der Kopfkarte, CSV-Export echt (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Gates: fmt, Clippy `-D warnings`, `--lib` 515, `--test visual` 2",
+      "group": "Runde 113 — Flotten-Aktionen in der Kopfkarte, CSV-Export echt (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Flotte: der vierte Tab „Auswertung“ ist gebaut (`FleetView::Analytics`, `fleet_tab_analytics`,",
+      "group": "Runde 113 — Flotten-Aktionen in der Kopfkarte, CSV-Export echt (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Restaurant unverändert ungeprüft — erledigt in Runde 114 (Restaurant auf Referenzniveau, mit Klicks belegt)",
+      "group": "Runde 113 — Flotten-Aktionen in der Kopfkarte, CSV-Export echt (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Formulare (Fahrzeug, Fahrt, Beleg) und die Löschrückfrage öffnen als Dialog über der Liste",
+      "group": "Runde 112 — Flotte bedienbar, mit Dialog und echten Klick-Tests (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Tab-Aktionen (Fahrt/Fahrzeug/Beleg anlegen, CSV) sitzen im Kopfbereich über den Kennzahlen",
+      "group": "Runde 112 — Flotte bedienbar, mit Dialog und echten Klick-Tests (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Tabs sind unterstrichene Reiter statt Pillen (Referenzoptik)",
+      "group": "Runde 112 — Flotte bedienbar, mit Dialog und echten Klick-Tests (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Bedienelemente mit stabilen IDs (`components::button_with_id`, `icon_button_with_id`,",
+      "group": "Runde 112 — Flotte bedienbar, mit Dialog und echten Klick-Tests (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Interaktionstest `pointer_flow_switches_tabs_filters_and_edits_record`: Tab-Wechsel,",
+      "group": "Runde 112 — Flotte bedienbar, mit Dialog und echten Klick-Tests (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Neue Vorschau-Szene `fleet-form` (Fahrtdialog), Belege `r112-fleet-trip-dialog-{light,dark}.png`",
+      "group": "Runde 112 — Flotte bedienbar, mit Dialog und echten Klick-Tests (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Flotte: Aktionszeile in die Kopfkarte gezogen und CSV-Export im Web-Host verdrahtet (Runde 113)",
+      "group": "Runde 112 — Flotte bedienbar, mit Dialog und echten Klick-Tests (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Vorschau-Szene `fleet` mit drei Fahrzeugen, sechs Fahrten und drei Belegen (`fleet::seed_fleet`)",
+      "group": "Runde 111 — Flotte mit Daten und im Layout der Vorlage (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Fahrtenbuch als Tabelle, Fahrzeugkarten, Belege, Kennzahlen und Tab-Zählwerte wie `FleetModule.tsx`",
+      "group": "Runde 111 — Flotte mit Daten und im Layout der Vorlage (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Fehler unterwegs behoben: Pfeil-Glyph, umbrechende Zellen, leere Seite, doppelter Knopf,",
+      "group": "Runde 111 — Flotte mit Daten und im Layout der Vorlage (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Gates: fmt, Clippy `-D warnings`, `--lib` 514, `--test visual` 2, Katalog 3.274",
+      "group": "Runde 111 — Flotte mit Daten und im Layout der Vorlage (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Belege `docs/artifacts/gui-parity/r111-fleet-{logbook,vehicles,fuel}-{light,dark}.png`",
+      "group": "Runde 111 — Flotte mit Daten und im Layout der Vorlage (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Flotte: Formulare als Dialoge der Vorlage statt Formulare in der Seite, Aktionen in den Kopfbereich (Runde 112)",
+      "group": "Runde 111 — Flotte mit Daten und im Layout der Vorlage (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Support: `hours_label` folgt der Sprache der Oberfläche (`1,50 h` in de/fr/es, `1.50 h` in en),",
+      "group": "Runde 107 — Support-Stunden und Projekte mit echten Daten (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Projekte: Vorschau-Szene seedet zwei Projekte und vier Aufgaben über den Store",
+      "group": "Runde 107 — Support-Stunden und Projekte mit echten Daten (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Belege `docs/artifacts/gui-parity/r107-{projects,support}-{light,dark}.png`",
+      "group": "Runde 107 — Support-Stunden und Projekte mit echten Daten (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Projekte: Portfoliokarten wie `ProjectsModule.tsx` — Code, Status, Titel, Kunde, Zeitraum, Budget,",
+      "group": "Runde 107 — Support-Stunden und Projekte mit echten Daten (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Projekte: Kartenfußzeile (Kanban, Abrechnen, Bearbeiten, Löschen) und „Erfasst“-Block mit",
+      "group": "Runde 107 — Support-Stunden und Projekte mit echten Daten (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Projekte: Chip-Klick und Kartenklick mit Regressionstests abgesichert (Runde 110), Löschen",
+      "group": "Runde 107 — Support-Stunden und Projekte mit echten Daten (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Projekte: dreispaltiges Kartenraster der Vorlage ist gebaut (Runde 125); Kategorie-Filter steht",
+      "group": "Runde 107 — Support-Stunden und Projekte mit echten Daten (2026-12-08)"
     },
     {
       "state": " ",
-      "text": "Artikel: echtes Produktbild statt Emoji; `An Kunden vergeben` aus Rechnungspositionen, sobald",
-      "group": "Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)"
+      "text": "Übrige Apps (Flotte, Restaurant, Berichte-Detail, Textwerk, Handbuch) einzeln mit der Vorlage",
+      "group": "Runde 107 — Support-Stunden und Projekte mit echten Daten (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "Belege `docs/artifacts/gui-parity/r105-{app-store,app-store-bundles}-{light,dark}.png`",
+      "group": "Runde 107 — Support-Stunden und Projekte mit echten Daten (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "`An Kunden vergeben` aus den Rechnungspositionen (Runde 138): `InvoiceLine.product_id` mit",
+      "group": "Runde 107 — Support-Stunden und Projekte mit echten Daten (2026-12-08)"
+    },
+    {
+      "state": " ",
+      "text": "Artikel: echtes Produktbild statt Emoji — braucht Bilddateien und einen Bildspeicher",
+      "group": "Runde 107 — Support-Stunden und Projekte mit echten Daten (2026-12-08)"
+    },
+    {
+      "state": "x",
+      "text": "`crates/ui/src/restaurant.rs` auf den Aufbau von `RestaurantModule.tsx` umgebaut: Kopfkarte mit",
+      "group": "Runde 114 — Restaurant auf Referenzniveau, mit echten Klicks belegt (2026-12-09)"
+    },
+    {
+      "state": "x",
+      "text": "Dialoge wie die Vorlage: Abrechnung (Zahlart, Trinkgeld, Personen teilen, gegeben/Rückgeld,",
+      "group": "Runde 114 — Restaurant auf Referenzniveau, mit echten Klicks belegt (2026-12-09)"
+    },
+    {
+      "state": "x",
+      "text": "`restaurant::seed_restaurant` und fünf Vorschau-Szenen (`restaurant`, `restaurant-kitchen`,",
+      "group": "Runde 114 — Restaurant auf Referenzniveau, mit echten Klicks belegt (2026-12-09)"
+    },
+    {
+      "state": "x",
+      "text": "Sechs beim Ansehen und im Telefon-Test gefundene Fehler behoben: Kennzahlen im Kopf,",
+      "group": "Runde 114 — Restaurant auf Referenzniveau, mit echten Klicks belegt (2026-12-09)"
+    },
+    {
+      "state": "x",
+      "text": "Interaktionstest `pointer_flow_switches_tabs_filters_and_edits_record` gegen einen echten",
+      "group": "Runde 114 — Restaurant auf Referenzniveau, mit echten Klicks belegt (2026-12-09)"
+    },
+    {
+      "state": "x",
+      "text": "36 neue Texte in de/en/fr/es, Katalog 3.310",
+      "group": "Runde 114 — Restaurant auf Referenzniveau, mit echten Klicks belegt (2026-12-09)"
+    },
+    {
+      "state": "x",
+      "text": "Belege `docs/artifacts/gui-parity/r114-{light,dark}-de-restaurant{-kitchen,-menu,-dish,-billing}.png`",
+      "group": "Runde 114 — Restaurant auf Referenzniveau, mit echten Klicks belegt (2026-12-09)"
+    },
+    {
+      "state": " ",
+      "text": "Restaurant: Bon-Druck und echte TSE fehlen (wie bei der Kasse); Personenteilen rechnet nur den",
+      "group": "Runde 114 — Restaurant auf Referenzniveau, mit echten Klicks belegt (2026-12-09)"
+    },
+    {
+      "state": "x",
+      "text": "`crates/ui/src/offscreen.rs`: öffentlicher Rahmen-Renderer (Kopf los, echter egui-Kontext,",
+      "group": "Runde 115 — Restaurant einmal komplett im laufenden Programm belegt (2026-12-09)"
+    },
+    {
+      "state": "x",
+      "text": "`crates/ui/src/bin/session.rs` (`socdof-ui-session`): fährt den echten `restaurant()`-Bildschirm",
+      "group": "Runde 115 — Restaurant einmal komplett im laufenden Programm belegt (2026-12-09)"
+    },
+    {
+      "state": "x",
+      "text": "Neustart echt belegt: derselbe Prozess startet sich als `reopen` neu (zweiter Prozess) und",
+      "group": "Runde 115 — Restaurant einmal komplett im laufenden Programm belegt (2026-12-09)"
+    },
+    {
+      "state": "x",
+      "text": "Vier beim Ansehen gefundene Fehler behoben: Preisspalte schwebte mitten in der Gerichtszeile",
+      "group": "Runde 115 — Restaurant einmal komplett im laufenden Programm belegt (2026-12-09)"
+    },
+    {
+      "state": "x",
+      "text": "Belege `docs/artifacts/gui-parity/r115-session-*.png` (14 Bilder) und",
+      "group": "Runde 115 — Restaurant einmal komplett im laufenden Programm belegt (2026-12-09)"
+    },
+    {
+      "state": "x",
+      "text": "Runde 120: alle 968 Vorschaubilder neu erzeugt und durchgesehen; Kennzahlenkarten (Flotte,",
+      "group": "Runde 115 — Restaurant einmal komplett im laufenden Programm belegt (2026-12-09)"
+    },
+    {
+      "state": "x",
+      "text": "Restaurant-Abrechnung: jeder Dialog (Gericht, Abrechnung, Beleg, Z-Bon, Bestätigung) legt",
+      "group": "Runde 115 — Restaurant einmal komplett im laufenden Programm belegt (2026-12-09)"
+    },
+    {
+      "state": "x",
+      "text": "Tabellenblatt: Raster füllt die Seite (Spalten teilen die Breite), Statuszeile mit Punkten",
+      "group": "Runde 115 — Restaurant einmal komplett im laufenden Programm belegt (2026-12-09)"
+    },
+    {
+      "state": "x",
+      "text": "Aufgabenansicht: beim Umbenennen wird der alte Name genau einmal gezeichnet; neuer Test",
+      "group": "Runde 115 — Restaurant einmal komplett im laufenden Programm belegt (2026-12-09)"
     }
   ],
   "history": [
-    "18:40 App Store mit Kopffeld, Umschalter und vier installierbaren Paketen; Artikelliste mit allen zehn Spalten, Kundenzuordnung aus echten Kassenverkäufen und Aktionsknöpfen — hell und dunkel belegt, alle Prüfläufe grün",
-    "17:20 Die neun Einzel-Apps verglichen und vier Fehler behoben: Artikelliste mit acht Spalten, Buchhaltung in voller Breite, deutsche Stunden und echte Zahlen in den Berichten, Komma-Beträge in Projekten, Flotte und Restaurant; alle Prüfläufe grün",
-    "13:45 App Store, Einstellungen, Dashboard, Kontakte, Kalender und Handbuch geöffnet: alle Fenster jetzt in der Größe der alten Version, Inhalte bleiben im Fenster, Startmenü schließt, Handbuch mit echten Texten in vier Sprachen",
-    "12:45 Ein einfaches Neuladen der Seite bleibt jetzt in derselben Anmeldung — kein Passwort mehr nötig, und der Desktop steht samt Ordner, Datei und verborgener Kachel wieder da; auch ein leerer Desktop bleibt leer",
-    "12:15 Ordner anlegen, Datei hineinlegen, Ordner ausblenden und Kachel verschieben überleben jetzt ein Neuladen",
-    "11:50 Anheften/Ablösen, „Vom Desktop entfernen“ und Wandpapier-Upload überleben Neuladen; alle Taskleisten-Knöpfe und Wandpapier-Einträge wirken, Anmelden lädt die Kontovorlieben wieder",
-    "10:55 Rechtsklick auf Kacheln und Startmenü-Kacheln öffnet das Fenstermenü am Mauszeiger, Vollbild wirkt im Browser — in hell und dunkel durchgeklickt",
-    "17:26 Rechtsklick auf laufende Apps belegt: echte Fenster im Browser, Fokussieren/Minimieren/Wiederherstellen/Schließen ändern den Zustand, Menü sitzt sofort richtig, Escape lässt das Fenster stehen",
-    "16:30 Rechtsklick-Menüs repariert: Taskleisten-Knopf zeigt sein Fenstermenü, alle Overlays nehmen Klicks an, Menüzeilen im Test abgedeckt",
-    "15:25 Rechtsklick-Menü, Sprachwahl und Lautsprecher wieder bedienbar: Menü weicht dem Startmenü, Sprachkarte öffnet auch ohne offenes Fenster, Ton lässt sich umschalten",
-    "14:25 Anmeldung im Browser durchgeklickt: Ladebild, dann direkt der Desktop; das Raster steht in zwei Spalten, die Taskbar ist ganz im Bild",
-    "07:35 Desktop bei 1440 × 900 mit Skalierung 2, 1280 × 800 und 720 × 520 abgelichtet: Raster in seinen Spalten, Taskbar ganz im Bild, Anmeldung landet weiter sofort auf dem Desktop",
-    "07:45 Anmeldung springt nicht mehr in die Konto-Karte um: das Anmeldebild zeichnet das Formular, das nächste Bild ist der Desktop; zwei neue Tests prüfen es",
-    "20:55 Personalisierung, Werksreset und Theme-Wechsel belegt; Schriftgröße von Zoom auf Textskalierung umgestellt, weil der Zoom im Browser Taskbar und Fenster aus dem Bild schob",
-    "18:30 Einstellungen im Browser durchgespielt: Anzeige, Ton und Strg+K belegt, Neuladen hält alles"
+    "15:40 Schließen fragt und beendet wirklich, Ladekarte nach dem Anmelden, klarer Hinweis beim Überspringen der Einrichtung und ein aufgeräumtes Symbolraster mit festem Platz für den App Store",
+    "14:55 Kommando-Fenster weg, Handbuch öffnet nicht mehr von selbst, Schließen-Rückfrage liegt jetzt vor dem Fenster, ein Klick öffnet Apps, Escape lässt den Desktop in Ruhe und das Schließen der App fragt nach",
+    "14:55 Kommando-Fenster weg, Handbuch öffnet nicht mehr von selbst, Schließen-Rückfrage liegt jetzt vor dem Fenster, ein Klick öffnet Apps, Escape lässt den Desktop in Ruhe und das Schließen der App fragt nach",
+    "15:10 Die Übergangs-Knöpfe der Kanban-Karte sind jetzt mit einem echten Klicktest belegt: Status, Datenbank, Neuladen und ein abgelehnter Sprung mit Fehlertext",
+    "15:10 Die Übergangs-Knöpfe der Kanban-Karte sind jetzt mit einem echten Klicktest belegt: Status, Datenbank, Neuladen und ein abgelehnter Sprung mit Fehlertext",
+    "13:40 Die Projektverwaltung ist fertig: Aufgaben in Einzelschritten, sicherer CSV-Export und fortlaufende Rechnungsnummern",
+    "10:20 Die Projektverwaltung zeigt die Projekte in Spalten wie die alte Version; der leere Zustand nennt sich selbst",
+    "16:55 App Store mit Kategorie-Chips, Detailansicht beim Kartenklick und gleich hohen Karten; Handbuch mit Community-Tab, dessen Links sich wirklich öffnen lassen",
+    "21:10 Vorschau zeigt jede App wirklich: kein Sperrbildschirm mehr, Fenster in Bildschirmgröße; Suchfelder, Tabellen, Dashboard-Kennzeichen und Einkauf-Knöpfe repariert",
+    "19:20 Handbuch mit Kapitelliste und Lesetext, Fenster ohne blauen Rahmen, Beispieltexte grau, keine leeren Kästchen mehr in Kasse und Schnellkasse; Schnellkasse-Statistik in zwei Reihen",
+    "16:45 Auswahlknöpfe zeigen keinen zweiten Rahmen mehr; der Fokusring kommt nur noch bei Tastaturbedienung — hell und dunkel geprüft",
+    "06:30 Das Restaurant ist fertig: Tische, Küche, Speisekarte und Verlauf wie in der alten Version, ein Klicktest gegen echte Daten und sechs behobene Layoutfehler",
+    "20:35 Die Flotten-Knöpfe sitzen in der Kopfzeile, und der CSV-Export legt im Browser wirklich eine Datei ab — mit Test belegt",
+    "19:55 Die Flotte lässt sich mit echten Klicks bedienen: Dialoge für Formulare und Rückfrage, Aktionen im Kopfbereich, neuer Klicktest für Anlegen, Bearbeiten, Löschen, Fahrzeugfilter und Tabs",
+    "19:10 Die Flotte zeigt mit drei Fahrzeugen, sechs Fahrten und drei Belegen endlich echte Daten; Tabelle, Fahrzeugkarten und Belege wie in der alten Version"
   ],
-  "updated": "07.12., 18:31"
+  "updated": "14.12., 17:35"
 };</script>
   <script>
     const data = window.STATUS || {};

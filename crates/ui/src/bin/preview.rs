@@ -102,9 +102,29 @@ enum Scene {
     AppStore,
     /// The App Store on its bundle tab.
     AppStoreBundles,
+    /// The App Store with the detail dialog of one module open.
+    AppStoreDetail,
+    /// The searchable manual inside its desktop window.
+    Documentation,
+    /// The manual on its community tab.
+    DocumentationCommunity,
+    /// The manual on its module overview tab.
+    DocumentationOverview,
+    /// The manual on its release history tab.
+    DocumentationReleases,
     Support,
     Reports,
     Projects,
+    ProjectsKanban,
+    Fleet,
+    FleetVehicles,
+    FleetFuel,
+    FleetForm,
+    Restaurant,
+    RestaurantKitchen,
+    RestaurantMenu,
+    RestaurantDish,
+    RestaurantBilling,
     Therapie,
     TherapieList,
     AuthLogin,
@@ -203,11 +223,26 @@ impl Scene {
             Scene::Editor => "editor".to_string(),
             Scene::EditorPreview => "editor-preview".to_string(),
             Scene::EditorSpell => "editor-spell".to_string(),
+            Scene::Documentation => "documentation".to_string(),
+            Scene::DocumentationCommunity => "documentation-community".to_string(),
+            Scene::DocumentationOverview => "documentation-overview".to_string(),
+            Scene::DocumentationReleases => "documentation-releases".to_string(),
             Scene::AppStore => "app-store".to_string(),
             Scene::AppStoreBundles => "app-store-bundles".to_string(),
+            Scene::AppStoreDetail => "app-store-detail".to_string(),
             Scene::Support => "support".to_string(),
             Scene::Reports => "reports".to_string(),
             Scene::Projects => "projects".to_string(),
+            Scene::ProjectsKanban => "projects-kanban".to_string(),
+            Scene::Fleet => "fleet".to_string(),
+            Scene::FleetVehicles => "fleet-vehicles".to_string(),
+            Scene::FleetFuel => "fleet-fuel".to_string(),
+            Scene::FleetForm => "fleet-form".to_string(),
+            Scene::Restaurant => "restaurant".to_string(),
+            Scene::RestaurantKitchen => "restaurant-kitchen".to_string(),
+            Scene::RestaurantMenu => "restaurant-menu".to_string(),
+            Scene::RestaurantDish => "restaurant-dish".to_string(),
+            Scene::RestaurantBilling => "restaurant-billing".to_string(),
             Scene::Therapie => "therapy".to_string(),
             Scene::TherapieList => "therapy-list".to_string(),
             Scene::ProductsForm => "products-form".to_string(),
@@ -305,9 +340,24 @@ impl Scene {
             Scene::EditorSpell => "Text editor · Spell check".to_string(),
             Scene::AppStore => "App Store · Modules".to_string(),
             Scene::AppStoreBundles => "App Store · Bundles".to_string(),
+            Scene::AppStoreDetail => "App Store · Detail".to_string(),
+            Scene::Documentation => "Manual".to_string(),
+            Scene::DocumentationCommunity => "Manual · Community".to_string(),
+            Scene::DocumentationOverview => "Manual · Overview".to_string(),
+            Scene::DocumentationReleases => "Manual · Releases".to_string(),
             Scene::Support => "Support · Tickets".to_string(),
             Scene::Reports => "Reports · Period totals".to_string(),
             Scene::Projects => "Projects · Overview".to_string(),
+            Scene::ProjectsKanban => "Projects · Kanban".to_string(),
+            Scene::Fleet => "Fleet · Logbook".to_string(),
+            Scene::FleetVehicles => "Fleet · Vehicles".to_string(),
+            Scene::FleetFuel => "Fleet · Fuel receipts".to_string(),
+            Scene::FleetForm => "Fleet · Trip dialog".to_string(),
+            Scene::Restaurant => "Restaurant · Floor".to_string(),
+            Scene::RestaurantKitchen => "Restaurant · Kitchen".to_string(),
+            Scene::RestaurantMenu => "Restaurant · Menu".to_string(),
+            Scene::RestaurantDish => "Restaurant · Dish dialog".to_string(),
+            Scene::RestaurantBilling => "Restaurant · Billing dialog".to_string(),
             Scene::Therapie => "Therapy · Client detail".to_string(),
             Scene::TherapieList => "Therapy · Clients".to_string(),
             Scene::AuthLogin => "Login".to_string(),
@@ -365,6 +415,7 @@ impl Scene {
             Scene::Gallery => (1180.0, 2320.0),
             Scene::Editor | Scene::EditorPreview | Scene::EditorSpell => (1180.0, 1620.0),
             Scene::AppStore => (1180.0, 2800.0),
+            Scene::AppStoreDetail => (1180.0, 1500.0),
             Scene::Settings(_) => (1180.0, 2050.0),
             Scene::Users => (1180.0, 1500.0),
             Scene::UserDetail => (1180.0, 1900.0),
@@ -400,16 +451,10 @@ impl Scene {
     }
 
     fn prepare(self, state: &mut GalleryState) {
+        // Every module view, not a hand-written subset: a flag that stayed open made the next
+        // scene render the previous module (projects showed up as fleet and restaurant).
+        state.close_module_views();
         state.desktop_open = false;
-        state.dashboard_open = false;
-        state.contacts_open = false;
-        state.products_open = false;
-        state.invoices_open = false;
-        state.accounting_open = false;
-        state.purchases_open = false;
-        state.pos_open = false;
-        state.appointments_open = false;
-        state.settings_open = false;
         state.users_open = false;
         state.users.view = socdof_ui::users::UsersView::List;
         state.users.error = None;
@@ -437,8 +482,18 @@ impl Scene {
         state.therapie.status = None;
         state.therapie.view = socdof_ui::therapie::TherapieView::List;
         state.auth_open = false;
+        // A lock/sign-in scene leaves `view` on `Locked`; without this reset every later scene
+        // painted the lock screen instead of its own module (support showed the lock screen).
+        state.auth.view = socdof_ui::auth::AuthView::Unlocked;
+        // The render loop takes minutes; without a fresh activity stamp the idle lock fired
+        // halfway through a pass and the later screens (support, reports, ...) showed the lock
+        // screen.
+        state.auth.note_activity(socdof_core::now_millis());
         state.auth.back = false;
         state.auth.allow_exit = false;
+        // Focus ids are reused between screens; a left-over focus painted a keyboard ring on the
+        // second tab or category of the next scene.
+        state.focus = socdof_ui::focus::FocusState::new();
         state.drawer_open = false;
         state.modal_open = false;
         state.shell.close_overlays();
@@ -1002,6 +1057,25 @@ impl Scene {
                 state.appointments.screen = socdof_ui::appointments::AppointmentsDetail::Calendar;
                 state.appointments.view = socdof_ui::appointments::AppointmentsView::Month;
             }
+            Scene::Documentation
+            | Scene::DocumentationCommunity
+            | Scene::DocumentationOverview
+            | Scene::DocumentationReleases => {
+                state.documentation = socdof_ui::documentation::DocumentationState::default();
+                state.documentation.tab = match self {
+                    Scene::DocumentationCommunity => socdof_ui::documentation::DocTab::Community,
+                    Scene::DocumentationOverview => socdof_ui::documentation::DocTab::Overview,
+                    Scene::DocumentationReleases => socdof_ui::documentation::DocTab::Releases,
+                    _ => socdof_ui::documentation::DocTab::Manual,
+                };
+                let (width, height) = self.size();
+                state.screen_rect =
+                    egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(width, height));
+                let _ = state.open_desktop_app(
+                    socdof_ui::desktop::AppId::new("documentation"),
+                    socdof_core::now_millis(),
+                );
+            }
             Scene::Users => state.users_open = true,
             Scene::Editor | Scene::EditorPreview | Scene::EditorSpell => {
                 let _ = state.editor.reset_for_open(&state.store);
@@ -1010,7 +1084,7 @@ impl Scene {
                 state.editor.preview = matches!(self, Scene::EditorPreview);
                 state.editor_open = true;
             }
-            Scene::AppStore | Scene::AppStoreBundles => {
+            Scene::AppStore | Scene::AppStoreBundles | Scene::AppStoreDetail => {
                 let _ = socdof_core::app_store::set_active(&state.store, "contacts", false);
                 let _ = state.app_store.reset_for_open(&state.store);
                 state.app_store.tab = if matches!(self, Scene::AppStoreBundles) {
@@ -1018,6 +1092,10 @@ impl Scene {
                 } else {
                     socdof_ui::app_store::AppStoreTab::Apps
                 };
+                if matches!(self, Scene::AppStoreDetail) {
+                    state.app_store.detail =
+                        Some(socdof_core::domain::permission::AppModule::Invoices);
+                }
                 state.app_store_open = true;
             }
             Scene::Support => {
@@ -1076,9 +1154,86 @@ impl Scene {
                     .reset_for_open(&state.store, socdof_ui::reports::SAMPLE_NOW_MS);
                 state.reports_open = true;
             }
-            Scene::Projects => {
+            Scene::Projects | Scene::ProjectsKanban => {
+                // The portfolio opens with real records like the reference fixtures.
+                let _ = socdof_ui::projects::seed_projects(&state.store, &state.texts);
                 let _ = state.projects.reset_for_open(&state.store);
+                if matches!(self, Scene::ProjectsKanban) {
+                    // Shows the Kanban cards with the two transition buttons of the reference.
+                    state.projects.view = socdof_ui::projects::ProjectsView::Kanban;
+                    state.projects.selected =
+                        state.projects.projects.first().map(|project| project.id);
+                }
                 state.projects_open = true;
+            }
+            Scene::Fleet => {
+                // The reference fleet opens with real vehicles, trips and receipts.
+                let _ = socdof_ui::fleet::seed_fleet(&state.store, &state.texts);
+                let _ = state.fleet.reset_for_open(&state.store);
+                state.fleet_open = true;
+            }
+            Scene::FleetVehicles => {
+                let _ = socdof_ui::fleet::seed_fleet(&state.store, &state.texts);
+                let _ = state.fleet.reset_for_open(&state.store);
+                state.fleet.view = socdof_ui::fleet::FleetView::Vehicles;
+                state.fleet_open = true;
+            }
+            Scene::FleetFuel => {
+                let _ = socdof_ui::fleet::seed_fleet(&state.store, &state.texts);
+                let _ = state.fleet.reset_for_open(&state.store);
+                state.fleet.view = socdof_ui::fleet::FleetView::Fuel;
+                state.fleet_open = true;
+            }
+            Scene::FleetForm => {
+                // The reference opens trip entry as a dialog above the list.
+                let _ = socdof_ui::fleet::seed_fleet(&state.store, &state.texts);
+                let _ = state.fleet.reset_for_open(&state.store);
+                state.fleet.start_trip(1_800_000_000_000);
+                if let Some(draft) = state.fleet.trip_draft.as_mut() {
+                    draft.start_location = "Bozen".to_string();
+                    draft.end_location = "Meran".to_string();
+                    draft.reason = "Kundentermin".to_string();
+                    draft.customer_name = "Nordstadt GmbH".to_string();
+                }
+                state.fleet_open = true;
+            }
+            Scene::Restaurant
+            | Scene::RestaurantKitchen
+            | Scene::RestaurantMenu
+            | Scene::RestaurantDish
+            | Scene::RestaurantBilling => {
+                // The reference opens with its eleven default dishes and a running service.
+                let _ = socdof_ui::restaurant::seed_restaurant(&state.store);
+                let _ = state.restaurant.reset_for_open(&state.store);
+                match self {
+                    Scene::RestaurantKitchen => {
+                        state.restaurant.view = socdof_ui::restaurant::RestaurantView::Kitchen;
+                    }
+                    Scene::RestaurantMenu => {
+                        state.restaurant.view = socdof_ui::restaurant::RestaurantView::Menu;
+                    }
+                    Scene::RestaurantDish => {
+                        state.restaurant.view = socdof_ui::restaurant::RestaurantView::Menu;
+                        state.restaurant.start_new_dish(1_800_000_000_000);
+                        if let Some(dish) = state.restaurant.dish_draft.as_mut() {
+                            dish.name = "Pizza Quattro Stagioni".to_string();
+                            dish.category = "pizza".to_string();
+                            dish.price_cents = 1_180;
+                            dish.tax_rate_bp = 700;
+                            dish.ingredients =
+                                "Tomaten, Mozzarella, Artischocken, Schinken, Oliven".to_string();
+                            dish.allergens =
+                                vec!["A (Gluten)".to_string(), "G (Milch)".to_string()];
+                            dish.emoji = "🍕".to_string();
+                        }
+                    }
+                    Scene::RestaurantBilling => {
+                        state.restaurant.selected_table = "Tisch 1 (Fenster)".to_string();
+                        state.restaurant.bill_open = true;
+                    }
+                    _ => {}
+                }
+                state.restaurant_open = true;
             }
             Scene::Therapie => {
                 let _ = state.therapie.reset_for_open(&state.store);
@@ -1429,9 +1584,24 @@ fn scenes() -> Vec<Scene> {
         Scene::EditorSpell,
         Scene::AppStore,
         Scene::AppStoreBundles,
+        Scene::AppStoreDetail,
+        Scene::Documentation,
+        Scene::DocumentationCommunity,
+        Scene::DocumentationOverview,
+        Scene::DocumentationReleases,
         Scene::Support,
         Scene::Reports,
         Scene::Projects,
+        Scene::ProjectsKanban,
+        Scene::Fleet,
+        Scene::FleetVehicles,
+        Scene::FleetFuel,
+        Scene::FleetForm,
+        Scene::Restaurant,
+        Scene::RestaurantKitchen,
+        Scene::RestaurantMenu,
+        Scene::RestaurantDish,
+        Scene::RestaurantBilling,
         Scene::Therapie,
         Scene::TherapieList,
         Scene::AuthLogin,
@@ -1660,6 +1830,11 @@ fn render_scene(
     state.appearance = appearance;
     state.accent_id = "indigo".to_string();
     state.language = language;
+    // `SOCDOF_PREVIEW_TEXT_SCALE=1.5` renders the interface at a text size above the slider, as an
+    // outer zoom of the host shows it, at the unchanged window geometry.
+    state.text_scale_override = std::env::var("SOCDOF_PREVIEW_TEXT_SCALE")
+        .ok()
+        .and_then(|raw| raw.trim().parse::<f32>().ok());
     let ctx = socdof_ui::theme::headless_context();
     // `SOCDOF_PREVIEW_SIZE=432x771` renders a scene in the window size of a reference screenshot,
     // so the GUI parity artefacts in `docs/artifacts/gui-parity/` are directly comparable.
@@ -1676,7 +1851,9 @@ fn render_scene(
     let mut textures = HashMap::new();
     let mut last = None;
 
-    for frame_index in 0..2 {
+    // Four frames: an auto-sized dialog (the app detail, for example) knows its own size only
+    // after the first pass, and the second pass still uses the clip rect of the first one.
+    for frame_index in 0..4 {
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(
                 Pos2::ZERO,
@@ -1748,7 +1925,7 @@ fn raster_triangle(
     texture: Option<&Texture>,
     pixels_per_point: f32,
 ) {
-    let points = vertices.map(|vertex| {
+    let mut points = vertices.map(|vertex| {
         (
             vertex.pos.x * pixels_per_point,
             vertex.pos.y * pixels_per_point,
@@ -1756,13 +1933,25 @@ fn raster_triangle(
             vertex.color.to_array(),
         )
     });
+    // Counter-clockwise winding, so the positive edge values are the inside of the triangle.
+    let mut area = edge(
+        points[0].0,
+        points[0].1,
+        points[1].0,
+        points[1].1,
+        points[2].0,
+        points[2].1,
+    );
+    if area < 0.0 {
+        points.swap(1, 2);
+        area = -area;
+    }
+    if area < 0.0001 {
+        return;
+    }
     let (ax, ay, _, _) = points[0];
     let (bx, by, _, _) = points[1];
     let (cx, cy, _, _) = points[2];
-    let area = edge(ax, ay, bx, by, cx, cy);
-    if area.abs() < 0.0001 {
-        return;
-    }
     let min_x = ax.min(bx).min(cx).floor().max(clip.0 as f32) as i32;
     let max_x = ax.max(bx).max(cx).ceil().min(clip.2 as f32) as i32;
     let min_y = ay.min(by).min(cy).floor().max(clip.1 as f32) as i32;
@@ -1775,10 +1964,20 @@ fn raster_triangle(
         for x in min_x..max_x {
             let px = x as f32 + 0.5;
             let py = y as f32 + 0.5;
-            let w0 = edge(bx, by, cx, cy, px, py) / area;
-            let w1 = edge(cx, cy, ax, ay, px, py) / area;
-            let w2 = edge(ax, ay, bx, by, px, py) / area;
-            if w0 < -0.0001 || w1 < -0.0001 || w2 < -0.0001 {
+            let e0 = edge(bx, by, cx, cy, px, py);
+            let e1 = edge(cx, cy, ax, ay, px, py);
+            let e2 = edge(ax, ay, bx, by, px, py);
+            let w0 = e0 / area;
+            let w1 = e1 / area;
+            let w2 = e2 / area;
+            // Strict inside test. The old -0.0001 tolerance accepted pixels just outside every
+            // edge, so both triangles of a quad painted the pixels on their shared diagonal and
+            // the blend happened twice: a dashed dark line across every large translucent shape
+            // (window shadows, modal scrims). Exactly-on-edge pixels belong to the top-left edge.
+            let inside0 = e0 > 0.0 || (e0 == 0.0 && top_left(bx, by, cx, cy));
+            let inside1 = e1 > 0.0 || (e1 == 0.0 && top_left(cx, cy, ax, ay));
+            let inside2 = e2 > 0.0 || (e2 == 0.0 && top_left(ax, ay, bx, by));
+            if !(inside0 && inside1 && inside2) {
                 continue;
             }
             let u = points[0].2.x * w0 + points[1].2.x * w1 + points[2].2.x * w2;
@@ -1818,6 +2017,12 @@ fn raster_triangle(
 
 fn edge(ax: f32, ay: f32, bx: f32, by: f32, px: f32, py: f32) -> f32 {
     (px - ax) * (by - ay) - (py - ay) * (bx - ax)
+}
+
+/// Whether an edge belongs to the triangle under the top-left fill rule.
+fn top_left(ax: f32, ay: f32, bx: f32, by: f32) -> bool {
+    let dy = by - ay;
+    dy > 0.0 || (dy == 0.0 && bx < ax)
 }
 
 fn write_png(

@@ -1,5 +1,7 @@
 //! Native restaurant operations backed by the shared SQLite store.
-use crate::components::{button, ButtonVariant};
+use crate::components::{
+    badge, button_with_id, icon_button_with_id, toggle_pill, ButtonVariant, Tone,
+};
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::theme::Theme;
@@ -69,6 +71,12 @@ pub struct RestaurantState {
     pub last_receipt: Option<String>,
     /// Whether the current-day Z-report is open.
     pub z_report_open: bool,
+    /// Billing dialog of the selected table.
+    pub bill_open: bool,
+    /// Receipt of a paid order shown in the archive dialog.
+    pub receipt: Option<Uuid>,
+    /// Pending confirmation (dish deletion, order cancellation).
+    pub confirm: Option<ConfirmAction>,
     /// Most recent user-facing error.
     pub error: Option<String>,
     /// Most recent success/status message key.
@@ -104,11 +112,23 @@ impl Default for RestaurantState {
             hospitality_guests: String::new(),
             last_receipt: None,
             z_report_open: false,
+            bill_open: false,
+            receipt: None,
+            confirm: None,
             error: None,
             status: None,
             back: false,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// One destructive action the reference asks about before running it.
+pub enum ConfirmAction {
+    /// Removes a dish from the menu.
+    Dish(Uuid),
+    /// Cancels the open order of a table.
+    CancelOrder(Uuid),
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -181,6 +201,30 @@ impl RestaurantState {
         self.status = None;
         self.refresh(store)
     }
+    /// Floor-plan tables of the active area filter.
+    pub fn filtered_tables(&self) -> Vec<RestaurantTable> {
+        self.tables
+            .iter()
+            .filter(|table| self.area_filter == "all" || table.area == self.area_filter)
+            .cloned()
+            .collect()
+    }
+
+    /// Dishes of the active search and category filter.
+    pub fn filtered_menu(&self) -> Vec<MenuItem> {
+        let query = self.query.trim().to_lowercase();
+        self.menu
+            .iter()
+            .filter(|dish| {
+                (query.is_empty()
+                    || dish.name.to_lowercase().contains(&query)
+                    || dish.ingredients.to_lowercase().contains(&query))
+                    && (self.category_filter == "all" || dish.category == self.category_filter)
+            })
+            .cloned()
+            .collect()
+    }
+
     /// Returns the unpaid order for the selected table, if any.
     pub fn active_order(&self) -> Option<&TableOrder> {
         self.orders
@@ -433,6 +477,7 @@ impl RestaurantState {
             tax_total_override_cents: Some(paid.tax_total_cents),
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: paid
                 .items
                 .iter()
@@ -442,6 +487,7 @@ impl RestaurantState {
                     unit_price: Money::from_cents(item.price_cents),
                     tax_rate_bp: item.tax_rate_bp,
                     discount_bp: 0,
+                    product_id: None,
                 })
                 .collect(),
         };
@@ -488,6 +534,7 @@ impl RestaurantState {
 fn money(cents: i64, currency: &str) -> String {
     Money::from_cents(cents).format_localized(currency)
 }
+#[allow(dead_code)]
 fn status_key(status: &str) -> &'static str {
     match status {
         "preparing" => "restaurant_status_preparing",
@@ -513,6 +560,560 @@ fn feedback(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &Restauran
         );
     }
 }
+/// Stable id of one restaurant control, so pointer tests can press the same widget.
+fn control_id(name: &str) -> egui::Id {
+    egui::Id::new(("restaurant-control", name))
+}
+
+/// Stable id of one restaurant control, for pointer automation outside this crate.
+pub fn restaurant_control_id(name: &str) -> egui::Id {
+    control_id(name)
+}
+
+/// The reference ribbon is dark in both appearances, so the fill comes from the palette instead of
+/// a literal colour.
+fn ribbon_colors(theme: &Theme) -> (egui::Color32, egui::Color32, egui::Color32) {
+    if theme.appearance.is_dark() {
+        (
+            theme.palette.surface,
+            theme.palette.text,
+            theme.palette.text_muted,
+        )
+    } else {
+        (
+            theme.palette.text,
+            theme.palette.background,
+            crate::tokens::with_alpha(theme.palette.background, 70),
+        )
+    }
+}
+
+/// One entry of the live counters in the header ribbon.
+struct Counter<'a> {
+    label: &'a str,
+    value: String,
+    /// `None` keeps the ribbon text color, which is what the reference uses for plain figures.
+    color: Option<egui::Color32>,
+}
+
+fn restaurant_header(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    counters: &[Counter<'_>],
+) -> (bool, bool) {
+    let (fill, text, muted) = ribbon_colors(theme);
+    let mut z_report = false;
+    let mut new_dish = false;
+    // Below this width the title, the two actions and the counter block do not fit in one row, and
+    // the row would widen the whole page past a phone sheet.
+    let narrow = ui.available_width() < 780.0;
+    egui::Frame::none()
+        .fill(fill)
+        .rounding(egui::Rounding::same(16.0))
+        .inner_margin(egui::Margin::same(20.0))
+        .show(ui, |ui| {
+            if narrow {
+                ui.horizontal(|ui| {
+                    let width = (ui.available_width() - 44.0).max(120.0);
+                    ribbon_title(ui, theme, texts, text, muted, width);
+                });
+                ui.add_space(8.0);
+                let width = ui.available_width().min(312.0);
+                ui.horizontal_wrapped(|ui| {
+                    let (z, dish) = ribbon_buttons(ui, theme, texts, focus);
+                    z_report |= z;
+                    new_dish |= dish;
+                    ribbon_counters(ui, counters, width, text, muted);
+                });
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    ribbon_title(ui, theme, texts, text, muted, 420.0);
+                    // Actions and counters sit at the right edge of the ribbon like the reference.
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let (z, dish) = ribbon_buttons(ui, theme, texts, focus);
+                        z_report |= z;
+                        new_dish |= dish;
+                        ribbon_counters(ui, counters, 312.0, text, muted);
+                    });
+                });
+            }
+        });
+    (z_report, new_dish)
+}
+
+/// Icon tile, title, badge and subtitle of the restaurant ribbon.
+fn ribbon_title(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    text: egui::Color32,
+    muted: egui::Color32,
+    width: f32,
+) {
+    let accent = theme.palette.warning;
+    let (tile, _) = ui.allocate_exact_size(egui::vec2(36.0, 36.0), egui::Sense::hover());
+    ui.painter().rect(
+        tile,
+        egui::Rounding::same(10.0),
+        crate::tokens::with_alpha(accent, 25),
+        egui::Stroke::new(1.0_f32, crate::tokens::with_alpha(accent, 60)),
+    );
+    crate::icons::Icon::Bag.draw(
+        ui.painter(),
+        egui::Rect::from_center_size(tile.center(), egui::vec2(18.0, 18.0)),
+        accent,
+        1.7,
+    );
+    ui.add_space(4.0);
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, 0.0),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.set_max_width(width);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(texts.get("restaurant_title"))
+                        .size(17.0)
+                        .strong()
+                        .color(text),
+                );
+                badge(ui, theme, texts.get("restaurant_badge"), Tone::Warning);
+            });
+            ui.label(
+                RichText::new(texts.get("restaurant_subtitle"))
+                    .size(FONT_SMALL)
+                    .color(muted),
+            );
+        },
+    );
+}
+
+/// The two global actions of the ribbon: Z report and a new dish.
+fn ribbon_buttons(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+) -> (bool, bool) {
+    let mut z_report = false;
+    let mut new_dish = false;
+    if button_with_id(
+        ui,
+        theme,
+        focus,
+        control_id("restaurant-new-dish"),
+        texts.get("restaurant_new_dish"),
+        ButtonVariant::Warning,
+    )
+    .activated
+    {
+        new_dish = true;
+    }
+    if button_with_id(
+        ui,
+        theme,
+        focus,
+        control_id("restaurant-z-report"),
+        texts.get("restaurant_z_report_short"),
+        ButtonVariant::Secondary,
+    )
+    .activated
+    {
+        z_report = true;
+    }
+    (z_report, new_dish)
+}
+
+/// The counter block of the ribbon, painted into one fixed-width rectangle.
+fn ribbon_counters(
+    ui: &mut egui::Ui,
+    counters: &[Counter<'_>],
+    width: f32,
+    text: egui::Color32,
+    muted: egui::Color32,
+) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 50.0), egui::Sense::hover());
+    // The row that holds the panel clips at the height of its buttons, which cut the lower part of
+    // the figures; the panel paints with a clip that covers its own rect.
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().union(rect));
+    painter.rect(
+        rect,
+        egui::Rounding::same(10.0),
+        crate::tokens::with_alpha(text, 10),
+        egui::Stroke::new(1.0_f32, crate::tokens::with_alpha(text, 25)),
+    );
+    let column = rect.width() / counters.len().max(1) as f32;
+    for (index, counter) in counters.iter().enumerate() {
+        let left = rect.left() + column * index as f32;
+        if index > 0 {
+            painter.rect_filled(
+                egui::Rect::from_min_size(
+                    egui::pos2(left, rect.top() + 8.0),
+                    egui::vec2(1.0, rect.height() - 16.0),
+                ),
+                0.0,
+                crate::tokens::with_alpha(text, 25),
+            );
+        }
+        painter.text(
+            egui::pos2(left + 10.0, rect.top() + 8.0),
+            egui::Align2::LEFT_TOP,
+            counter.label.to_uppercase(),
+            egui::FontId::proportional(8.5),
+            muted,
+        );
+        // Bottom anchored: the row that holds this panel clips at its own baseline, and a top
+        // anchored figure lost the lower part of its digits.
+        painter.text(
+            egui::pos2(left + 10.0, rect.bottom() - 10.0),
+            egui::Align2::LEFT_BOTTOM,
+            &counter.value,
+            egui::FontId::proportional(13.5),
+            counter.color.unwrap_or(text),
+        );
+    }
+}
+
+/// One pill of the view switcher, with the count badge of the reference.
+fn restaurant_tab(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    icon: crate::icons::Icon,
+    label: &str,
+    count: usize,
+    active: bool,
+    name: &str,
+) -> bool {
+    let text = if active {
+        theme.palette.text
+    } else {
+        theme.palette.text_muted
+    };
+    let title_text = format!("{} {count}", label);
+    let title =
+        ui.painter()
+            .layout_no_wrap(title_text, egui::FontId::proportional(FONT_SMALL), text);
+    let width = 14.0 + 14.0 + 8.0 + title.size().x + 12.0;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 32.0), egui::Sense::hover());
+    let response = ui.interact(rect, control_id(name), egui::Sense::click());
+    if active {
+        ui.painter().rect(
+            rect,
+            egui::Rounding::same(9.0),
+            theme.palette.surface,
+            egui::Stroke::new(1.0_f32, theme.palette.border),
+        );
+    } else if response.hovered() {
+        ui.painter().rect_filled(
+            rect,
+            egui::Rounding::same(9.0),
+            crate::tokens::with_alpha(theme.palette.text, 8),
+        );
+    }
+    icon.draw(
+        ui.painter(),
+        egui::Rect::from_center_size(
+            egui::pos2(rect.left() + 14.0, rect.center().y),
+            egui::vec2(15.0, 15.0),
+        ),
+        if active {
+            theme.palette.warning
+        } else {
+            theme.palette.text_muted
+        },
+        1.6,
+    );
+    ui.painter().galley(
+        egui::pos2(rect.left() + 28.0, rect.center().y - 7.0),
+        title,
+        text,
+    );
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+/// Small selectable chip used by the area and category filters.
+fn select_chip(ui: &mut egui::Ui, theme: &Theme, label: &str, active: bool, name: &str) -> bool {
+    let font = egui::FontId::proportional(FONT_SMALL);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font, theme.palette.text);
+    let (rect, _) =
+        ui.allocate_exact_size(galley.size() + egui::vec2(24.0, 12.0), egui::Sense::hover());
+    let response = ui.interact(rect, control_id(name), egui::Sense::click());
+    let fill = if active {
+        theme.palette.warning
+    } else if response.hovered() {
+        crate::tokens::with_alpha(theme.palette.text, 14)
+    } else {
+        crate::tokens::with_alpha(theme.palette.text, 7)
+    };
+    ui.painter()
+        .rect_filled(rect, egui::Rounding::same(8.0), fill);
+    ui.painter().galley(
+        rect.min + egui::vec2(12.0, 6.0),
+        galley,
+        if active {
+            theme.palette.accent_on
+        } else {
+            theme.palette.text_muted
+        },
+    );
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+/// One table of the floor plan: amber when occupied, ringed when selected.
+#[allow(clippy::too_many_arguments)]
+fn table_tile(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    table: &RestaurantTable,
+    order: Option<&TableOrder>,
+    selected: bool,
+    currency: &str,
+    width: f32,
+) -> bool {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 100.0), egui::Sense::hover());
+    let response = ui.interact(
+        rect,
+        control_id(&format!("restaurant-table-{}", table.name)),
+        egui::Sense::click(),
+    );
+    let accent = theme.palette.warning;
+    let occupied = order.is_some();
+    let fill = if selected {
+        crate::tokens::with_alpha(accent, 18)
+    } else if response.hovered() {
+        theme.palette.surface_muted
+    } else {
+        theme.palette.surface
+    };
+    let stroke = if selected {
+        egui::Stroke::new(1.6_f32, accent)
+    } else if occupied {
+        egui::Stroke::new(1.0_f32, crate::tokens::with_alpha(accent, 55))
+    } else {
+        egui::Stroke::new(1.0_f32, theme.palette.border)
+    };
+    ui.painter()
+        .rect(rect, egui::Rounding::same(14.0), fill, stroke);
+    let inner = rect.shrink(12.0);
+    let clipped = ui.painter().with_clip_rect(rect.shrink(2.0));
+    let mut head = ui.child_ui(
+        egui::Rect::from_min_size(
+            inner.min,
+            egui::vec2((inner.width() - 14.0).max(20.0), 16.0),
+        ),
+        egui::Layout::left_to_right(egui::Align::Center),
+    );
+    head.add(
+        egui::Label::new(
+            RichText::new(&table.name)
+                .size(11.5)
+                .color(theme.palette.text),
+        )
+        .truncate(true),
+    );
+    let seats = if table.seats > 0 {
+        format!("{} {}", table.seats, texts.get("restaurant_seats"))
+    } else {
+        texts.get("restaurant_takeaway").to_string()
+    };
+    clipped.text(
+        inner.min + egui::vec2(0.0, 17.0),
+        egui::Align2::LEFT_TOP,
+        seats,
+        egui::FontId::proportional(9.5),
+        theme.palette.text_muted,
+    );
+    if let Some(order) = order {
+        clipped.text(
+            egui::pos2(inner.right(), inner.top() + 17.0),
+            egui::Align2::RIGHT_TOP,
+            format!(
+                "{} {}",
+                order.item_quantity(),
+                texts.get("restaurant_positions")
+            ),
+            egui::FontId::proportional(9.5),
+            theme.palette.warning,
+        );
+    }
+    let dot = if order.is_some_and(|order| order.status == "preparing") {
+        accent
+    } else if occupied {
+        theme.accent.base
+    } else {
+        theme.palette.success
+    };
+    ui.painter()
+        .circle_filled(egui::pos2(inner.right() - 5.0, inner.top() + 6.0), 4.5, dot);
+    match order {
+        Some(order) => {
+            let line = egui::Rect::from_min_size(
+                egui::pos2(inner.left(), rect.bottom() - 34.0),
+                egui::vec2(inner.width(), 1.0),
+            );
+            ui.painter().rect_filled(line, 0.0, theme.palette.border);
+            clipped.text(
+                egui::pos2(inner.left(), rect.bottom() - 24.0),
+                egui::Align2::LEFT_TOP,
+                money(order.total_cents, currency),
+                egui::FontId::proportional(11.5),
+                theme.palette.text,
+            );
+        }
+        None => {
+            clipped.text(
+                egui::pos2(inner.left(), rect.bottom() - 24.0),
+                egui::Align2::LEFT_TOP,
+                texts.get("restaurant_free"),
+                egui::FontId::proportional(10.5),
+                theme.palette.success,
+            );
+        }
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+/// Lays out one line of text and cuts it with an ellipsis at `width`.
+fn truncated_line(
+    ui: &egui::Ui,
+    text: String,
+    font_id: egui::FontId,
+    color: egui::Color32,
+    width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::single_section(
+        text,
+        egui::TextFormat {
+            font_id,
+            color,
+            ..Default::default()
+        },
+    );
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(1.0));
+    ui.painter().layout_job(job)
+}
+
+/// One dish card of the quick picker: the whole card adds the dish to the selected table.
+fn dish_tile(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    dish: &MenuItem,
+    currency: &str,
+    width: f32,
+) -> bool {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 84.0), egui::Sense::hover());
+    let response = ui.interact(
+        rect,
+        control_id(&format!("restaurant-dish-{}", dish.id)),
+        egui::Sense::click(),
+    );
+    ui.painter().rect(
+        rect,
+        egui::Rounding::same(11.0),
+        if response.hovered() {
+            crate::tokens::with_alpha(theme.palette.warning, 12)
+        } else {
+            theme.palette.surface_muted
+        },
+        egui::Stroke::new(
+            1.0_f32,
+            if response.hovered() {
+                crate::tokens::with_alpha(theme.palette.warning, 60)
+            } else {
+                theme.palette.border
+            },
+        ),
+    );
+    let inner = rect.shrink(10.0);
+    let clipped = ui.painter().with_clip_rect(rect.shrink(2.0));
+    let mut head = ui.child_ui(
+        egui::Rect::from_min_size(inner.min, egui::vec2(inner.width(), 15.0)),
+        egui::Layout::left_to_right(egui::Align::Center),
+    );
+    head.add(
+        egui::Label::new(
+            RichText::new(&dish.name)
+                .size(11.0)
+                .color(theme.palette.text),
+        )
+        .truncate(true),
+    );
+    let ingredients = texts_fallback(dish).to_string();
+    let galley = truncated_line(
+        ui,
+        ingredients,
+        egui::FontId::proportional(9.5),
+        theme.palette.text_muted,
+        inner.width(),
+    );
+    clipped.galley(
+        inner.min + egui::vec2(0.0, 15.0),
+        galley,
+        theme.palette.text_muted,
+    );
+    clipped.text(
+        egui::pos2(inner.left(), rect.bottom() - 22.0),
+        egui::Align2::LEFT_TOP,
+        money(dish.gross().cents(), currency),
+        egui::FontId::proportional(11.0),
+        theme.palette.text,
+    );
+    let plus = egui::Rect::from_center_size(
+        egui::pos2(inner.right() - 11.0, rect.bottom() - 18.0),
+        egui::vec2(18.0, 18.0),
+    );
+    ui.painter().rect_filled(
+        plus,
+        egui::Rounding::same(6.0),
+        if response.hovered() {
+            theme.palette.warning
+        } else {
+            theme.palette.surface
+        },
+    );
+    ui.painter().text(
+        plus.center(),
+        egui::Align2::CENTER_CENTER,
+        "+",
+        egui::FontId::proportional(12.0),
+        if response.hovered() {
+            theme.palette.accent_on
+        } else {
+            theme.palette.text_muted
+        },
+    );
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+/// Monogram of a dish, used where the bundled font has no emoji glyph.
+fn monogram(name: &str) -> String {
+    name.chars()
+        .next()
+        .map(|first| first.to_uppercase().to_string())
+        .unwrap_or_else(|| "•".to_string())
+}
+
+fn texts_fallback(dish: &MenuItem) -> &str {
+    if dish.ingredients.is_empty() {
+        "—"
+    } else {
+        dish.ingredients.as_str()
+    }
+}
+
 /// Renders the native restaurant module and processes its UI actions.
 /// Renders restaurant in the full application work area.
 pub fn restaurant(
@@ -548,8 +1149,16 @@ pub fn restaurant_window(
     now: i64,
 ) {
     if active && ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
-        if state.dish_draft.is_some() {
+        if state.confirm.is_some() {
+            state.confirm = None;
+        } else if state.dish_draft.is_some() {
             state.dish_draft = None;
+        } else if state.bill_open {
+            state.bill_open = false;
+        } else if state.receipt.is_some() {
+            state.receipt = None;
+        } else if state.z_report_open {
+            state.z_report_open = false;
         } else {
             state.back = true;
         }
@@ -562,863 +1171,1779 @@ pub fn restaurant_window(
         .map(|profile| profile.currency)
         .unwrap_or_else(|_| "€".into());
 
-    crate::chrome::module_header(
-        ui,
-        theme,
-        texts,
-        focus,
-        crate::chrome::ModuleHeader {
-            app: crate::chrome::app_chrome("restaurant"),
-            title: texts.get("restaurant_title"),
-            subtitle: texts.get("restaurant_subtitle"),
-            status: None,
-        },
-        &mut state.back,
-    );
-    // The header stays outside the scroll area: the reference toolbar is fixed, and a
-    // header that scrolls with the content ends up under the window title bar, out of reach.
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        #[cfg(feature = "dialogs")]
-        if button(
-            ui,
-            theme,
-            focus,
-            texts.get("restaurant_export"),
-            ButtonVariant::Secondary,
-        )
-        .activated
-        {
-            match export_csv(store) {
-                Ok(Some(path)) => {
-                    state.status = Some(format!("{}: {}", texts.get("restaurant_exported"), path))
-                }
-                Ok(None) => {}
-                Err(error) => state.error = Some(error.to_string()),
-            }
-        }
-        if button(
-            ui,
-            theme,
-            focus,
-            texts.get("restaurant_z_report"),
-            ButtonVariant::Secondary,
-        )
-        .activated
-        {
-            state.z_report_open = true;
-        }
-        let open = state.orders.iter().filter(|o| o.status != "paid").count();
-        let kitchen = state
-            .orders
-            .iter()
-            .filter(|o| o.status == "ordered" || o.status == "preparing")
-            .count();
-        let daily_report = daily_restaurant_report(&state.orders, now);
-        let kpis: Vec<(String, String)> = vec![
-            (
-                texts.get("restaurant_kpi_open").to_string(),
-                open.to_string(),
-            ),
-            (
-                texts.get("restaurant_kpi_kitchen").to_string(),
-                kitchen.to_string(),
-            ),
-            (
-                texts.get("restaurant_kpi_revenue").to_string(),
-                money(daily_report.gross_cents, &currency),
-            ),
-            (
-                texts.get("restaurant_kpi_menu").to_string(),
-                state.menu.len().to_string(),
-            ),
-            (
-                texts.get("restaurant_kpi_today_orders").to_string(),
-                daily_report.receipts.to_string(),
-            ),
-            (
-                texts.get("restaurant_kpi_cash").to_string(),
-                money(daily_report.cash_cents, &currency),
-            ),
-            (
-                texts.get("restaurant_kpi_card").to_string(),
-                money(daily_report.card_cents, &currency),
-            ),
-            (
-                texts.get("restaurant_kpi_tax").to_string(),
-                money(daily_report.tax_cents, &currency),
-            ),
-        ];
-        crate::components::kpi_cards(ui, theme, &kpis);
-        feedback(ui, theme, texts, state);
-        ui.horizontal_wrapped(|ui| {
-            for (view, key) in [
-                (RestaurantView::Tables, "restaurant_tab_tables"),
-                (RestaurantView::Kitchen, "restaurant_tab_kitchen"),
-                (RestaurantView::Menu, "restaurant_tab_menu"),
-                (RestaurantView::History, "restaurant_tab_history"),
-            ] {
-                if ui
-                    .selectable_label(state.view == view, texts.get(key))
-                    .clicked()
-                {
-                    state.view = view;
-                }
-            }
-            if state.view == RestaurantView::Menu
-                && button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("restaurant_new_dish"),
-                    ButtonVariant::Primary,
-                )
-                .activated
-            {
-                state.start_new_dish(now);
-            }
-        });
-        ui.separator();
-        match state.view {
-            RestaurantView::Tables => {
-                ui.horizontal_wrapped(|ui| {
-                    for (area, key) in [
-                        ("all", "restaurant_area_all"),
-                        ("indoor", "restaurant_area_indoor"),
-                        ("terrace", "restaurant_area_terrace"),
-                        ("bar", "restaurant_area_bar"),
-                        ("togo", "restaurant_area_togo"),
-                    ] {
-                        if ui
-                            .selectable_label(state.area_filter == area, texts.get(key))
-                            .clicked()
-                        {
-                            state.area_filter = area.into();
+    let mut open_z = false;
+    let mut new_dish = false;
+    let mut save_dish = false;
+    let mut cancel_dish = false;
+    let mut select_table: Option<String> = None;
+    let mut add_to_order: Option<Uuid> = None;
+    let mut quantity: Option<(Uuid, Uuid, i64)> = None;
+    let mut notes: Option<(Uuid, Uuid, String)> = None;
+    let mut send_kitchen: Option<Uuid> = None;
+    let mut cancel_order: Option<Uuid> = None;
+    let mut open_bill: Option<Uuid> = None;
+    let mut finalize: Option<Uuid> = None;
+    let mut close_bill = false;
+    let mut edit_dish: Option<Uuid> = None;
+    let mut request_delete: Option<Uuid> = None;
+    let mut confirm_yes = false;
+    let mut confirm_no = false;
+    let mut open_receipt: Option<Uuid> = None;
+    let mut close_receipt = false;
+    let mut close_z = false;
+    let mut toggle_available: Option<Uuid> = None;
+    let mut area: Option<String> = None;
+    let mut category: Option<String> = None;
+    let mut status_change: Option<(Uuid, &'static str)> = None;
+
+    let open_orders = state.orders.iter().filter(|o| o.status != "paid").count();
+    let kitchen_orders = state
+        .orders
+        .iter()
+        .filter(|o| o.status == "ordered" || o.status == "preparing")
+        .count();
+    let daily = daily_restaurant_report(&state.orders, now);
+
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            // The reference commands ribbon: live counters and the two global actions.
+            let (z, dish) = restaurant_header(
+                ui,
+                theme,
+                texts,
+                focus,
+                &[
+                    Counter {
+                        label: texts.get("restaurant_kpi_open"),
+                        value: open_orders.to_string(),
+                        color: Some(theme.palette.warning),
+                    },
+                    Counter {
+                        label: texts.get("restaurant_kpi_kitchen"),
+                        value: kitchen_orders.to_string(),
+                        color: Some(theme.palette.success),
+                    },
+                    Counter {
+                        label: texts.get("restaurant_kpi_revenue"),
+                        value: money(daily.gross_cents, &currency),
+                        // The ribbon is dark in both appearances, so `palette.background` was a
+                        // dark figure on a dark ribbon in light mode.
+                        color: None,
+                    },
+                ],
+            );
+            open_z |= z;
+            new_dish |= dish;
+            ui.add_space(10.0);
+
+            egui::Frame::none()
+                .fill(theme.palette.surface_muted)
+                .rounding(egui::Rounding::same(12.0))
+                .inner_margin(egui::Margin::same(4.0))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for (view, key, icon, count, name) in [
+                            (
+                                RestaurantView::Tables,
+                                "restaurant_tab_tables",
+                                crate::icons::Icon::Bag,
+                                open_orders,
+                                "restaurant-tab-tables",
+                            ),
+                            (
+                                RestaurantView::Kitchen,
+                                "restaurant_tab_kitchen",
+                                crate::icons::Icon::Clock,
+                                kitchen_orders,
+                                "restaurant-tab-kitchen",
+                            ),
+                            (
+                                RestaurantView::Menu,
+                                "restaurant_tab_menu",
+                                crate::icons::Icon::BookOpen,
+                                state.menu.len(),
+                                "restaurant-tab-menu",
+                            ),
+                            (
+                                RestaurantView::History,
+                                "restaurant_tab_history",
+                                crate::icons::Icon::Receipt,
+                                state.orders.iter().filter(|o| o.status == "paid").count(),
+                                "restaurant-tab-history",
+                            ),
+                        ] {
+                            if restaurant_tab(
+                                ui,
+                                theme,
+                                icon,
+                                texts.get(key),
+                                count,
+                                state.view == view,
+                                name,
+                            ) {
+                                state.view = view;
+                            }
                         }
-                    }
+                    });
                 });
-                let tables: Vec<_> = state
-                    .tables
-                    .iter()
-                    .filter(|t| state.area_filter == "all" || t.area == state.area_filter)
-                    .cloned()
-                    .collect();
-                // Four table cards need 424 points; on the phone panel they pushed the row to
-                // x 448 and cut the fourth table off. Below the stacking width the floor shows
-                // two tables per row instead.
-                let table_columns = if ui.available_width() < crate::components::FORM_STACK_WIDTH {
-                    2
-                } else {
-                    4
-                };
-                egui::Grid::new("restaurant-floor")
-                    .num_columns(table_columns)
-                    .spacing([10.0, 10.0])
-                    .show(ui, |ui| {
-                        for (i, table) in tables.iter().enumerate() {
-                            let order = state
-                                .orders
-                                .iter()
-                                .find(|o| o.table_number == table.name && o.status != "paid");
-                            let label = format!(
-                                "{}\n{}",
-                                table.name,
-                                order
-                                    .map(|o| texts.get(status_key(&o.status)))
-                                    .unwrap_or(texts.get("restaurant_free"))
+            feedback(ui, theme, texts, state);
+            ui.add_space(6.0);
+
+            match state.view {
+                RestaurantView::Tables => {
+                    let wide = ui.available_width() >= crate::components::FORM_STACK_WIDTH * 1.6;
+                    let total = ui.available_width();
+                    if wide {
+                        ui.horizontal_top(|ui| {
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(total * 0.61, 0.0),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                    floor_and_menu(
+                                        ui,
+                                        theme,
+                                        texts,
+                                        state,
+                                        &currency,
+                                        false,
+                                        &mut select_table,
+                                        &mut area,
+                                        &mut category,
+                                        &mut add_to_order,
+                                    );
+                                },
                             );
-                            if ui
-                                .selectable_label(state.selected_table == table.name, label)
-                                .clicked()
-                            {
-                                state.selected_table = table.name.clone();
-                            }
-                            if i % table_columns == table_columns - 1 {
-                                ui.end_row();
-                            }
-                        }
-                    });
-                ui.separator();
-                ui.heading(format!(
-                    "{} {}",
-                    texts.get("restaurant_order_for"),
-                    state.selected_table
-                ));
-                if let Some(order) = state.active_order().cloned() {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(texts.get("restaurant_server"));
-                        let mut server = order.server_name.clone();
-                        if ui
-                            .add(egui::TextEdit::singleline(&mut server).desired_width(130.0))
-                            .lost_focus()
-                        {
-                            if let Err(e) = state.set_server(store, order.id, &server, now) {
-                                state.error = Some(e.to_string());
-                            }
-                        }
-                        ui.label(texts.get(status_key(&order.status)));
-                        if button(
+                            ui.add_space(14.0);
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(total * 0.35, 0.0),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                    order_panel(
+                                        ui,
+                                        theme,
+                                        texts,
+                                        focus,
+                                        state,
+                                        &currency,
+                                        &mut quantity,
+                                        &mut notes,
+                                        &mut send_kitchen,
+                                        &mut cancel_order,
+                                        &mut open_bill,
+                                    );
+                                },
+                            );
+                        });
+                        // The quick picker spans the whole page under the floor plan and the bill, as
+                        // in `RestaurantModule.tsx`; inside the left column it left a hole under the
+                        // shorter bill panel.
+                        ui.add_space(12.0);
+                        quick_menu(
                             ui,
                             theme,
-                            focus,
-                            texts.get("restaurant_send_kitchen"),
-                            ButtonVariant::Secondary,
-                        )
-                        .activated
-                        {
-                            if let Err(e) = state.set_status(store, order.id, "preparing", now) {
-                                state.error = Some(e.to_string());
-                            }
-                        }
-                        if button(
+                            texts,
+                            state,
+                            &currency,
+                            &mut category,
+                            &mut add_to_order,
+                        );
+                    } else {
+                        floor_and_menu(
                             ui,
                             theme,
+                            texts,
+                            state,
+                            &currency,
+                            true,
+                            &mut select_table,
+                            &mut area,
+                            &mut category,
+                            &mut add_to_order,
+                        );
+                        ui.add_space(12.0);
+                        order_panel(
+                            ui,
+                            theme,
+                            texts,
                             focus,
-                            texts.get("restaurant_cancel_order"),
-                            ButtonVariant::Danger,
-                        )
-                        .activated
-                        {
-                            if let Err(e) = state.cancel_order(store, order.id) {
-                                state.error = Some(e.to_string());
-                            }
-                        }
+                            state,
+                            &currency,
+                            &mut quantity,
+                            &mut notes,
+                            &mut send_kitchen,
+                            &mut cancel_order,
+                            &mut open_bill,
+                        );
+                    }
+                }
+                RestaurantView::Kitchen => {
+                    crate::components::card(ui, theme, |ui| {
+                        ui.label(
+                            RichText::new(texts.get("restaurant_kitchen_title"))
+                                .strong()
+                                .color(theme.palette.text),
+                        );
+                        ui.label(
+                            RichText::new(texts.get("restaurant_kitchen_subtitle"))
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                        );
                     });
-                    for item in &order.items {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(format!(
-                                "{} {} ×{} · {}",
-                                item.emoji,
-                                item.name,
-                                item.qty,
-                                money(item.gross().cents(), &currency)
-                            ));
-                            if ui.small_button("−").clicked() {
-                                if let Err(e) =
-                                    state.set_quantity(store, order.id, item.id, item.qty - 1, now)
-                                {
-                                    state.error = Some(e.to_string());
-                                }
-                            }
-                            if ui.small_button("+").clicked() {
-                                if let Err(e) =
-                                    state.set_quantity(store, order.id, item.id, item.qty + 1, now)
-                                {
-                                    state.error = Some(e.to_string());
-                                }
+                    ui.add_space(10.0);
+                    let orders: Vec<TableOrder> = state
+                        .orders
+                        .iter()
+                        .filter(|o| o.status == "ordered" || o.status == "preparing")
+                        .cloned()
+                        .collect();
+                    let columns = if ui.available_width() < crate::components::FORM_STACK_WIDTH {
+                        1
+                    } else if ui.available_width() < 1100.0 {
+                        2
+                    } else {
+                        3
+                    };
+                    // Equal columns: the cards size themselves to the column, and no row can drift
+                    // into its neighbour.
+                    for chunk in orders.chunks(columns) {
+                        ui.columns(columns, |cols| {
+                            for (order, col) in chunk.iter().zip(cols.iter_mut()) {
+                                kitchen_card(
+                                    col,
+                                    theme,
+                                    texts,
+                                    order,
+                                    time_of(order.opened_at),
+                                    &mut status_change,
+                                );
                             }
                         });
-                        let mut notes = item.notes.clone();
-                        ui.horizontal(|ui| {
-                            ui.label(texts.get("restaurant_item_note"));
-                            // A fixed 260 point field pushed the row to x 448 at 432 px; the field
-                            // takes what is left of the panel instead.
-                            let note_width = (ui.available_width() - 8.0).max(120.0);
-                            if ui
-                                .add(
-                                    egui::TextEdit::singleline(&mut notes)
-                                        .desired_width(note_width),
-                                )
-                                .lost_focus()
-                            {
-                                if let Err(e) =
-                                    state.set_notes(store, order.id, item.id, &notes, now)
-                                {
-                                    state.error = Some(e.to_string());
-                                }
-                            }
+                        ui.add_space(10.0);
+                    }
+                    if orders.is_empty() {
+                        crate::components::card(ui, theme, |ui| {
+                            ui.vertical_centered(|ui| {
+                                ui.label(
+                                    RichText::new(texts.get("restaurant_kitchen_empty"))
+                                        .strong()
+                                        .color(theme.palette.text),
+                                );
+                                ui.label(
+                                    RichText::new(texts.get("restaurant_kitchen_empty_hint"))
+                                        .size(FONT_SMALL)
+                                        .color(theme.palette.text_muted),
+                                );
+                            });
                         });
                     }
-                    ui.label(format!(
-                        "{}: {}",
-                        texts.get("restaurant_total"),
-                        money(order.total_cents, &currency)
-                    ));
-                    ui.label(format!(
-                        "{}: {}",
-                        texts.get("restaurant_per_person"),
-                        money(
-                            (order.total_cents + state.tip_cents.max(0)) / state.split_count.max(1),
-                            &currency
-                        )
-                    ));
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(texts.get("restaurant_payment"));
-                        egui::ComboBox::from_id_source("restaurant-payment")
-                            .selected_text(state.payment_method.clone())
-                            .show_ui(ui, |ui| {
-                                for method in ["cash", "card", "nfc"] {
-                                    ui.selectable_value(
-                                        &mut state.payment_method,
-                                        method.into(),
-                                        method,
+                }
+                RestaurantView::Menu => {
+                    crate::components::card(ui, theme, |ui| {
+                        // The subtitle is long; inside a horizontal row a plain `vertical` would
+                        // never wrap and would widen the whole page past a phone sheet.
+                        let head_width = (ui.available_width() - 210.0).max(140.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(head_width, 0.0),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                    ui.set_max_width(head_width);
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{} ({})",
+                                            texts.get("restaurant_menu_title"),
+                                            state.menu.len()
+                                        ))
+                                        .strong()
+                                        .color(theme.palette.text),
+                                    );
+                                    ui.label(
+                                        RichText::new(texts.get("restaurant_menu_subtitle"))
+                                            .size(FONT_SMALL)
+                                            .color(theme.palette.text_muted),
+                                    );
+                                },
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if button_with_id(
+                                        ui,
+                                        theme,
+                                        focus,
+                                        control_id("restaurant-add-dish"),
+                                        texts.get("restaurant_add_dish"),
+                                        ButtonVariant::Warning,
+                                    )
+                                    .activated
+                                    {
+                                        new_dish = true;
+                                    }
+                                },
+                            );
+                        });
+                        ui.add_space(8.0);
+                        menu_filter_row(ui, theme, texts, state, &mut category);
+                        ui.add_space(8.0);
+                        let dishes = state.filtered_menu();
+                        if dishes.is_empty() {
+                            ui.label(
+                                RichText::new(texts.get("restaurant_menu_empty"))
+                                    .size(FONT_SMALL)
+                                    .color(theme.palette.text_muted),
+                            );
+                        }
+                        for dish in dishes {
+                            let line = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), 1.0),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().rect_filled(line.0, 0.0, theme.palette.border);
+                            // On a phone sheet the name, the badge, the price and three
+                            // actions do not fit next to each other, so the row stacks.
+                            let narrow = ui.available_width() < 560.0;
+                            // A `vertical` inside a horizontal row sees infinite width, so its
+                            // labels never wrap and the row grows past the panel. The text block
+                            // gets an explicit width instead.
+                            // Price and actions keep fixed columns on a wide row, so the price
+                            // sits next to the buttons instead of floating in the middle.
+                            let actions_width = if narrow { 0.0 } else { 236.0 };
+                            let price_width = if narrow { 0.0 } else { 112.0 };
+                            // Tile, text, price and actions share the row with three gaps; the
+                            // tile is 38 px. The row used to overflow the card by ~20 px and
+                            // clipped the delete button at the right edge.
+                            let gap = ui.spacing().item_spacing.x;
+                            let text_width = (ui.available_width()
+                                - 38.0
+                                - gap * 3.0
+                                - actions_width
+                                - price_width)
+                                .max(120.0);
+                            ui.horizontal(|ui| {
+                                let (tile, _) = ui.allocate_exact_size(
+                                    egui::vec2(38.0, 38.0),
+                                    egui::Sense::hover(),
+                                );
+                                ui.painter().rect_filled(
+                                    tile,
+                                    egui::Rounding::same(10.0),
+                                    theme.palette.surface_muted,
+                                );
+                                ui.painter().text(
+                                    tile.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    monogram(&dish.name),
+                                    egui::FontId::proportional(15.0),
+                                    theme.palette.text,
+                                );
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(text_width, 0.0),
+                                    egui::Layout::top_down(egui::Align::Min),
+                                    |ui| {
+                                        ui.set_min_width(text_width);
+                                        ui.set_max_width(text_width);
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.label(
+                                                RichText::new(&dish.name)
+                                                    .strong()
+                                                    .color(theme.palette.text),
+                                            );
+                                            badge(
+                                                ui,
+                                                theme,
+                                                texts.get(category_key(&dish.category)),
+                                                Tone::Neutral,
+                                            );
+                                        });
+                                        ui.label(
+                                            RichText::new(&dish.ingredients)
+                                                .size(FONT_SMALL)
+                                                .color(theme.palette.text_muted),
+                                        );
+                                        if narrow {
+                                            ui.horizontal_wrapped(|ui| {
+                                                dish_price(ui, theme, texts, &dish, &currency);
+                                                dish_row_actions(
+                                                    ui,
+                                                    theme,
+                                                    texts,
+                                                    focus,
+                                                    &dish,
+                                                    &mut request_delete,
+                                                    &mut edit_dish,
+                                                    &mut toggle_available,
+                                                );
+                                            });
+                                        }
+                                    },
+                                );
+                                if !narrow {
+                                    ui.allocate_ui_with_layout(
+                                        egui::vec2(price_width, 0.0),
+                                        egui::Layout::top_down(egui::Align::Max),
+                                        |ui| {
+                                            ui.set_min_width(price_width);
+                                            ui.set_max_width(price_width);
+                                            dish_price(ui, theme, texts, &dish, &currency);
+                                        },
+                                    );
+                                    ui.allocate_ui_with_layout(
+                                        egui::vec2(actions_width, 0.0),
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            ui.set_min_width(actions_width);
+                                            dish_row_actions(
+                                                ui,
+                                                theme,
+                                                texts,
+                                                focus,
+                                                &dish,
+                                                &mut request_delete,
+                                                &mut edit_dish,
+                                                &mut toggle_available,
+                                            );
+                                        },
                                     );
                                 }
                             });
-                        ui.label(texts.get("restaurant_tip_cents"));
-                        ui.add(
-                            egui::DragValue::new(&mut state.tip_cents).clamp_range(0..=10_000_000),
-                        );
-                        ui.label(texts.get("restaurant_split_count"));
-                        ui.add(egui::DragValue::new(&mut state.split_count).clamp_range(1..=50));
-                        if state.payment_method == "cash" {
-                            ui.label(texts.get("restaurant_cash_given"));
-                            ui.add(
-                                egui::DragValue::new(&mut state.cash_given_cents)
-                                    .clamp_range(0..=100_000_000),
-                            );
+                            ui.add_space(6.0);
                         }
                     });
-                    ui.checkbox(&mut state.hospitality, texts.get("restaurant_hospitality"));
-                    if state.hospitality {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(texts.get("restaurant_host"));
-                            ui.text_edit_singleline(&mut state.hospitality_host);
-                            ui.label(texts.get("restaurant_occasion"));
-                            ui.text_edit_singleline(&mut state.hospitality_occasion);
-                            ui.label(texts.get("restaurant_guests"));
-                            ui.text_edit_singleline(&mut state.hospitality_guests);
-                        });
-                    }
-                    if button(
-                        ui,
-                        theme,
-                        focus,
-                        texts.get("restaurant_checkout"),
-                        ButtonVariant::Primary,
-                    )
-                    .activated
-                    {
-                        match state.checkout(store, order.id, now) {
-                            Ok(_) => {}
-                            Err(e) => state.error = Some(e.to_string()),
-                        }
-                    }
-                } else {
-                    ui.label(texts.get("restaurant_no_order"));
                 }
-                ui.separator();
-                ui.heading(texts.get("restaurant_quick_menu"));
-                ui.horizontal_wrapped(|ui| {
-                    let label = ui.label(texts.get("restaurant_search"));
-                    // Same narrow row as the menu tab: the field ends where the panel ends.
-                    let width =
-                        (ui.available_width() - label.rect.width() - ui.spacing().item_spacing.x)
-                            .max(120.0);
-                    ui.add(egui::TextEdit::singleline(&mut state.query).desired_width(width));
-                    egui::ComboBox::from_id_source("restaurant-quick-category")
-                        .selected_text(if state.category_filter == "all" {
-                            texts.get("restaurant_all").to_string()
-                        } else {
-                            state.category_filter.clone()
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut state.category_filter,
-                                "all".to_string(),
-                                texts.get("restaurant_all"),
-                            );
-                            for category in restaurant::CATEGORIES {
-                                ui.selectable_value(
-                                    &mut state.category_filter,
-                                    category.to_string(),
-                                    category,
-                                );
-                            }
-                        });
-                });
-                ui.horizontal_wrapped(|ui| {
-                    for dish in state
-                        .menu
-                        .iter()
-                        .filter(|d| {
-                            d.is_available
-                                && (state.query.is_empty()
-                                    || d.name.to_lowercase().contains(&state.query.to_lowercase()))
-                                && (state.category_filter == "all"
-                                    || d.category == state.category_filter)
-                        })
-                        .cloned()
-                        .collect::<Vec<_>>()
-                    {
-                        if ui
-                            .button(format!(
-                                "{} {} · {}",
-                                dish.emoji,
-                                dish.name,
-                                money(dish.gross().cents(), &currency)
-                            ))
-                            .clicked()
-                        {
-                            if let Err(e) = state.add_item(store, dish.id, now) {
-                                state.error = Some(e.to_string());
-                            }
-                        }
-                    }
-                });
-            }
-            RestaurantView::Kitchen => {
-                let orders: Vec<_> = state
-                    .orders
-                    .iter()
-                    .filter(|o| o.status != "paid")
-                    .cloned()
-                    .collect();
-                for order in &orders {
+                RestaurantView::History => {
                     crate::components::card(ui, theme, |ui| {
-                        ui.heading(&order.table_number);
-                        ui.label(format!(
-                            "{}: {}",
-                            texts.get("restaurant_server"),
-                            order.server_name
-                        ));
-                        for item in &order.items {
-                            ui.label(format!("{} ×{} {}", item.name, item.qty, item.notes));
-                        }
-                        ui.horizontal_wrapped(|ui| {
-                            for (status, key) in [
-                                ("ordered", "restaurant_status_ordered"),
-                                ("preparing", "restaurant_status_preparing"),
-                                ("ready", "restaurant_status_ready"),
-                                ("served", "restaurant_status_served"),
-                            ] {
-                                if button(
-                                    ui,
-                                    theme,
-                                    focus,
-                                    texts.get(key),
-                                    ButtonVariant::Secondary,
-                                )
-                                .activated
-                                {
-                                    if let Err(e) = state.set_status(store, order.id, status, now) {
-                                        state.error = Some(e.to_string());
-                                    }
-                                }
-                            }
-                        });
-                    });
-                }
-                if orders.is_empty() {
-                    ui.label(texts.get("restaurant_kitchen_empty"));
-                }
-            }
-            RestaurantView::Menu => {
-                ui.horizontal_wrapped(|ui| {
-                    let label = ui.label(texts.get("restaurant_search"));
-                    // A default-width field next to the label ended at x 448 in the phone panel;
-                    // it takes the space that is left of the label instead.
-                    let width =
-                        (ui.available_width() - label.rect.width() - ui.spacing().item_spacing.x)
-                            .max(120.0);
-                    ui.add(egui::TextEdit::singleline(&mut state.query).desired_width(width));
-                    let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
-                    if narrow {
-                        ui.end_row();
-                    }
-                    egui::ComboBox::from_id_source("restaurant-menu-category")
-                        .selected_text(if state.category_filter == "all" {
-                            texts.get("restaurant_all").to_string()
-                        } else {
-                            state.category_filter.clone()
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut state.category_filter,
-                                "all".to_string(),
-                                texts.get("restaurant_all"),
-                            );
-                            for category in restaurant::CATEGORIES {
-                                ui.selectable_value(
-                                    &mut state.category_filter,
-                                    category.to_string(),
-                                    category,
-                                );
-                            }
-                        });
-                });
-                let mut save_dish = false;
-                let mut cancel_dish = false;
-                if let Some(dish) = state.dish_draft.as_mut() {
-                    crate::components::card(ui, theme, |ui| {
-                        ui.heading(texts.get("restaurant_dish_editor"));
-                        if ui.available_width() < crate::components::FORM_STACK_WIDTH {
-                            // Label and control side by side reached 516 px; the phone stacks them.
-                            ui.label(texts.get("restaurant_name"));
-                            ui.text_edit_singleline(&mut dish.name);
-                            ui.label(texts.get("restaurant_category"));
-                            egui::ComboBox::from_id_source("restaurant-dish-cat")
-                                .selected_text(dish.category.clone())
-                                .show_ui(ui, |ui| {
-                                    for cat in restaurant::CATEGORIES {
-                                        ui.selectable_value(&mut dish.category, cat.into(), cat);
-                                    }
-                                });
-                            ui.label(texts.get("restaurant_price_cents"));
-                            ui.add(
-                                egui::DragValue::new(&mut dish.price_cents)
-                                    .clamp_range(0..=100_000_000),
-                            );
-                            ui.label(texts.get("restaurant_tax_bp"));
-                            ui.add(
-                                egui::DragValue::new(&mut dish.tax_rate_bp).clamp_range(0..=10_000),
-                            );
-                            ui.label(texts.get("restaurant_ingredients"));
-                            ui.text_edit_singleline(&mut dish.ingredients);
-                            ui.label(texts.get("restaurant_allergens"));
-                            let mut allergens = dish.allergens.join(", ");
-                            if ui.text_edit_singleline(&mut allergens).changed() {
-                                dish.allergens = allergens
-                                    .split(',')
-                                    .map(|value| value.trim().to_string())
-                                    .filter(|value| !value.is_empty())
-                                    .collect();
-                            }
-                            ui.label(texts.get("restaurant_prep"));
-                            ui.add(
-                                egui::DragValue::new(&mut dish.prep_time_minutes)
-                                    .clamp_range(0..=600),
-                            );
-                            ui.checkbox(&mut dish.is_available, texts.get("restaurant_available"));
-                        } else {
-                            egui::Grid::new("restaurant-dish-form")
-                                .num_columns(2)
-                                .show(ui, |ui| {
-                                    ui.label(texts.get("restaurant_name"));
-                                    ui.text_edit_singleline(&mut dish.name);
-                                    ui.end_row();
-                                    ui.label(texts.get("restaurant_category"));
-                                    egui::ComboBox::from_id_source("restaurant-dish-cat")
-                                        .selected_text(dish.category.clone())
-                                        .show_ui(ui, |ui| {
-                                            for cat in restaurant::CATEGORIES {
-                                                ui.selectable_value(
-                                                    &mut dish.category,
-                                                    cat.into(),
-                                                    cat,
-                                                );
-                                            }
-                                        });
-                                    ui.end_row();
-                                    ui.label(texts.get("restaurant_price_cents"));
-                                    ui.add(
-                                        egui::DragValue::new(&mut dish.price_cents)
-                                            .clamp_range(0..=100_000_000),
-                                    );
-                                    ui.end_row();
-                                    ui.label(texts.get("restaurant_tax_bp"));
-                                    ui.add(
-                                        egui::DragValue::new(&mut dish.tax_rate_bp)
-                                            .clamp_range(0..=10_000),
-                                    );
-                                    ui.end_row();
-                                    ui.label(texts.get("restaurant_ingredients"));
-                                    ui.text_edit_singleline(&mut dish.ingredients);
-                                    ui.end_row();
-                                    ui.label(texts.get("restaurant_allergens"));
-                                    let mut allergens = dish.allergens.join(", ");
-                                    if ui.text_edit_singleline(&mut allergens).changed() {
-                                        dish.allergens = allergens
-                                            .split(',')
-                                            .map(|value| value.trim().to_string())
-                                            .filter(|value| !value.is_empty())
-                                            .collect();
-                                    }
-                                    ui.end_row();
-                                    ui.label(texts.get("restaurant_prep"));
-                                    ui.add(
-                                        egui::DragValue::new(&mut dish.prep_time_minutes)
-                                            .clamp_range(0..=600),
-                                    );
-                                    ui.end_row();
-                                    ui.label(texts.get("restaurant_available"));
-                                    ui.checkbox(&mut dish.is_available, "");
-                                    ui.end_row();
-                                });
-                        }
-                        ui.horizontal_wrapped(|ui| {
-                            if button(
-                                ui,
-                                theme,
-                                focus,
-                                texts.get("restaurant_save"),
-                                ButtonVariant::Primary,
-                            )
-                            .activated
-                            {
-                                save_dish = true;
-                            }
-                            if button(
-                                ui,
-                                theme,
-                                focus,
-                                texts.get("restaurant_cancel"),
-                                ButtonVariant::Ghost,
-                            )
-                            .activated
-                            {
-                                cancel_dish = true;
-                            }
-                        });
-                    });
-                }
-                if save_dish {
-                    if let Err(error) = state.save_dish(store) {
-                        state.error = Some(error.to_string());
-                    }
-                }
-                if cancel_dish {
-                    state.dish_draft = None;
-                }
-                let dishes: Vec<_> = state
-                    .menu
-                    .iter()
-                    .filter(|d| {
-                        (state.query.is_empty()
-                            || d.name.to_lowercase().contains(&state.query.to_lowercase())
-                            || d.ingredients
-                                .to_lowercase()
-                                .contains(&state.query.to_lowercase()))
-                            && (state.category_filter == "all"
-                                || d.category == state.category_filter)
-                    })
-                    .cloned()
-                    .collect();
-                for dish in dishes {
-                    // The name, price and three actions in one wrapped row scrolled the menu
-                    // sideways on the phone; the actions get their own wrapping line.
-                    ui.label(
-                        RichText::new(format!(
-                            "{} {} · {}",
-                            dish.emoji,
-                            dish.name,
-                            money(dish.gross().cents(), &currency)
-                        ))
-                        .strong(),
-                    );
-                    ui.horizontal_wrapped(|ui| {
-                        if ui
-                            .button(if dish.is_available {
-                                texts.get("restaurant_available")
-                            } else {
-                                texts.get("restaurant_unavailable")
-                            })
-                            .clicked()
-                        {
-                            let mut changed = dish.clone();
-                            changed.is_available = !changed.is_available;
-                            if let Err(e) = store.update_restaurant_menu_item(&changed) {
-                                state.error = Some(e.to_string());
-                            } else {
-                                let _ = state.refresh(store);
-                            }
-                        }
-                        if button(
-                            ui,
-                            theme,
-                            focus,
-                            texts.get("restaurant_edit"),
-                            ButtonVariant::Secondary,
-                        )
-                        .activated
-                        {
-                            state.edit_dish(dish.id);
-                        }
-                        if button(
-                            ui,
-                            theme,
-                            focus,
-                            texts.get("restaurant_delete"),
-                            ButtonVariant::Danger,
-                        )
-                        .activated
-                        {
-                            if let Err(e) = state.delete_dish(store, dish.id) {
-                                state.error = Some(e.to_string());
-                            }
-                        }
-                    });
-                    ui.add_space(4.0);
-                }
-            }
-            RestaurantView::History => {
-                let mut paid: Vec<_> = state
-                    .orders
-                    .iter()
-                    .filter(|o| o.status == "paid")
-                    .cloned()
-                    .collect();
-                paid.sort_by_key(|o| std::cmp::Reverse(o.paid_at.unwrap_or(o.opened_at)));
-                for order in paid {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(format!(
-                            "{} · {} · {} · {}",
-                            order.table_number,
-                            order.receipt_number.as_deref().unwrap_or("—"),
-                            order.payment_method.as_deref().unwrap_or("—"),
-                            money(order.total_cents + order.tip_cents, &currency)
-                        ));
                         ui.label(
-                            RichText::new(texts.get("restaurant_paid"))
-                                .size(FONT_SMALL)
-                                .color(theme.palette.success),
+                            RichText::new(texts.get("restaurant_history_title"))
+                                .strong()
+                                .color(theme.palette.text),
                         );
+                        ui.label(
+                            RichText::new(texts.get("restaurant_history_subtitle"))
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                        );
+                        ui.add_space(8.0);
+                        let mut paid: Vec<TableOrder> = state
+                            .orders
+                            .iter()
+                            .filter(|o| o.status == "paid")
+                            .cloned()
+                            .collect();
+                        paid.sort_by_key(|o| std::cmp::Reverse(o.paid_at.unwrap_or(o.opened_at)));
+                        if paid.is_empty() {
+                            ui.label(
+                                RichText::new(texts.get("restaurant_history_empty"))
+                                    .size(FONT_SMALL)
+                                    .color(theme.palette.text_muted),
+                            );
+                        }
+                        for order in paid {
+                            let line = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), 1.0),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().rect_filled(line.0, 0.0, theme.palette.border);
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(&order.table_number)
+                                                .strong()
+                                                .color(theme.palette.text),
+                                        );
+                                        badge(
+                                            ui,
+                                            theme,
+                                            &format!(
+                                                "{} ({})",
+                                                texts.get("restaurant_paid"),
+                                                texts.get(payment_key(
+                                                    order.payment_method.as_deref()
+                                                ))
+                                            ),
+                                            Tone::Success,
+                                        );
+                                    });
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{} · {} {}",
+                                            order
+                                                .paid_at
+                                                .map(socdof_core::date::format_iso8601)
+                                                .unwrap_or_default(),
+                                            order.items.len(),
+                                            texts.get("restaurant_positions")
+                                        ))
+                                        .size(FONT_SMALL)
+                                        .color(theme.palette.text_muted),
+                                    );
+                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if icon_button_with_id(
+                                            ui,
+                                            theme,
+                                            focus,
+                                            control_id(&format!("restaurant-receipt-{}", order.id)),
+                                            crate::icons::Icon::Receipt,
+                                            texts.get("restaurant_view_receipt"),
+                                        )
+                                        .activated
+                                        {
+                                            open_receipt = Some(order.id);
+                                        }
+                                        ui.label(
+                                            RichText::new(money(
+                                                order.total_cents + order.tip_cents,
+                                                &currency,
+                                            ))
+                                            .strong()
+                                            .color(theme.palette.text),
+                                        );
+                                    },
+                                );
+                            });
+                            ui.add_space(6.0);
+                        }
                     });
-                }
-                if !state.orders.iter().any(|o| o.status == "paid") {
-                    ui.label(texts.get("restaurant_history_empty"));
                 }
             }
-        }
+        });
 
-        let mut show_z_report = state.z_report_open;
-        #[cfg(feature = "dialogs")]
-        let mut print_z_report = false;
-        egui::Window::new(texts.get("restaurant_z_report"))
-            .open(&mut show_z_report)
-            .collapsible(false)
-            .resizable(false)
-            .show(ctx, |ui| {
-                for (label, value) in [
-                    (
-                        "restaurant_kpi_today_orders",
-                        daily_report.receipts.to_string(),
-                    ),
-                    (
-                        "restaurant_kpi_cash",
-                        money(daily_report.cash_cents, &currency),
-                    ),
-                    (
-                        "restaurant_kpi_card",
-                        money(daily_report.card_cents, &currency),
-                    ),
-                    (
-                        "restaurant_kpi_tax",
-                        money(daily_report.tax_cents, &currency),
-                    ),
-                    (
-                        "restaurant_kpi_revenue",
-                        money(daily_report.gross_cents, &currency),
-                    ),
-                ] {
+    // ---- dialogs -----------------------------------------------------------
+    // Every restaurant dialog dims the page behind it; the bill dialog used to sit on top of the
+    // cart card with the card's text showing through its edge.
+    if state.dish_draft.is_some()
+        || state.bill_open
+        || state.receipt.is_some()
+        || state.z_report_open
+        || state.confirm.is_some()
+    {
+        crate::components::modal_scrim(ctx);
+    }
+    // The panel, not the free space: in a narrow phone sheet `available_width` can report the whole
+    // desktop and the dialog then grows past the right edge.
+    let dialog_width = (ui.max_rect().width() - 32.0).clamp(240.0, 460.0);
+    let dialog_area = ui.max_rect();
+    let dialog_pos = egui::pos2(
+        dialog_area.left() + ((dialog_area.width() - dialog_width) * 0.5).max(8.0),
+        dialog_area.top() + ((dialog_area.height() - 600.0) * 0.5).max(12.0),
+    );
+    if let Some(dish) = state.dish_draft.as_mut() {
+        egui::Window::new(if state.dish_is_new {
+            texts.get("restaurant_new_dish")
+        } else {
+            texts.get("restaurant_dish_editor")
+        })
+        .collapsible(false)
+        .resizable(false)
+        .fixed_pos(dialog_pos)
+        .default_width(dialog_width)
+        .show(ctx, |ui| {
+            ui.set_max_width(dialog_width);
+            // The label column and the grid spacing take about 150 px; the rest belongs to the
+            // fields, so they stop inside the window padding instead of running past the border.
+            ui.spacing_mut().text_edit_width = (ui.available_width() - 158.0).max(80.0);
+            ui.label(
+                RichText::new(texts.get("restaurant_dish_hint"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            ui.add_space(6.0);
+            egui::Grid::new("restaurant-dish-form")
+                .num_columns(2)
+                .spacing([10.0, 8.0])
+                .show(ui, |ui| {
+                    ui.label(texts.get("restaurant_name"));
+                    ui.text_edit_singleline(&mut dish.name);
+                    ui.end_row();
+                    ui.label(texts.get("restaurant_category"));
+                    egui::ComboBox::from_id_source("restaurant-dish-cat")
+                        .selected_text(texts.get(category_key(&dish.category)))
+                        .show_ui(ui, |ui| {
+                            for cat in restaurant::CATEGORIES {
+                                ui.selectable_value(
+                                    &mut dish.category,
+                                    cat.to_string(),
+                                    texts.get(category_key(cat)),
+                                );
+                            }
+                        });
+                    ui.end_row();
+                    ui.label(texts.get("restaurant_price_cents"));
                     ui.horizontal(|ui| {
-                        ui.label(texts.get(label));
-                        ui.label(value);
+                        ui.add(
+                            egui::DragValue::new(&mut dish.price_cents)
+                                .clamp_range(0..=100_000_000),
+                        );
+                        ui.label(
+                            RichText::new(money(dish.price_cents, &currency))
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                        );
                     });
-                }
-                #[cfg(feature = "dialogs")]
-                if button(
+                    ui.end_row();
+                    ui.label(texts.get("restaurant_tax_bp"));
+                    egui::ComboBox::from_id_source("restaurant-dish-tax")
+                        .selected_text(format!("{:.0} %", dish.tax_rate_bp as f64 / 100.0))
+                        .show_ui(ui, |ui| {
+                            for rate in [700_i64, 1_900] {
+                                ui.selectable_value(
+                                    &mut dish.tax_rate_bp,
+                                    rate,
+                                    format!("{:.0} %", rate as f64 / 100.0),
+                                );
+                            }
+                        });
+                    ui.end_row();
+                    ui.label(texts.get("restaurant_ingredients"));
+                    ui.text_edit_singleline(&mut dish.ingredients);
+                    ui.end_row();
+                    ui.label(texts.get("restaurant_allergens"));
+                    let mut allergens = dish.allergens.join(", ");
+                    if ui.text_edit_singleline(&mut allergens).changed() {
+                        dish.allergens = allergens
+                            .split(',')
+                            .map(|value| value.trim().to_string())
+                            .filter(|value| !value.is_empty())
+                            .collect();
+                    }
+                    ui.end_row();
+                    ui.label(texts.get("restaurant_prep"));
+                    ui.add(egui::DragValue::new(&mut dish.prep_time_minutes).clamp_range(0..=600));
+                    ui.end_row();
+                    ui.label(texts.get("restaurant_available"));
+                    ui.checkbox(&mut dish.is_available, "");
+                    ui.end_row();
+                });
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if button_with_id(
                     ui,
                     theme,
                     focus,
-                    texts.get("pos_print_receipt"),
-                    ButtonVariant::Primary,
+                    control_id("restaurant-dish-save"),
+                    texts.get("restaurant_save"),
+                    ButtonVariant::Warning,
                 )
                 .activated
                 {
-                    print_z_report = true;
+                    save_dish = true;
+                }
+                if button_with_id(
+                    ui,
+                    theme,
+                    focus,
+                    control_id("restaurant-dish-cancel"),
+                    texts.get("restaurant_cancel"),
+                    ButtonVariant::Ghost,
+                )
+                .activated
+                {
+                    cancel_dish = true;
                 }
             });
-        state.z_report_open = show_z_report;
-        #[cfg(feature = "dialogs")]
-        if print_z_report {
-            let date = socdof_core::date::format_iso8601(now)
-                .get(..10)
-                .unwrap_or("today")
-                .to_string();
-            let body = [
-                format!(
-                    "{}: {}",
-                    texts.get("restaurant_kpi_today_orders"),
-                    daily_report.receipts
-                ),
-                format!(
-                    "{}: {}",
-                    texts.get("restaurant_kpi_cash"),
-                    money(daily_report.cash_cents, &currency)
-                ),
-                format!(
-                    "{}: {}",
-                    texts.get("restaurant_kpi_card"),
-                    money(daily_report.card_cents, &currency)
-                ),
-                format!(
-                    "{}: {}",
-                    texts.get("restaurant_kpi_tax"),
-                    money(daily_report.tax_cents, &currency)
-                ),
-                format!(
-                    "{}: {}",
-                    texts.get("restaurant_kpi_revenue"),
-                    money(daily_report.gross_cents, &currency)
-                ),
-            ]
-            .join("\n");
-            let file_name = format!("Restaurant_Z_Report_{date}.pdf");
-            if let Some(path) = rfd::FileDialog::new()
-                .set_file_name(&file_name)
-                .add_filter("PDF", &["pdf"])
-                .save_file()
-            {
-                match crate::textwerk_io::write_pdf(&path, texts.get("restaurant_z_report"), &body)
-                {
-                    Ok(()) => {
-                        state.status = Some("restaurant_z_report_saved".into());
-                        state.error = None;
+        });
+    }
+
+    if state.bill_open {
+        if let Some(order) = state.active_order().cloned() {
+            egui::Window::new(texts.get("restaurant_checkout"))
+                .collapsible(false)
+                .resizable(false)
+                .fixed_pos(dialog_pos)
+                .default_width(dialog_width.min(400.0))
+                .show(ctx, |ui| {
+                    ui.set_max_width(dialog_width.min(400.0));
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "{} {}",
+                                texts.get("restaurant_bill_for"),
+                                order.table_number
+                            ))
+                            .strong()
+                            .color(theme.palette.text),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(money(order.total_cents, &currency))
+                                    .strong()
+                                    .color(theme.palette.warning),
+                            );
+                        });
+                    });
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(texts.get("restaurant_payment"))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                    ui.horizontal(|ui| {
+                        for method in ["cash", "card", "nfc"] {
+                            if select_chip(
+                                ui,
+                                theme,
+                                texts.get(payment_key(Some(method))),
+                                state.payment_method == method,
+                                &format!("restaurant-pay-{method}"),
+                            ) {
+                                state.payment_method = method.to_string();
+                            }
+                        }
+                    });
+                    ui.add_space(6.0);
+                    egui::Grid::new("restaurant-bill-grid")
+                        .num_columns(2)
+                        .spacing([10.0, 8.0])
+                        .show(ui, |ui| {
+                            ui.label(texts.get("restaurant_tip_cents"));
+                            ui.add(
+                                egui::DragValue::new(&mut state.tip_cents)
+                                    .clamp_range(0..=10_000_000),
+                            );
+                            ui.end_row();
+                            ui.label(texts.get("restaurant_split_count"));
+                            ui.add(
+                                egui::DragValue::new(&mut state.split_count).clamp_range(1..=50),
+                            );
+                            ui.end_row();
+                            if state.payment_method == "cash" {
+                                ui.label(texts.get("restaurant_cash_given"));
+                                ui.add(
+                                    egui::DragValue::new(&mut state.cash_given_cents)
+                                        .clamp_range(0..=100_000_000),
+                                );
+                                ui.end_row();
+                            }
+                            ui.label(texts.get("restaurant_per_person"));
+                            ui.label(money(
+                                (order.total_cents + state.tip_cents.max(0))
+                                    / state.split_count.max(1),
+                                &currency,
+                            ));
+                            ui.end_row();
+                            ui.label(texts.get("restaurant_change"));
+                            ui.label(money(
+                                (state.cash_given_cents
+                                    - order.total_cents
+                                    - state.tip_cents.max(0))
+                                .max(0),
+                                &currency,
+                            ));
+                            ui.end_row();
+                        });
+                    ui.checkbox(&mut state.hospitality, texts.get("restaurant_hospitality"));
+                    if state.hospitality {
+                        egui::Grid::new("restaurant-hospitality")
+                            .num_columns(2)
+                            .spacing([10.0, 8.0])
+                            .show(ui, |ui| {
+                                ui.label(texts.get("restaurant_host"));
+                                ui.text_edit_singleline(&mut state.hospitality_host);
+                                ui.end_row();
+                                ui.label(texts.get("restaurant_occasion"));
+                                ui.text_edit_singleline(&mut state.hospitality_occasion);
+                                ui.end_row();
+                                ui.label(texts.get("restaurant_guests"));
+                                ui.text_edit_singleline(&mut state.hospitality_guests);
+                                ui.end_row();
+                            });
                     }
-                    Err(error) => state.error = Some(error.to_string()),
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if button_with_id(
+                            ui,
+                            theme,
+                            focus,
+                            control_id("restaurant-bill-finalize"),
+                            texts.get("restaurant_checkout"),
+                            ButtonVariant::Warning,
+                        )
+                        .activated
+                        {
+                            finalize = Some(order.id);
+                        }
+                        if button_with_id(
+                            ui,
+                            theme,
+                            focus,
+                            control_id("restaurant-bill-cancel"),
+                            texts.get("restaurant_cancel"),
+                            ButtonVariant::Ghost,
+                        )
+                        .activated
+                        {
+                            close_bill = true;
+                        }
+                    });
+                });
+        }
+    }
+    if let Some(id) = state.receipt {
+        if let Some(order) = state.orders.iter().find(|order| order.id == id).cloned() {
+            egui::Window::new(texts.get("restaurant_view_receipt"))
+                .collapsible(false)
+                .resizable(false)
+                .fixed_pos(dialog_pos)
+                .default_width(340.0)
+                .show(ctx, |ui| {
+                    ui.set_max_width(340.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "{} · {}",
+                            order.table_number,
+                            order.receipt_number.as_deref().unwrap_or("—")
+                        ))
+                        .strong()
+                        .color(theme.palette.text),
+                    );
+                    for item in &order.items {
+                        ui.horizontal(|ui| {
+                            ui.label(format!("{} × {}", item.qty, item.name));
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.label(money(item.gross().cents(), &currency));
+                                },
+                            );
+                        });
+                    }
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        ui.label(texts.get("restaurant_total"));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(money(
+                                    order.total_cents + order.tip_cents,
+                                    &currency,
+                                ))
+                                .strong()
+                                .color(theme.palette.text),
+                            );
+                        });
+                    });
+                    ui.add_space(8.0);
+                    if button_with_id(
+                        ui,
+                        theme,
+                        focus,
+                        control_id("restaurant-receipt-close"),
+                        texts.get("restaurant_cancel"),
+                        ButtonVariant::Secondary,
+                    )
+                    .activated
+                    {
+                        close_receipt = true;
+                    }
+                });
+        }
+    }
+
+    if let Some(confirm) = state.confirm {
+        let (title, message) = match confirm {
+            ConfirmAction::Dish(_) => (
+                texts.get("restaurant_delete"),
+                texts.get("restaurant_dish_delete_confirm"),
+            ),
+            ConfirmAction::CancelOrder(_) => (
+                texts.get("restaurant_cancel_order"),
+                texts.get("restaurant_cancel_confirm"),
+            ),
+        };
+        egui::Window::new(title)
+            .collapsible(false)
+            .resizable(false)
+            .fixed_pos(dialog_pos)
+            .default_width(320.0)
+            .show(ctx, |ui| {
+                ui.set_max_width(320.0);
+                ui.label(message);
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if button_with_id(
+                        ui,
+                        theme,
+                        focus,
+                        control_id("restaurant-confirm-yes"),
+                        texts.get("restaurant_delete"),
+                        ButtonVariant::Danger,
+                    )
+                    .activated
+                    {
+                        confirm_yes = true;
+                    }
+                    if button_with_id(
+                        ui,
+                        theme,
+                        focus,
+                        control_id("restaurant-confirm-no"),
+                        texts.get("restaurant_cancel"),
+                        ButtonVariant::Ghost,
+                    )
+                    .activated
+                    {
+                        confirm_no = true;
+                    }
+                });
+            });
+    }
+
+    if state.z_report_open {
+        egui::Window::new(texts.get("restaurant_z_report"))
+            .collapsible(false)
+            .resizable(false)
+            .fixed_pos(dialog_pos)
+            .default_width(340.0)
+            .show(ctx, |ui| {
+                ui.set_max_width(340.0);
+                for (key, value) in [
+                    ("restaurant_kpi_today_orders", daily.receipts.to_string()),
+                    ("restaurant_kpi_cash", money(daily.cash_cents, &currency)),
+                    ("restaurant_kpi_card", money(daily.card_cents, &currency)),
+                    ("restaurant_kpi_tax", money(daily.tax_cents, &currency)),
+                    (
+                        "restaurant_kpi_revenue",
+                        money(daily.gross_cents, &currency),
+                    ),
+                ] {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(texts.get(key))
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(RichText::new(value).strong());
+                        });
+                    });
                 }
+                ui.add_space(8.0);
+                if button_with_id(
+                    ui,
+                    theme,
+                    focus,
+                    control_id("restaurant-z-close"),
+                    texts.get("restaurant_cancel"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    close_z = true;
+                }
+            });
+    }
+
+    // ---- apply -------------------------------------------------------------
+    if open_z {
+        state.z_report_open = true;
+    }
+    if close_z {
+        state.z_report_open = false;
+    }
+    if new_dish {
+        state.start_new_dish(now);
+    }
+    if let Some(name) = select_table {
+        state.selected_table = name;
+    }
+    if let Some(area) = area {
+        state.area_filter = area;
+    }
+    if let Some(category) = category {
+        state.category_filter = category;
+    }
+    if let Some(id) = add_to_order {
+        if let Err(error) = state.add_item(store, id, now) {
+            state.error = Some(error.to_string());
+        }
+    }
+    if let Some((order, item, qty)) = quantity {
+        if let Err(error) = state.set_quantity(store, order, item, qty, now) {
+            state.error = Some(error.to_string());
+        }
+    }
+    if let Some((order, item, note)) = notes {
+        if let Err(error) = state.set_notes(store, order, item, &note, now) {
+            state.error = Some(error.to_string());
+        }
+    }
+    if let Some(id) = send_kitchen {
+        if let Err(error) = state.set_status(store, id, "preparing", now) {
+            state.error = Some(error.to_string());
+        }
+    }
+    if let Some(id) = cancel_order {
+        state.confirm = Some(ConfirmAction::CancelOrder(id));
+    }
+    if let Some(id) = open_bill {
+        if let Ok(Some(order)) = store.restaurant_order(id) {
+            state.split_count = state.split_count.max(1);
+            state.cash_given_cents = state.cash_given_cents.max(order.total_cents);
+        }
+        state.bill_open = true;
+    }
+    if close_bill {
+        state.bill_open = false;
+    }
+    if let Some(id) = finalize {
+        match state.checkout(store, id, now) {
+            Ok(_) => state.bill_open = false,
+            Err(error) => state.error = Some(error.to_string()),
+        }
+    }
+    if let Some(id) = edit_dish {
+        state.edit_dish(id);
+    }
+    if let Some(id) = toggle_available {
+        if let Ok(Some(mut dish)) = store.restaurant_menu_item(id) {
+            dish.is_available = !dish.is_available;
+            if let Err(error) = store.update_restaurant_menu_item(&dish) {
+                state.error = Some(error.to_string());
+            }
+        }
+    }
+    if let Some(id) = request_delete {
+        state.confirm = Some(ConfirmAction::Dish(id));
+    }
+    if confirm_no {
+        state.confirm = None;
+    }
+    if confirm_yes {
+        match state.confirm {
+            Some(ConfirmAction::Dish(id)) => {
+                if let Err(error) = state.delete_dish(store, id) {
+                    state.error = Some(error.to_string());
+                }
+            }
+            Some(ConfirmAction::CancelOrder(id)) => {
+                if let Err(error) = state.cancel_order(store, id) {
+                    state.error = Some(error.to_string());
+                }
+            }
+            None => {}
+        }
+        state.confirm = None;
+    }
+    if save_dish {
+        match state.save_dish(store) {
+            Ok(()) => {}
+            Err(error) => state.error = Some(error.to_string()),
+        }
+    }
+    if cancel_dish {
+        state.dish_draft = None;
+    }
+    if let Some(id) = open_receipt {
+        state.receipt = Some(id);
+    }
+    if close_receipt {
+        state.receipt = None;
+    }
+    if let Some((id, status)) = status_change {
+        if let Err(error) = state.set_status(store, id, status, now) {
+            state.error = Some(error.to_string());
+        }
+    }
+}
+
+fn payment_key(method: Option<&str>) -> &'static str {
+    match method {
+        Some("card") => "restaurant_pay_card",
+        Some("nfc") => "restaurant_pay_nfc",
+        _ => "restaurant_pay_cash",
+    }
+}
+
+fn category_key(category: &str) -> &'static str {
+    match category {
+        "starters" => "restaurant_cat_starters",
+        "pizza" => "restaurant_cat_pizza",
+        "burgers" => "restaurant_cat_burgers",
+        "desserts" => "restaurant_cat_desserts",
+        "drinks" => "restaurant_cat_drinks",
+        _ => "restaurant_cat_mains",
+    }
+}
+
+fn time_of(millis: i64) -> String {
+    // `HH:MM` out of the local millisecond clock, like `toLocaleTimeString` in the reference.
+    let minutes = millis.rem_euclid(86_400_000) / 60_000;
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// Floor plan and the quick menu of the tables tab.
+#[allow(clippy::too_many_arguments)]
+fn floor_and_menu(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    state: &mut RestaurantState,
+    currency: &str,
+    with_menu: bool,
+    select_table: &mut Option<String>,
+    area: &mut Option<String>,
+    category: &mut Option<String>,
+    add_to_order: &mut Option<Uuid>,
+) {
+    ui.horizontal_wrapped(|ui| {
+        for (value, key) in [
+            ("all", "restaurant_area_all"),
+            ("indoor", "restaurant_area_indoor"),
+            ("terrace", "restaurant_area_terrace"),
+            ("bar", "restaurant_area_bar"),
+            ("togo", "restaurant_area_togo"),
+        ] {
+            if select_chip(
+                ui,
+                theme,
+                texts.get(key),
+                state.area_filter == value,
+                &format!("restaurant-area-{value}"),
+            ) {
+                *area = Some(value.to_string());
+            }
+        }
+    });
+    ui.add_space(8.0);
+    let tables = state.filtered_tables();
+    let columns = if ui.available_width() < 420.0 {
+        2
+    } else if ui.available_width() < 760.0 {
+        3
+    } else {
+        4
+    };
+    // The width must come from the section, not from the grid cell: inside a `Grid` the cell
+    // reports only the rest of its own row.
+    let spacing = 10.0;
+    let tile_width =
+        ((ui.available_width() - spacing * (columns - 1) as f32) / columns as f32).max(90.0);
+    egui::Grid::new("restaurant-floor")
+        .num_columns(columns)
+        .spacing([spacing, spacing])
+        .show(ui, |ui| {
+            for (index, table) in tables.iter().enumerate() {
+                let order = state
+                    .orders
+                    .iter()
+                    .find(|o| o.table_number == table.name && o.status != "paid");
+                if table_tile(
+                    ui,
+                    theme,
+                    texts,
+                    table,
+                    order,
+                    state.selected_table == table.name,
+                    currency,
+                    tile_width,
+                ) {
+                    *select_table = Some(table.name.clone());
+                }
+                if index % columns == columns - 1 {
+                    ui.end_row();
+                }
+            }
+        });
+    if with_menu {
+        ui.add_space(12.0);
+        quick_menu(ui, theme, texts, state, currency, category, add_to_order);
+    }
+}
+
+/// Quick picker under the floor plan: search, category chips and the dish tiles.
+fn quick_menu(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    state: &mut RestaurantState,
+    currency: &str,
+    category: &mut Option<String>,
+    add_to_order: &mut Option<Uuid>,
+) {
+    crate::components::card(ui, theme, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(format!(
+                    "{} {}",
+                    texts.get("restaurant_quick_menu"),
+                    state.selected_table
+                ))
+                .strong()
+                .color(theme.palette.text),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let width = ui.available_width().clamp(140.0, 240.0);
+                ui.add(
+                    egui::TextEdit::singleline(&mut state.query)
+                        .id(control_id("restaurant-search"))
+                        .desired_width(width)
+                        .hint_text(texts.get("restaurant_search_hint")),
+                );
+            });
+        });
+        ui.add_space(6.0);
+        menu_filter_row(ui, theme, texts, state, category);
+        ui.add_space(8.0);
+        let dishes = state.filtered_menu();
+        let columns = if ui.available_width() < 480.0 {
+            1
+        } else if ui.available_width() < 820.0 {
+            2
+        } else {
+            3
+        };
+        let tile_width =
+            ((ui.available_width() - 8.0 * (columns - 1) as f32) / columns as f32).max(110.0);
+        egui::Grid::new("restaurant-quick-grid")
+            .num_columns(columns)
+            .spacing([8.0, 8.0])
+            .show(ui, |ui| {
+                for (index, dish) in dishes.iter().enumerate() {
+                    if dish_tile(ui, theme, dish, currency, tile_width) {
+                        *add_to_order = Some(dish.id);
+                    }
+                    if index % columns == columns - 1 {
+                        ui.end_row();
+                    }
+                }
+            });
+        if dishes.is_empty() {
+            ui.label(
+                RichText::new(texts.get("restaurant_menu_empty"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+        }
+    });
+}
+
+/// Search field plus category chips, shared by the quick picker and the menu tab.
+fn menu_filter_row(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    state: &RestaurantState,
+    category: &mut Option<String>,
+) {
+    ui.horizontal_wrapped(|ui| {
+        if select_chip(
+            ui,
+            theme,
+            texts.get("restaurant_all"),
+            state.category_filter == "all",
+            "restaurant-cat-all",
+        ) {
+            *category = Some("all".to_string());
+        }
+        for cat in restaurant::CATEGORIES {
+            if select_chip(
+                ui,
+                theme,
+                texts.get(category_key(cat)),
+                state.category_filter == cat,
+                &format!("restaurant-cat-{cat}"),
+            ) {
+                *category = Some(cat.to_string());
             }
         }
     });
 }
 
-#[cfg(feature = "dialogs")]
-fn csv_field(value: &str) -> String {
-    if value.contains(';') || value.contains('"') || value.contains('\n') || value.contains('\r') {
-        format!("\"{}\"", value.replace('"', "\"\""))
-    } else {
-        value.to_string()
+/// The receipt panel of the selected table.
+#[allow(clippy::too_many_arguments)]
+fn order_panel(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &RestaurantState,
+    currency: &str,
+    quantity: &mut Option<(Uuid, Uuid, i64)>,
+    notes: &mut Option<(Uuid, Uuid, String)>,
+    send_kitchen: &mut Option<Uuid>,
+    cancel_order: &mut Option<Uuid>,
+    open_bill: &mut Option<Uuid>,
+) {
+    crate::components::card(ui, theme, |ui| {
+        let order = state.active_order().cloned();
+        ui.horizontal_wrapped(|ui| {
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "{} {}",
+                        texts.get("restaurant_bill_for"),
+                        state.selected_table
+                    ))
+                    .strong()
+                    .color(theme.palette.text),
+                );
+                ui.label(
+                    RichText::new(match order.as_ref().map(|o| o.status.as_str()) {
+                        Some("preparing") => texts.get("restaurant_status_preparing"),
+                        Some(_) => texts.get("restaurant_status_open"),
+                        None => texts.get("restaurant_free"),
+                    })
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+                );
+            });
+            if let Some(order) = &order {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if icon_button_with_id(
+                        ui,
+                        theme,
+                        focus,
+                        control_id("restaurant-cancel-order"),
+                        crate::icons::Icon::Trash,
+                        texts.get("restaurant_cancel_order"),
+                    )
+                    .activated
+                    {
+                        *cancel_order = Some(order.id);
+                    }
+                });
+            }
+        });
+        ui.add_space(6.0);
+        let line =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+        ui.painter().rect_filled(line.0, 0.0, theme.palette.border);
+        ui.add_space(6.0);
+        match &order {
+            Some(order) if !order.items.is_empty() => {
+                for item in &order.items {
+                    egui::Frame::none()
+                        .fill(theme.palette.surface_muted)
+                        .stroke(egui::Stroke::new(1.0_f32, theme.palette.border))
+                        .rounding(egui::Rounding::same(10.0))
+                        .inner_margin(egui::Margin::same(8.0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        RichText::new(&item.name)
+                                            .size(11.5)
+                                            .strong()
+                                            .color(theme.palette.text),
+                                    );
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{} · {} {:.0} %",
+                                            money(item.gross().cents(), currency),
+                                            texts.get("restaurant_tax_short"),
+                                            item.tax_rate_bp as f64 / 100.0
+                                        ))
+                                        .size(9.5)
+                                        .color(theme.palette.text_muted),
+                                    );
+                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        ui.label(
+                                            RichText::new(money(
+                                                item.gross().cents() * item.qty,
+                                                currency,
+                                            ))
+                                            .size(11.5)
+                                            .strong()
+                                            .color(theme.palette.text),
+                                        );
+                                        if button_with_id(
+                                            ui,
+                                            theme,
+                                            focus,
+                                            control_id(&format!("restaurant-qty-plus-{}", item.id)),
+                                            "+",
+                                            ButtonVariant::Secondary,
+                                        )
+                                        .activated
+                                        {
+                                            *quantity = Some((order.id, item.id, item.qty + 1));
+                                        }
+                                        ui.label(
+                                            RichText::new(item.qty.to_string())
+                                                .size(12.0)
+                                                .strong()
+                                                .color(theme.palette.text),
+                                        );
+                                        if button_with_id(
+                                            ui,
+                                            theme,
+                                            focus,
+                                            control_id(&format!(
+                                                "restaurant-qty-minus-{}",
+                                                item.id
+                                            )),
+                                            "−",
+                                            ButtonVariant::Secondary,
+                                        )
+                                        .activated
+                                        {
+                                            *quantity = Some((order.id, item.id, item.qty - 1));
+                                        }
+                                    },
+                                );
+                            });
+                            let mut note = item.notes.clone();
+                            let response = ui.add(
+                                egui::TextEdit::singleline(&mut note)
+                                    .id(control_id(&format!("restaurant-note-{}", item.id)))
+                                    .desired_width(ui.available_width())
+                                    .hint_text(texts.get("restaurant_note_hint")),
+                            );
+                            if response.changed() {
+                                *notes = Some((order.id, item.id, note.clone()));
+                            }
+                        });
+                    ui.add_space(4.0);
+                }
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(texts.get("restaurant_total"))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(money(order.total_cents, currency))
+                                .size(16.0)
+                                .strong()
+                                .color(theme.palette.warning),
+                        );
+                    });
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if button_with_id(
+                        ui,
+                        theme,
+                        focus,
+                        control_id("restaurant-send-kitchen"),
+                        texts.get("restaurant_send_kitchen"),
+                        ButtonVariant::Secondary,
+                    )
+                    .activated
+                    {
+                        *send_kitchen = Some(order.id);
+                    }
+                    if button_with_id(
+                        ui,
+                        theme,
+                        focus,
+                        control_id("restaurant-bill"),
+                        texts.get("restaurant_checkout"),
+                        ButtonVariant::Warning,
+                    )
+                    .activated
+                    {
+                        *open_bill = Some(order.id);
+                    }
+                });
+            }
+            _ => {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(16.0);
+                    ui.label(
+                        RichText::new(texts.get("restaurant_no_order"))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                    ui.label(
+                        RichText::new(texts.get("restaurant_order_hint"))
+                            .size(10.0)
+                            .color(theme.palette.text_muted),
+                    );
+                    ui.add_space(16.0);
+                });
+            }
+        }
+    });
+}
+
+/// Gross price and tax rate of one menu row.
+fn dish_price(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, dish: &MenuItem, currency: &str) {
+    ui.label(
+        RichText::new(money(dish.gross().cents(), currency))
+            .strong()
+            .color(theme.palette.text),
+    );
+    ui.label(
+        RichText::new(format!(
+            "{} {:.0} %",
+            texts.get("restaurant_tax_short"),
+            dish.tax_rate_bp as f64 / 100.0
+        ))
+        .size(10.0)
+        .color(theme.palette.text_muted),
+    );
+}
+
+/// Availability toggle, edit and delete of one menu row.
+#[allow(clippy::too_many_arguments)]
+fn dish_row_actions(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    dish: &MenuItem,
+    request_delete: &mut Option<Uuid>,
+    edit_dish: &mut Option<Uuid>,
+    toggle_available: &mut Option<Uuid>,
+) {
+    if icon_button_with_id(
+        ui,
+        theme,
+        focus,
+        control_id(&format!("restaurant-delete-dish-{}", dish.id)),
+        crate::icons::Icon::Trash,
+        texts.get("restaurant_delete"),
+    )
+    .activated
+    {
+        *request_delete = Some(dish.id);
+    }
+    if icon_button_with_id(
+        ui,
+        theme,
+        focus,
+        control_id(&format!("restaurant-edit-dish-{}", dish.id)),
+        crate::icons::Icon::Edit,
+        texts.get("restaurant_edit"),
+    )
+    .activated
+    {
+        *edit_dish = Some(dish.id);
+    }
+    if toggle_pill(
+        ui,
+        theme,
+        focus,
+        control_id(&format!("restaurant-toggle-dish-{}", dish.id)),
+        if dish.is_available {
+            texts.get("restaurant_available")
+        } else {
+            texts.get("restaurant_unavailable")
+        },
+        dish.is_available,
+    )
+    .activated
+    {
+        *toggle_available = Some(dish.id);
     }
 }
 
-#[cfg(feature = "dialogs")]
-fn export_csv(store: &Store) -> socdof_core::CoreResult<Option<String>> {
-    let orders = store.restaurant_orders()?;
-    let mut output = String::from("\u{feff}");
-    output.push_str("Belegnummer;Tisch;Datum;Zahlart;Artikel;Positionen;Netto;MwSt;Trinkgeld;Gesamt;Gesamt inkl. Trinkgeld\n");
-    for order in orders.iter().filter(|order| order.status == "paid") {
-        let articles = order
-            .items
-            .iter()
-            .map(|item| format!("{}× {}", item.qty, item.name))
-            .collect::<Vec<_>>()
-            .join(", ");
-        output.push_str(&format!(
-            "{};{};{};{};{};{};{};{};{};{};{}\n",
-            csv_field(order.receipt_number.as_deref().unwrap_or("")),
-            csv_field(&order.table_number),
-            order
-                .paid_at
-                .map(socdof_core::date::format_iso8601)
-                .unwrap_or_else(|| socdof_core::date::format_iso8601(order.opened_at)),
-            csv_field(order.payment_method.as_deref().unwrap_or("")),
-            csv_field(&articles),
-            order.line_count(),
-            Money::from_cents(order.subtotal_cents).to_decimal_string(),
-            Money::from_cents(order.tax_total_cents).to_decimal_string(),
-            Money::from_cents(order.tip_cents).to_decimal_string(),
-            Money::from_cents(order.total_cents).to_decimal_string(),
-            Money::from_cents(order.total_cents + order.tip_cents).to_decimal_string(),
-        ));
+/// One kitchen order card with its status actions.
+fn kitchen_card(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    order: &TableOrder,
+    time: String,
+    status_change: &mut Option<(Uuid, &'static str)>,
+) {
+    crate::components::card(ui, theme, |ui| {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new(&order.table_number)
+                        .strong()
+                        .color(theme.palette.text),
+                );
+                // A table without a server used to leave a dangling separator.
+                let subtitle = if order.server_name.trim().is_empty() {
+                    time.clone()
+                } else {
+                    format!("{} · {}", time, order.server_name)
+                };
+                ui.label(
+                    RichText::new(subtitle)
+                        .size(10.0)
+                        .color(theme.palette.text_muted),
+                );
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                badge(
+                    ui,
+                    theme,
+                    texts.get(if order.status == "preparing" {
+                        "restaurant_status_preparing"
+                    } else {
+                        "restaurant_status_ordered"
+                    }),
+                    Tone::Warning,
+                );
+            });
+        });
+        ui.add_space(6.0);
+        for item in &order.items {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(format!("{}×", item.qty))
+                        .size(11.0)
+                        .strong()
+                        .color(theme.palette.warning),
+                );
+                ui.label(RichText::new(&item.name).size(11.5));
+            });
+            if !item.notes.is_empty() {
+                ui.add_space(2.0);
+                badge(ui, theme, &item.notes, Tone::Danger);
+            }
+        }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            egui::Frame::none()
+                .fill(theme.palette.surface_muted)
+                .stroke(egui::Stroke::new(1.0_f32, theme.palette.border))
+                .rounding(egui::Rounding::same(8.0))
+                .inner_margin(egui::Margin::symmetric(12.0, 5.0))
+                .show(ui, |ui| {
+                    let response = ui.add(
+                        egui::Label::new(
+                            RichText::new(texts.get("restaurant_kitchen_back"))
+                                .size(11.0)
+                                .color(theme.palette.text),
+                        )
+                        .sense(egui::Sense::click()),
+                    );
+                    let response = ui.interact(
+                        response.rect,
+                        control_id(&format!("restaurant-kitchen-back-{}", order.id)),
+                        egui::Sense::click(),
+                    );
+                    if response.clicked() {
+                        *status_change = Some((order.id, "ordered"));
+                    }
+                });
+            egui::Frame::none()
+                .fill(theme.palette.success)
+                .rounding(egui::Rounding::same(8.0))
+                .inner_margin(egui::Margin::symmetric(16.0, 5.0))
+                .show(ui, |ui| {
+                    let response = ui.add(
+                        egui::Label::new(
+                            RichText::new(texts.get("restaurant_kitchen_ready"))
+                                .size(11.0)
+                                .strong()
+                                .color(theme.palette.accent_on),
+                        )
+                        .sense(egui::Sense::click()),
+                    );
+                    let response = ui.interact(
+                        response.rect,
+                        control_id(&format!("restaurant-kitchen-ready-{}", order.id)),
+                        egui::Sense::click(),
+                    );
+                    if response.clicked() {
+                        *status_change = Some((order.id, "ready"));
+                    }
+                });
+        });
+    });
+}
+/// Seeds the reference menu and one service day for the preview scenes.
+///
+/// The reference ships eleven default dishes and a floor plan with open orders; the shipped app keeps
+/// demo orders out of the product, so the seeding lives here and only the preview calls it.
+pub fn seed_restaurant(store: &Store) -> socdof_core::CoreResult<()> {
+    if store.restaurant_menu()?.is_empty() {
+        for dish in restaurant::default_menu() {
+            store.insert_restaurant_menu_item(&dish)?;
+        }
     }
-    let (year, month, day) = socdof_core::date::civil_from_millis(socdof_core::now_millis());
-    let suggested = format!("restaurant-belege-{year:04}-{month:02}-{day:02}.csv");
-    if let Some(path) = rfd::FileDialog::new().set_file_name(&suggested).save_file() {
-        std::fs::write(&path, output.as_bytes())?;
-        Ok(Some(path.display().to_string()))
-    } else {
-        Ok(None)
+    if !store.restaurant_orders()?.is_empty() {
+        return Ok(());
     }
+    for (table, server, status, minutes, dishes) in [
+        (
+            "Tisch 1 (Fenster)",
+            "Anna Berger",
+            "preparing",
+            34_i64,
+            &["Pizza Diavola", "Aperol Spritz"][..],
+        ),
+        (
+            "Tisch 3 (Ecke)",
+            "Markus Weber",
+            "ordered",
+            12,
+            &["Bruschetta Classico", "Tagliolini al Tartufo"][..],
+        ),
+        (
+            "Tisch 7 (Terrasse)",
+            "Sara Conti",
+            "ordered",
+            6,
+            &["Dry-Aged Angus Burger"][..],
+        ),
+    ] {
+        seeded_order(store, table, server, status, minutes, dishes)?;
+    }
+    let now = socdof_core::now_millis();
+    let paid = seeded_order(
+        store,
+        "Tisch 2",
+        "Anna Berger",
+        "paid",
+        96,
+        &["Pizza Margherita", "San Pellegrino"],
+    )?;
+    if let Some(mut order) = store.restaurant_order(paid)? {
+        let year = socdof_core::date::civil_from_millis(now).0;
+        order.payment_method = Some("cash".into());
+        order.paid_at = Some(now - 78 * 60_000);
+        order.tip_cents = 250;
+        order.cash_tendered_cents = Some(order.total_cents + 750);
+        order.cash_change_cents = Some(500);
+        order.receipt_number = Some(format!("GASTRO/{year}/0001"));
+        order.updated_at = now;
+        store.update_restaurant_order(&order)?;
+    }
+    let paid = seeded_order(
+        store,
+        "Bar Platz 1",
+        "Sara Conti",
+        "paid",
+        150,
+        &["Espresso Barista"],
+    )?;
+    if let Some(mut order) = store.restaurant_order(paid)? {
+        let year = socdof_core::date::civil_from_millis(now).0;
+        order.payment_method = Some("card".into());
+        order.paid_at = Some(now - 132 * 60_000);
+        order.receipt_number = Some(format!("GASTRO/{year}/0002"));
+        order.updated_at = now;
+        store.update_restaurant_order(&order)?;
+    }
+    Ok(())
+}
+
+fn seeded_order(
+    store: &Store,
+    table: &str,
+    server: &str,
+    status: &str,
+    minutes_ago: i64,
+    dishes: &[&str],
+) -> socdof_core::CoreResult<Uuid> {
+    let menu = store.restaurant_menu()?;
+    let opened = socdof_core::now_millis() - minutes_ago * 60_000;
+    let mut order = TableOrder::new(table, opened);
+    order.server_name = server.to_string();
+    for needle in dishes {
+        if let Some(item) = menu.iter().find(|item| item.name.contains(needle)) {
+            order.add_menu_item(item, opened);
+        }
+    }
+    order.status = status.to_string();
+    order.recalculate();
+    store.insert_restaurant_order(&order)?;
+    Ok(order.id)
 }
 
 #[cfg(test)]
@@ -1608,5 +3133,281 @@ mod tests {
             .set_quantity(&store, order.id, order.items[0].id, 0, 1_800_000_000_001)
             .expect("remove");
         assert!(state.active_order().is_none());
+    }
+
+    /// Drives the rendered module with real pointer and keyboard events.
+    struct RestaurantHarness {
+        ctx: egui::Context,
+        theme: Theme,
+        texts: UiTexts,
+        focus: FocusState,
+        state: RestaurantState,
+        store: Store,
+        now: i64,
+        time: f64,
+    }
+
+    impl RestaurantHarness {
+        fn new(appearance: crate::theme::Appearance) -> Self {
+            let store = Store::open_in_memory().expect("store");
+            let texts = UiTexts::embedded(socdof_core::domain::settings::Language::De).expect("de");
+            seed_restaurant(&store).expect("seed");
+            let mut state = RestaurantState::new();
+            state.refresh(&store).expect("refresh");
+            state.reset_for_open(&store).expect("reset");
+            let mut harness = Self {
+                ctx: crate::theme::headless_context(),
+                theme: Theme::new(appearance, "indigo"),
+                texts,
+                focus: FocusState::default(),
+                state,
+                store,
+                now: 1_800_000_000_000,
+                time: 1.0,
+            };
+            harness.settle();
+            harness
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            self.time += 1.0 / 60.0;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 900.0),
+                )),
+                events,
+                time: Some(self.time),
+                ..Default::default()
+            };
+            let Self {
+                ctx,
+                theme,
+                texts,
+                focus,
+                state,
+                store,
+                now,
+                ..
+            } = self;
+            let _ = ctx.run(input, |ctx| {
+                restaurant(ctx, theme, texts, focus, state, store, *now);
+            });
+        }
+
+        fn settle(&mut self) {
+            for _ in 0..4 {
+                self.frame(Vec::new());
+            }
+        }
+
+        fn rect(&self, name: &str) -> egui::Rect {
+            self.ctx
+                .read_response(control_id(name))
+                .unwrap_or_else(|| panic!("control {name} was not drawn"))
+                .rect
+        }
+
+        fn click(&mut self, name: &str) {
+            let pos = self.rect(name).center();
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            self.frame(vec![egui::Event::PointerMoved(pos)]);
+            self.settle();
+            self.frame(vec![egui::Event::PointerMoved(pos), button(true)]);
+            self.frame(vec![button(false)]);
+            self.settle();
+        }
+
+        fn type_text(&mut self, text: &str) {
+            self.frame(vec![egui::Event::Text(text.to_string())]);
+            self.settle();
+        }
+
+        fn press_backspace(&mut self, times: usize) {
+            for _ in 0..times {
+                self.frame(vec![egui::Event::Key {
+                    key: egui::Key::Backspace,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            self.settle();
+        }
+
+        fn press_escape(&mut self) {
+            self.frame(vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            self.settle();
+        }
+
+        fn set_draft(&mut self, edit: impl FnOnce(&mut MenuItem)) {
+            let mut draft = self.state.dish_draft.clone().expect("open dish form");
+            edit(&mut draft);
+            self.state.dish_draft = Some(draft);
+            self.settle();
+        }
+    }
+
+    #[test]
+    fn pointer_flow_switches_tabs_filters_and_edits_record() {
+        let mut harness = RestaurantHarness::new(crate::theme::Appearance::Light);
+
+        // Area chips filter the floor plan and the tabs switch the view.
+        harness.click("restaurant-area-terrace");
+        assert_eq!(harness.state.area_filter, "terrace");
+        assert!(harness
+            .state
+            .filtered_tables()
+            .iter()
+            .all(|table| table.area == "terrace"));
+        harness.click("restaurant-tab-kitchen");
+        assert_eq!(harness.state.view, RestaurantView::Kitchen);
+        harness.click("restaurant-tab-history");
+        assert_eq!(harness.state.view, RestaurantView::History);
+        harness.click("restaurant-tab-tables");
+        assert_eq!(harness.state.view, RestaurantView::Tables);
+
+        // Selecting a table drives the real order through the kitchen and back.
+        harness.click("restaurant-table-Tisch 7 (Terrasse)");
+        assert_eq!(harness.state.selected_table, "Tisch 7 (Terrasse)");
+        let order_id = harness.state.active_order().expect("open order").id;
+        harness.click("restaurant-send-kitchen");
+        assert_eq!(
+            harness
+                .store
+                .restaurant_order(order_id)
+                .expect("read order")
+                .expect("order")
+                .status,
+            "preparing"
+        );
+
+        // Both header ribbon actions open their dialogs and Escape closes them.
+        harness.click("restaurant-z-report");
+        assert!(harness.state.z_report_open);
+        harness.click("restaurant-z-close");
+        assert!(!harness.state.z_report_open);
+        harness.click("restaurant-new-dish");
+        assert!(harness.state.dish_draft.is_some());
+        harness.press_escape();
+        assert!(harness.state.dish_draft.is_none());
+
+        // Billing dialog opens and finalises the order as a paid receipt.
+        harness.click("restaurant-bill");
+        assert!(harness.state.bill_open);
+        harness.click("restaurant-bill-cancel");
+        assert!(!harness.state.bill_open);
+        harness.click("restaurant-bill");
+        harness.click("restaurant-bill-finalize");
+        let paid = harness
+            .store
+            .restaurant_order(order_id)
+            .expect("read order")
+            .expect("order");
+        assert_eq!(paid.status, "paid");
+        assert!(paid.receipt_number.is_some());
+        assert!(paid.payment_method.is_some());
+
+        // Cancelling another order asks first and then removes it from the store.
+        harness.click("restaurant-area-all");
+        harness.click("restaurant-table-Tisch 3 (Ecke)");
+        let cancel_id = harness.state.active_order().expect("open order").id;
+        harness.click("restaurant-cancel-order");
+        assert_eq!(
+            harness.state.confirm,
+            Some(ConfirmAction::CancelOrder(cancel_id))
+        );
+        harness.click("restaurant-confirm-no");
+        assert!(harness.state.confirm.is_none());
+        assert!(harness
+            .store
+            .restaurant_order(cancel_id)
+            .expect("read")
+            .is_some());
+        harness.click("restaurant-cancel-order");
+        harness.click("restaurant-confirm-yes");
+        assert!(harness
+            .store
+            .restaurant_order(cancel_id)
+            .expect("read")
+            .is_none());
+
+        // Search and category chips filter the quick menu.
+        harness.click("restaurant-search");
+        harness.type_text("Pizza");
+        assert_eq!(harness.state.query, "Pizza");
+        assert!(harness
+            .state
+            .filtered_menu()
+            .iter()
+            .all(|dish| dish.name.to_lowercase().contains("pizza")));
+        harness.press_backspace(5);
+        assert!(harness.state.query.is_empty());
+        harness.click("restaurant-cat-drinks");
+        assert_eq!(harness.state.category_filter, "drinks");
+        assert!(harness
+            .state
+            .filtered_menu()
+            .iter()
+            .all(|dish| dish.category == "drinks"));
+        harness.click("restaurant-cat-all");
+        assert_eq!(harness.state.category_filter, "all");
+
+        // Dish create, edit and delete keep the store in sync.
+        harness.click("restaurant-tab-menu");
+        let before = harness.state.menu.len();
+        harness.click("restaurant-add-dish");
+        assert!(harness.state.dish_draft.is_some());
+        harness.set_draft(|dish| {
+            dish.name = "Pizza Test".to_string();
+            dish.category = "pizza".to_string();
+            dish.price_cents = 1_230;
+            dish.tax_rate_bp = 700;
+        });
+        harness.click("restaurant-dish-save");
+        assert_eq!(harness.state.menu.len(), before + 1);
+        let created = harness
+            .store
+            .restaurant_menu()
+            .expect("menu")
+            .into_iter()
+            .find(|dish| dish.name == "Pizza Test")
+            .expect("stored dish");
+        assert_eq!(created.price_cents, 1_230);
+
+        harness.click(&format!("restaurant-edit-dish-{}", created.id));
+        harness.set_draft(|dish| dish.price_cents = 1_390);
+        harness.click("restaurant-dish-save");
+        assert_eq!(
+            harness
+                .store
+                .restaurant_menu_item(created.id)
+                .expect("read")
+                .expect("dish")
+                .price_cents,
+            1_390
+        );
+
+        harness.click(&format!("restaurant-delete-dish-{}", created.id));
+        assert_eq!(harness.state.confirm, Some(ConfirmAction::Dish(created.id)));
+        harness.click("restaurant-confirm-yes");
+        assert!(harness
+            .store
+            .restaurant_menu_item(created.id)
+            .expect("read")
+            .is_none());
+        assert_eq!(harness.state.menu.len(), before);
     }
 }

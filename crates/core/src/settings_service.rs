@@ -204,6 +204,13 @@ pub struct DesktopLayout {
     /// a bar the user emptied, which must stay empty after a reload. The order is the order of the
     /// buttons, so pinning appends and unpinning removes without re-sorting.
     pub taskbar_pins: Option<Vec<String>>,
+    /// App slugs pinned to the desktop, in grid order.
+    ///
+    /// `None` means "nothing stored yet": the host then starts from the per-account start table. An
+    /// empty list is a desktop the user emptied of app tiles, which must stay empty after a reload.
+    /// The order is the reading order of the grid, so the App Store's pin toggle appends a module
+    /// to the next free cell and unpinning removes it without re-sorting.
+    pub desktop_pins: Option<Vec<String>>,
     /// App slugs hidden from the desktop grid (`Vom Desktop entfernen`).
     ///
     /// The start menu still lists those apps, so the tile can be added back from its app menu.
@@ -424,6 +431,10 @@ pub fn save_desktop_layout(store: &Store, user_id: Uuid, layout: &DesktopLayout)
         active_desktop_id: desktops.1,
         taskbar_pins: layout
             .taskbar_pins
+            .as_ref()
+            .map(|pins| normalize_slugs(pins)),
+        desktop_pins: layout
+            .desktop_pins
             .as_ref()
             .map(|pins| normalize_slugs(pins)),
         hidden_icons: normalize_slugs(&layout.hidden_icons),

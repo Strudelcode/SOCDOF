@@ -14,7 +14,9 @@ use egui::{Align, Context, Layout, Rect, RichText, Rounding, Sense, Stroke, Vec2
 use socdof_core::date;
 use socdof_core::document_layout;
 use socdof_core::domain::contact::{Contact, ContactKind};
+use socdof_core::domain::fattura_import::{self, ImportError, ImportedFattura};
 use socdof_core::domain::invoice::{Invoice, InvoiceLine, InvoiceStatus};
+use socdof_core::domain::product::Product;
 use socdof_core::money::Money;
 use socdof_core::store::Store;
 use uuid::Uuid;
@@ -79,6 +81,8 @@ pub struct InvoiceLineDraft {
     pub tax_rate: String,
     /// Discount in percent as entered, `0` when none.
     pub discount: String,
+    /// Catalogue product this position sells; `None` for a free-text position.
+    pub product: Option<Uuid>,
 }
 
 impl Default for InvoiceLineDraft {
@@ -89,6 +93,7 @@ impl Default for InvoiceLineDraft {
             unit_price: String::new(),
             tax_rate: "19".to_string(),
             discount: "0".to_string(),
+            product: None,
         }
     }
 }
@@ -102,6 +107,7 @@ impl InvoiceLineDraft {
             unit_price: line.unit_price.to_decimal_string(),
             tax_rate: percent_text(line.tax_rate_bp),
             discount: percent_text(line.discount_bp),
+            product: line.product_id,
         }
     }
 
@@ -127,6 +133,7 @@ impl InvoiceLineDraft {
             unit_price,
             tax_rate_bp,
             discount_bp,
+            product_id: self.product,
         })
     }
 }
@@ -158,6 +165,8 @@ pub struct InvoiceDraft {
     pub sdi_cup: String,
     /// Imposta di bollo (2,00 € stamp duty).
     pub sdi_bollo: bool,
+    /// Sales channel the invoice came through.
+    pub channel: socdof_core::domain::invoice::InvoiceChannel,
     /// Positions of the invoice.
     pub lines: Vec<InvoiceLineDraft>,
 }
@@ -177,6 +186,7 @@ impl Default for InvoiceDraft {
             sdi_cig: String::new(),
             sdi_cup: String::new(),
             sdi_bollo: false,
+            channel: Default::default(),
             lines: vec![InvoiceLineDraft::default()],
         }
     }
@@ -204,6 +214,45 @@ fn parse_day(text: &str) -> Option<i64> {
     (date::civil_from_millis(millis) == (year, month, day)).then_some(millis)
 }
 
+/// Reads an ISO day (`2026-12-13`) into the form format (`13.12.2026`); `None` when invalid.
+fn form_day(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    let (year, rest) = trimmed.split_once('-')?;
+    let (month, day) = rest.split_once('-')?;
+    if day.contains('-') {
+        return None;
+    }
+    let year: i64 = year.parse().ok()?;
+    let month: u32 = month.parse().ok()?;
+    let day: u32 = day.parse().ok()?;
+    let millis = date::days_from_civil(year, month, day) * DAY_MS;
+    (date::civil_from_millis(millis) == (year, month, day)).then(|| date::format_date(millis))
+}
+
+/// Index of the stored customer named in an imported document, `None` when no contact matches.
+fn contact_index(contacts: &[Contact], customer: &str) -> Option<usize> {
+    let wanted = customer.trim().to_lowercase();
+    if wanted.is_empty() {
+        return None;
+    }
+    contacts.iter().position(|contact| {
+        [contact.company_name.as_deref(), contact.name.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(|value| value.trim().to_lowercase() == wanted)
+    })
+}
+
+/// Supplier and customer of an imported document, shown above the form.
+fn describe_source(document: &ImportedFattura) -> String {
+    match (document.vendor.name.trim(), document.customer_name.trim()) {
+        ("", "") => String::new(),
+        (vendor, "") => vendor.to_string(),
+        ("", customer) => customer.to_string(),
+        (vendor, customer) => format!("{vendor} → {customer}"),
+    }
+}
+
 impl InvoiceDraft {
     /// Fills the draft from a stored invoice.
     pub fn from_invoice(invoice: &Invoice, contacts: &[Contact]) -> Self {
@@ -227,6 +276,7 @@ impl InvoiceDraft {
             sdi_cig: invoice.sdi.cig.clone(),
             sdi_cup: invoice.sdi.cup.clone(),
             sdi_bollo: invoice.sdi.bollo_virtuale,
+            channel: invoice.channel,
             lines: invoice
                 .lines
                 .iter()
@@ -288,6 +338,7 @@ impl InvoiceDraft {
                 tax_total_override_cents: None,
                 subject: None,
                 sdi: Default::default(),
+                channel: Default::default(),
                 lines: Vec::new(),
             },
         };
@@ -298,6 +349,7 @@ impl InvoiceDraft {
         invoice.due_at = due_at;
         invoice.subject = non_empty(&self.subject);
         invoice.note = non_empty(&self.note);
+        invoice.channel = self.channel;
         invoice.sdi = socdof_core::domain::invoice::InvoiceSdi {
             format: sdi_format.to_string(),
             recipient_code: sdi_recipient,
@@ -615,6 +667,8 @@ pub struct InvoicesState {
     pub invoices: Vec<Invoice>,
     /// Customers selectable in the form.
     pub contacts: Vec<Contact>,
+    /// Catalogue products selectable as a position.
+    pub products: Vec<Product>,
     /// Customer labels by contact id, rebuilt on every refresh so the list needs no scan.
     pub contact_labels: std::collections::HashMap<Uuid, String>,
     /// Selected invoice, shown by the detail view.
@@ -627,6 +681,8 @@ pub struct InvoicesState {
     pub contact_popup: PopupState,
     /// Dropdown state of the SdI transfer format select.
     pub sdi_format_popup: PopupState,
+    /// Popup of the sales channel select in the form.
+    pub channel_popup: PopupState,
     /// Calendar page and popup state of the invoice date.
     pub issued_date: DateFieldState,
     /// Calendar page and popup state of the due date.
@@ -647,6 +703,12 @@ pub struct InvoicesState {
     pub status: Option<&'static str>,
     /// Set when the back button was activated.
     pub back: bool,
+    /// Set when the toolbar asked for the FatturaPA file picker; the host opens it.
+    pub import_request: bool,
+    /// Result of the last import: catalogue key and the detail it names, if any.
+    pub import_feedback: Option<ImportFeedback>,
+    /// Supplier and customer line of the last imported document, shown above the form.
+    pub import_source: Option<String>,
     loaded_query: String,
     reload: bool,
 }
@@ -658,12 +720,14 @@ impl Default for InvoicesState {
             status_filter: None,
             invoices: Vec::new(),
             contacts: Vec::new(),
+            products: Vec::new(),
             contact_labels: std::collections::HashMap::new(),
             selected: None,
             view: InvoicesView::List,
             draft: InvoiceDraft::default(),
             contact_popup: PopupState::default(),
             sdi_format_popup: PopupState::default(),
+            channel_popup: PopupState::default(),
             issued_date: DateFieldState::default(),
             due_date: DateFieldState::default(),
             company_complete: true,
@@ -674,9 +738,28 @@ impl Default for InvoicesState {
             error: None,
             status: None,
             back: false,
+            import_request: false,
+            import_feedback: None,
+            import_source: None,
             loaded_query: String::new(),
             reload: true,
         }
+    }
+}
+
+/// Message of the FatturaPA import: the catalogue key of the sentence and the detail it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportFeedback {
+    /// Catalogue key of the sentence.
+    pub key: &'static str,
+    /// Missing section, rejected value or document number; empty when the key alone is enough.
+    pub detail: String,
+}
+
+impl ImportFeedback {
+    /// Whether this message reports a failure.
+    pub fn is_error(&self) -> bool {
+        self.key.starts_with("invoices_import_error_") || self.key == "invoices_import_cancelled"
     }
 }
 
@@ -698,6 +781,7 @@ impl InvoicesState {
             store.search_invoices(&self.query)?
         };
         self.contacts = store.list_contacts()?;
+        self.products = store.list_products()?;
         // Same condition as `company.complete_details_*` in the reference: a printed invoice needs
         // a street, a postal town and either a tax id or a bank account.
         let company = store.company_profile()?;
@@ -756,6 +840,18 @@ impl InvoicesState {
             .collect()
     }
 
+    /// Appends a position filled from a catalogue product and keeps its link.
+    pub fn add_product_line(&mut self, product: &Product) {
+        self.draft.lines.push(InvoiceLineDraft {
+            description: product.name.clone(),
+            quantity: "1".to_string(),
+            unit_price: product.price.to_decimal_string(),
+            tax_rate: percent_text(product.tax_rate_bp),
+            discount: "0".to_string(),
+            product: Some(product.id),
+        });
+    }
+
     /// Opens an empty form with the next number and the first customer.
     pub fn start_new(&mut self, now: i64) {
         self.selected = None;
@@ -768,6 +864,9 @@ impl InvoicesState {
         };
         self.error = None;
         self.status = None;
+        self.import_feedback = None;
+        self.import_source = None;
+        self.import_request = false;
         self.view = InvoicesView::Form;
     }
 
@@ -779,12 +878,120 @@ impl InvoicesState {
         self.draft = InvoiceDraft::from_invoice(invoice, &self.contacts);
         self.error = None;
         self.status = None;
+        self.import_feedback = None;
+        self.import_source = None;
+        self.import_request = false;
         self.view = InvoicesView::Form;
+    }
+
+    /// Toolbar asked for the file picker; the host opens it on the next frame.
+    pub fn request_import(&mut self) {
+        self.import_request = true;
+        self.import_feedback = None;
+        self.error = None;
+        self.status = None;
+    }
+
+    /// The picker was dismissed: nothing changes and one neutral message explains it.
+    pub fn cancel_import(&mut self) {
+        if !self.import_request {
+            return;
+        }
+        self.import_request = false;
+        self.import_feedback = Some(ImportFeedback {
+            key: "invoices_import_cancelled",
+            detail: String::new(),
+        });
+    }
+
+    /// The host could not read or decode the file; the draft stays as it was.
+    pub fn import_failed(&mut self, key: &'static str, detail: String) {
+        self.import_request = false;
+        self.import_feedback = Some(ImportFeedback { key, detail });
+        self.error = None;
+        self.status = None;
+    }
+
+    /// Parses a chosen FatturaPA document and fills the form with it.
+    ///
+    /// A rejected document leaves the previous draft untouched, so the screen never shows a
+    /// half-built invoice. A parsed document only fills the form; nothing is written to the store
+    /// until the normal save runs.
+    pub fn import_document(&mut self, xml: &str, now: i64) {
+        self.import_request = false;
+        self.import_feedback = None;
+        let document = match fattura_import::parse(xml) {
+            Ok(document) => document,
+            Err(error) => {
+                let (key, detail) = match &error {
+                    ImportError::Xml(detail) => ("invoices_import_error_xml", detail.clone()),
+                    ImportError::NotAFattura(name) => {
+                        ("invoices_import_error_not_fattura", name.clone())
+                    }
+                    ImportError::Missing(section) => {
+                        ("invoices_import_error_missing", (*section).to_string())
+                    }
+                    ImportError::Amount(value) => ("invoices_import_error_amount", value.clone()),
+                };
+                self.import_feedback = Some(ImportFeedback { key, detail });
+                self.error = None;
+                self.status = None;
+                return;
+            }
+        };
+        let Some(issued) = form_day(&document.issued_on) else {
+            self.import_feedback = Some(ImportFeedback {
+                key: "invoices_import_error_date",
+                detail: document.issued_on.clone(),
+            });
+            return;
+        };
+        let issued_ms = parse_day(&issued).unwrap_or(now);
+        let due = document
+            .due_on
+            .as_deref()
+            .and_then(form_day)
+            .unwrap_or_else(|| iso_day(issued_ms + DUE_DAYS * DAY_MS));
+        let contact = contact_index(&self.contacts, &document.customer_name).unwrap_or(0);
+        let lines: Vec<InvoiceLineDraft> = document
+            .lines
+            .iter()
+            .map(|line| InvoiceLineDraft {
+                description: line.description.clone(),
+                quantity: milli_text(line.quantity_milli),
+                unit_price: line.unit_price.to_decimal_string(),
+                tax_rate: percent_text(line.tax_rate_bp),
+                discount: percent_text(line.discount_bp),
+                product: None,
+            })
+            .collect();
+        self.draft = InvoiceDraft {
+            number: document.number.clone(),
+            contact,
+            issued,
+            due,
+            sdi_format: "FPR12".to_string(),
+            sdi_bollo: document.stamp_duty,
+            lines,
+            ..InvoiceDraft::default()
+        };
+        self.selected = None;
+        self.view = InvoicesView::Form;
+        self.error = None;
+        self.status = None;
+        self.import_source = Some(describe_source(&document));
+        self.import_feedback = Some(ImportFeedback {
+            key: "invoices_import_loaded",
+            detail: document.number.clone(),
+        });
     }
 
     /// Leaves the form without writing.
     pub fn cancel_edit(&mut self) {
         self.error = None;
+        self.import_feedback = None;
+        self.import_source = None;
+        self.import_request = false;
         self.view = if self.selected.is_some() {
             InvoicesView::Detail
         } else {
@@ -885,12 +1092,55 @@ impl InvoicesState {
         Ok(())
     }
 
+    /// Releases and posts the selected invoice: it becomes `Sent` and its linked positions leave the
+    /// warehouse. The booking is idempotent, so a second click books nothing again.
+    pub fn book_selected(&mut self, store: &Store, now: i64) -> socdof_core::CoreResult<()> {
+        let Some(id) = self.selected else {
+            return Ok(());
+        };
+
+        match store.post_invoice(id, now) {
+            Ok(()) => {
+                self.error = None;
+                self.status = Some("invoices_posted");
+            }
+            Err(error) => {
+                self.error = Some(booking_key(&error));
+                self.status = None;
+            }
+        }
+        self.reload = true;
+        self.refresh(store)?;
+        Ok(())
+    }
+
+    /// Cancels the selected invoice and returns the stock of its posted positions to the warehouse.
+    pub fn cancel_selected(&mut self, store: &Store, now: i64) -> socdof_core::CoreResult<()> {
+        let Some(id) = self.selected else {
+            return Ok(());
+        };
+
+        store.cancel_invoice(id, now)?;
+        self.error = None;
+        self.status = Some("invoices_status_saved");
+        self.reload = true;
+        self.refresh(store)?;
+        Ok(())
+    }
+
     /// Moves the selected invoice to the given lifecycle state.
+    ///
+    /// A cancellation goes through [`Store::cancel_invoice`], which also returns the stock of the
+    /// positions that were booked when the invoice was posted.
     pub fn set_status(
         &mut self,
         store: &Store,
         status: InvoiceStatus,
+        now: i64,
     ) -> socdof_core::CoreResult<()> {
+        if status == InvoiceStatus::Cancelled {
+            return self.cancel_selected(store, now);
+        }
         let Some(id) = self.selected else {
             return Ok(());
         };
@@ -901,6 +1151,18 @@ impl InvoicesState {
         self.reload = true;
         self.refresh(store)?;
         Ok(())
+    }
+}
+
+/// Message for a failed stock booking of an invoice.
+fn booking_key(error: &socdof_core::CoreError) -> &'static str {
+    match error {
+        socdof_core::CoreError::Validation(code) => match code.as_str() {
+            "stock_insufficient" => "invoices_error_booking_stock",
+            "invoice_not_postable" => "invoices_error_booking_state",
+            _ => "invoices_error_status",
+        },
+        _ => "invoices_error_status",
     }
 }
 
@@ -930,6 +1192,7 @@ fn sample_line(
         unit_price: Money::from_cents(unit_price_cents),
         tax_rate_bp,
         discount_bp: 0,
+        product_id: None,
     }
 }
 
@@ -953,6 +1216,7 @@ fn sample_invoice(
         tax_total_override_cents: None,
         subject: None,
         sdi: Default::default(),
+        channel: Default::default(),
         lines,
     }
 }
@@ -1044,6 +1308,19 @@ fn messages(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &InvoicesS
     if let Some(key) = state.error {
         badge(ui, theme, texts.get(key), Tone::Danger);
     }
+    if let Some(feedback) = &state.import_feedback {
+        let text = if feedback.detail.is_empty() {
+            texts.get(feedback.key).to_string()
+        } else {
+            format!("{}: {}", texts.get(feedback.key), feedback.detail)
+        };
+        let tone = if feedback.is_error() {
+            Tone::Danger
+        } else {
+            Tone::Success
+        };
+        badge(ui, theme, &text, tone);
+    }
 }
 
 /// Renders the invoices screen into the context.
@@ -1113,6 +1390,35 @@ pub fn invoices_window(
 
     if state.refresh(store).is_err() {
         state.error = Some("invoices_error_load");
+    }
+
+    // The toolbar only sets the request; the host opens the file picker here, so the screen never
+    // touches the filesystem and a browser keeps its own picker.
+    #[cfg(all(feature = "dialogs", not(target_arch = "wasm32")))]
+    if state.import_request {
+        state.import_request = false;
+        let title = texts.get("invoices_import");
+        match rfd::FileDialog::new()
+            .add_filter("FatturaPA", &["xml"])
+            .set_title(title)
+            .pick_file()
+        {
+            Some(path) => match std::fs::read(&path) {
+                Ok(bytes) => match String::from_utf8(bytes) {
+                    Ok(text) => state.import_document(&text, now),
+                    Err(_) => state.import_failed(
+                        "invoices_import_error_encoding",
+                        path.display().to_string(),
+                    ),
+                },
+                Err(error) => state.import_failed("invoices_import_error_read", error.to_string()),
+            },
+            None => state.cancel_import(),
+        }
+    }
+    #[cfg(not(all(feature = "dialogs", not(target_arch = "wasm32"))))]
+    if state.import_request {
+        state.import_failed("invoices_import_error_unavailable", String::new());
     }
 
     invoices_content(ui, theme, texts, focus, state, store, now);
@@ -1197,7 +1503,7 @@ pub fn invoices_window(
             },
         );
         if let Some(status) = changed {
-            if state.set_status(store, status).is_err() {
+            if state.set_status(store, status, now).is_err() {
                 state.error = Some("invoices_error_status");
             }
         }
@@ -1364,6 +1670,17 @@ fn list_view(
                 ) {
                     create = true;
                 }
+                if toolbar_button(
+                    ui,
+                    theme,
+                    focus,
+                    Icon::Upload,
+                    texts.get("invoices_import"),
+                    false,
+                    "import",
+                ) {
+                    state.request_import();
+                }
                 let templates_label = if compact {
                     texts.get("invoices_templates_short")
                 } else {
@@ -1381,7 +1698,7 @@ fn list_view(
                     templates = true;
                 }
                 ui.allocate_ui_with_layout(
-                    Vec2::new(185.0, 32.0),
+                    Vec2::new(268.0, 32.0),
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
                         search_field_reserved(
@@ -1399,6 +1716,9 @@ fn list_view(
     });
     if templates {
         state.templates.open(store);
+    }
+    if state.import_request {
+        return;
     }
     if create {
         state.start_new(now);
@@ -1724,6 +2044,8 @@ fn detail_view(
 
     ui.add_space(12.0);
     let mut mark = None;
+    let mut post = false;
+    let mut cancel = false;
     let mut edit = false;
     let mut duplicate = false;
     let mut delete = false;
@@ -1735,6 +2057,19 @@ fn detail_view(
     let mut templates = false;
     // Up to nine actions do not fit one phone line; wrapping keeps every button reachable.
     ui.horizontal_wrapped(|ui| {
+        // The draft goes out with one click: it becomes `Sent` and its positions leave the stock.
+        if invoice.status == InvoiceStatus::Draft
+            && button(
+                ui,
+                theme,
+                focus,
+                texts.get("invoices_post"),
+                ButtonVariant::Primary,
+            )
+            .activated
+        {
+            post = true;
+        }
         if invoice.status != InvoiceStatus::Sent && invoice.status != InvoiceStatus::Cancelled {
             let activated = button(
                 ui,
@@ -1783,7 +2118,7 @@ fn detail_view(
             )
             .activated;
             if activated {
-                mark = Some(InvoiceStatus::Cancelled);
+                cancel = true;
             }
         }
         if button(
@@ -1898,8 +2233,14 @@ fn detail_view(
         }
     });
 
+    if post && state.book_selected(store, now).is_err() {
+        state.error = Some("invoices_error_status");
+    }
+    if cancel && state.cancel_selected(store, now).is_err() {
+        state.error = Some("invoices_error_status");
+    }
     if let Some(status) = mark {
-        if state.set_status(store, status).is_err() {
+        if state.set_status(store, status, now).is_err() {
             state.error = Some("invoices_error_status");
         }
     }
@@ -2059,10 +2400,25 @@ fn form_view(
                         .show(ui, |ui| {
                             ui.add_space(16.0);
                             ui.horizontal(|ui| {
+                                // Reserve both paddings: the scroll area hands out the full window
+                                // width, so the body used to end at the window edge on the right.
+                                let column = (ui.available_width() - 40.0).max(240.0);
                                 ui.add_space(20.0);
                                 ui.vertical(|ui| {
-                                    ui.set_width(width - 40.0);
+                                    ui.set_width(column);
                                     messages(ui, theme, texts, state);
+                                    if let Some(source) = &state.import_source {
+                                        if !source.is_empty() {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(source)
+                                                        .size(FONT_SMALL)
+                                                        .color(theme.palette.text_muted),
+                                                )
+                                                .wrap(true),
+                                            );
+                                        }
+                                    }
                                     company_banner(ui, theme, texts, focus, state);
                                     form_body(
                                         ui,
@@ -2152,6 +2508,36 @@ fn date_labels(texts: &UiTexts) -> DateFieldLabels<'_> {
     }
 }
 
+/// Picks a catalogue product and returns it, so the caller can add a linked position.
+fn product_picker(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    products: &[Product],
+) -> Option<Uuid> {
+    if products.is_empty() {
+        return None;
+    }
+    let mut picked = None;
+    egui::ComboBox::from_id_source("invoices-add-product")
+        .selected_text(texts.get("invoices_line_product"))
+        .width(170.0)
+        .show_ui(ui, |ui| {
+            for product in products {
+                let label = if product.sku.trim().is_empty() {
+                    product.name.clone()
+                } else {
+                    format!("{} · {}", product.name, product.sku)
+                };
+                if ui.selectable_label(false, label).clicked() {
+                    picked = Some(product.id);
+                }
+            }
+        });
+    let _ = theme;
+    picked
+}
+
 fn form_body(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -2168,7 +2554,7 @@ fn form_body(
             .color(theme.palette.text),
     );
     ui.add_space(4.0);
-    egui::Frame::none()
+    let customer = egui::Frame::none()
         .fill(theme.palette.surface_muted)
         .stroke(Stroke::new(1.0_f32, theme.palette.border))
         .rounding(Rounding::same(12.0))
@@ -2212,6 +2598,9 @@ fn form_body(
                 });
             });
         });
+    // Width of the card that already sits inside the page. The e-invoice card below reuses it so
+    // it lines up with the rest of the form instead of running 16 px further right.
+    let form_width = customer.response.rect.width();
 
     ui.add_space(14.0);
     // The reference puts the invoice and due date side by side, then the subject across the form.
@@ -2281,6 +2670,42 @@ fn form_body(
     );
 
     ui.add_space(14.0);
+    // Sales channel: a direct sale or an order from a marketplace. It is printed on the document.
+    let mut channel_choice = socdof_core::domain::invoice::InvoiceChannel::all()
+        .iter()
+        .position(|channel| *channel == state.draft.channel)
+        .unwrap_or(0);
+    let previous_channel = channel_choice;
+    let channel_labels = socdof_core::domain::invoice::InvoiceChannel::all()
+        .map(|channel| texts.get(channel.label_key()));
+    ui.label(
+        RichText::new(texts.get("invoices_channel"))
+            .size(FONT_SMALL)
+            .family(crate::theme::semibold())
+            .color(theme.palette.text_muted),
+    );
+    ui.label(
+        RichText::new(texts.get("invoices_channels_hint"))
+            .size(FONT_SMALL)
+            .color(theme.palette.text_muted),
+    );
+    ui.add_space(4.0);
+    ui.allocate_ui(Vec2::new(ui.available_width().min(240.0), 0.0), |ui| {
+        select(
+            ui,
+            theme,
+            focus,
+            &mut state.channel_popup,
+            "invoice-channel",
+            &mut channel_choice,
+            &channel_labels,
+        );
+    });
+    if channel_choice != previous_channel {
+        state.draft.channel = socdof_core::domain::invoice::InvoiceChannel::all()[channel_choice];
+    }
+
+    ui.add_space(14.0);
     let positions_header = |ui: &mut egui::Ui| {
         ui.vertical(|ui| {
             ui.label(
@@ -2332,12 +2757,19 @@ fn form_body(
         });
     }
     ui.add_space(6.0);
+    if let Some(id) = product_picker(ui, theme, texts, &state.products) {
+        if let Some(product) = state.products.iter().find(|item| item.id == id).cloned() {
+            state.add_product_line(&product);
+        }
+    }
+    ui.add_space(6.0);
     if state.draft.lines.is_empty() {
         empty_state(ui, theme, texts.get("invoices_lines_empty"), "");
         return;
     }
 
-    let narrow = ui.available_width() < 700.0;
+    let available = ui.available_width();
+    let (widths, narrow) = position_table(available, crate::theme::text_scale(ui.ctx()));
     if narrow {
         for (index, line) in state.draft.lines.iter_mut().enumerate() {
             egui::Frame::none()
@@ -2419,10 +2851,6 @@ fn form_body(
             ui.add_space(8.0);
         }
     } else {
-        let available = ui.available_width();
-        let gaps = 8.0 * 6.0;
-        let desc = (available - 474.0 - gaps - 24.0).max(160.0);
-        let widths = [desc, 70.0, 110.0, 78.0, 70.0, 110.0, 34.0];
         let headers = [
             texts.get("invoices_col_product"),
             texts.get("invoices_line_quantity"),
@@ -2549,7 +2977,7 @@ fn form_body(
     }
 
     ui.add_space(16.0);
-    sdi_block(ui, theme, texts, focus, state);
+    sdi_block(ui, theme, texts, focus, state, form_width);
     ui.add_space(16.0);
     let (net, tax, gross) = draft_totals(&state.draft);
     if ui.available_width() < 640.0 {
@@ -2581,6 +3009,37 @@ fn form_body(
 }
 
 /// One fixed-width cell of a position row, keeping header and fields on the same grid.
+/// Column widths of the position table and whether its rows have to stack.
+///
+/// The numeric columns grow with the text size, so a larger font never cuts the placeholder of the
+/// price field. At the default size the factor is 1 and the table keeps the reference widths. The
+/// description keeps at least 160 points; below that the rows stack like the phone layout.
+fn position_table(available: f32, scale: f32) -> ([f32; 7], bool) {
+    let fixed = [
+        70.0 * scale,
+        110.0 * scale,
+        78.0 * scale,
+        70.0 * scale,
+        110.0 * scale,
+        34.0,
+    ];
+    let gaps = 8.0 * 6.0;
+    // 474 points hold the six numeric columns plus the two points of slack of the reference.
+    let desc = available - 474.0 * scale - gaps - 24.0;
+    (
+        [
+            desc.max(160.0),
+            fixed[0],
+            fixed[1],
+            fixed[2],
+            fixed[3],
+            fixed[4],
+            fixed[5],
+        ],
+        available < 700.0 || desc < 160.0,
+    )
+}
+
 fn form_cell(ui: &mut egui::Ui, width: f32, add: impl FnOnce(&mut egui::Ui)) {
     ui.allocate_ui_with_layout(
         Vec2::new(width, 34.0),
@@ -2670,8 +3129,12 @@ fn sdi_block(
     texts: &UiTexts,
     focus: &mut FocusState,
     state: &mut InvoicesState,
+    max_width: f32,
 ) {
     let success = theme.palette.success;
+    // The frame grows to its content. Cap it at the positions card above so the green card lines
+    // up with the rest of the form instead of pushing past its right edge.
+    let card_width = ui.available_width().min(max_width).max(200.0);
     // Opaque tints mixed from the theme surface keep the card readable in both appearances;
     // a translucent success fill turns into a saturated green slab on the dark surface.
     let surface = theme.palette.surface;
@@ -2684,7 +3147,9 @@ fn sdi_block(
         .rounding(Rounding::same(14.0))
         .inner_margin(egui::Margin::same(14.0))
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            let inner = (card_width - 28.0).max(200.0);
+            ui.set_max_width(inner);
+            ui.set_width(inner);
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
                 Icon::Shield.draw(ui.painter(), rect, success, 1.6);
@@ -2730,7 +3195,7 @@ fn sdi_block(
             });
             ui.add_space(10.0);
 
-            let narrow = ui.available_width() < 560.0;
+            let narrow = inner < 560.0;
             let row = |ui: &mut egui::Ui, state: &mut InvoicesState, focus: &mut FocusState| {
                 if narrow {
                     text_field(
@@ -2774,7 +3239,11 @@ fn sdi_block(
                     );
                     return;
                 }
-                let width = (ui.available_width() - 32.0) / 3.0;
+                // The row also gets egui's item spacing around every widget, so the two gaps
+                // between the columns are wider than the explicit 16 px and would push the
+                // third field past the card.
+                let gap = 16.0 + ui.spacing().item_spacing.x;
+                let width = (inner - 2.0 * gap).max(120.0) / 3.0;
                 ui.horizontal(|ui| {
                     ui.allocate_ui_with_layout(
                         Vec2::new(width, 0.0),
@@ -2937,6 +3406,28 @@ mod tests {
     }
 
     #[test]
+    fn the_position_columns_grow_with_the_text_size() {
+        // Default size: the reference widths and the description of the wide form.
+        let (reference, stacked) = super::position_table(1100.0, 1.0);
+        assert!(!stacked);
+        assert_eq!(
+            &reference[1..],
+            &[70.0, 110.0, 78.0, 70.0, 110.0, 34.0],
+            "the numeric columns keep their reference widths"
+        );
+        assert!((reference[0] - 554.0).abs() < 0.01);
+
+        // 150 percent: every numeric column grows with its text, so the price placeholder fits.
+        let (large, stacked) = super::position_table(1100.0, 1.5);
+        assert!(!stacked);
+        assert!(large[2] >= 165.0, "the price column grows with its text");
+        assert!(large[0] < reference[0]);
+
+        // A card that is too narrow for the description stacks instead of squeezing it away.
+        assert!(super::position_table(760.0, 1.5).1);
+    }
+
+    #[test]
     fn master_data_banner_follows_the_reference_condition() {
         // The reference shows the banner while the address or the tax block is still incomplete.
         let store = Store::open_in_memory().expect("store");
@@ -3025,6 +3516,7 @@ mod tests {
         state.draft.sdi_cig = "9876543210".to_string();
         state.draft.sdi_cup = "J1234567890001".to_string();
         state.draft.sdi_bollo = true;
+        state.draft.channel = socdof_core::domain::invoice::InvoiceChannel::Amazon;
         state.save(&store, SAMPLE_NOW_MS).expect("insert");
 
         let stored = store.list_invoices().expect("list")[0].clone();
@@ -3046,6 +3538,10 @@ mod tests {
         assert_eq!(stored.sdi.cig, "9876543210");
         assert_eq!(stored.sdi.cup, "J1234567890001");
         assert!(stored.sdi.bollo_virtuale);
+        assert_eq!(
+            stored.channel,
+            socdof_core::domain::invoice::InvoiceChannel::Amazon
+        );
 
         state.start_edit();
         assert_eq!(state.draft.issued, "01.12.2026");
@@ -3054,6 +3550,58 @@ mod tests {
         assert_eq!(state.draft.sdi_recipient, "ABCDEF");
         assert_eq!(state.draft.sdi_cig, "9876543210");
         assert!(state.draft.sdi_bollo);
+        assert_eq!(
+            state.draft.channel,
+            socdof_core::domain::invoice::InvoiceChannel::Amazon
+        );
+    }
+
+    #[test]
+    fn releasing_an_invoice_books_the_stock_once_and_a_cancel_returns_it() {
+        let store = Store::open_in_memory().expect("store");
+        contact(&store, "Muster GmbH");
+        let mut state = InvoicesState::new();
+        state.refresh(&store).expect("refresh");
+
+        let mut product = socdof_core::domain::product::Product::new("Sensor", SAMPLE_NOW_MS);
+        product.price = Money::from_cents(2_500);
+        product.stock = 4;
+        store.insert_product(&product).expect("product");
+
+        state.start_new(SAMPLE_NOW_MS);
+        state.draft.number = "2026-0100".to_string();
+        state.draft.issued = "01.12.2026".to_string();
+        state.draft.due = "15.12.2026".to_string();
+        state.draft.lines[0].description = "Sensor".to_string();
+        state.draft.lines[0].quantity = "3".to_string();
+        state.draft.lines[0].unit_price = "25".to_string();
+        state.draft.lines[0].product = Some(product.id);
+        state.save(&store, SAMPLE_NOW_MS).expect("insert");
+        let id = state.selected.expect("selected");
+        assert_eq!(store.list_products().expect("products")[0].stock, 4);
+
+        state.book_selected(&store, SAMPLE_NOW_MS).expect("posted");
+        assert_eq!(store.list_products().expect("products")[0].stock, 1);
+        assert_eq!(
+            store.find_invoice(id).expect("find").unwrap().status,
+            InvoiceStatus::Sent
+        );
+        assert_eq!(state.status, Some("invoices_posted"));
+
+        // The button is gone after posting, and a repeat call books nothing again.
+        state
+            .book_selected(&store, SAMPLE_NOW_MS)
+            .expect("reposted");
+        assert_eq!(store.list_products().expect("products")[0].stock, 1);
+
+        state
+            .cancel_selected(&store, SAMPLE_NOW_MS)
+            .expect("cancel");
+        assert_eq!(store.list_products().expect("products")[0].stock, 4);
+        assert_eq!(
+            store.find_invoice(id).expect("find").unwrap().status,
+            InvoiceStatus::Cancelled
+        );
     }
 
     #[test]
@@ -3092,7 +3640,7 @@ mod tests {
         let id = state.invoices[0].id;
         state.select(id);
         state
-            .set_status(&store, InvoiceStatus::Paid)
+            .set_status(&store, InvoiceStatus::Paid, 0)
             .expect("status");
         assert_eq!(
             store.find_invoice(id).expect("find").unwrap().status,
@@ -3101,7 +3649,7 @@ mod tests {
         assert_eq!(state.status, Some("invoices_status_saved"));
 
         state
-            .set_status(&store, InvoiceStatus::Cancelled)
+            .set_status(&store, InvoiceStatus::Cancelled, 0)
             .expect("status");
         assert_eq!(
             store.find_invoice(id).expect("find").unwrap().status,
@@ -3256,5 +3804,252 @@ mod tests {
             .expect("second duplicate");
         assert_eq!(state.current().expect("copy").number, "2026-0005");
         assert_eq!(store.invoice_count().expect("count"), 5);
+    }
+
+    /// FatturaPA document as the generator writes it, with the given customer name.
+    fn fattura_xml(customer: &str) -> String {
+        use socdof_core::domain::fattura::{generate, FatturaOptions};
+        use socdof_core::domain::settings::CompanyProfile;
+
+        let issued = date::days_from_civil(2026, 3, 9) * DAY_MS;
+        let invoice = Invoice {
+            id: Uuid::new_v4(),
+            number: "IT-2026-42".to_string(),
+            contact_id: Uuid::nil(),
+            status: InvoiceStatus::Draft,
+            issued_at: issued,
+            due_at: issued + DUE_DAYS * DAY_MS,
+            currency_symbol: "€".to_string(),
+            note: None,
+            tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
+            channel: Default::default(),
+            lines: vec![InvoiceLine {
+                description: "Beratung".to_string(),
+                quantity_milli: 2_000,
+                unit_price: Money::from_cents(12_500),
+                tax_rate_bp: 2_200,
+                discount_bp: 0,
+                product_id: None,
+            }],
+        };
+        let company = CompanyProfile {
+            name: "Lieferant AG".to_string(),
+            street: "Via Roma 1".to_string(),
+            zip_city: "00100 Roma".to_string(),
+            country: "IT".to_string(),
+            tax_id: "IT01234567890".to_string(),
+            currency: "EUR".to_string(),
+            ..CompanyProfile::default()
+        };
+        let mut buyer = Contact::new(ContactKind::Company, SAMPLE_NOW_MS);
+        buyer.company_name = Some(customer.to_string());
+        generate(
+            &invoice,
+            &company,
+            Some(&buyer),
+            None,
+            &FatturaOptions::default(),
+        )
+        .xml
+    }
+
+    #[test]
+    fn imports_a_document_into_an_editable_draft_without_writing() {
+        let (store, mut state, _texts) = seeded();
+        let before = store.invoice_count().expect("count");
+
+        state.import_document(&fattura_xml("Muster GmbH"), SAMPLE_NOW_MS);
+
+        assert_eq!(state.view, InvoicesView::Form);
+        assert_eq!(state.draft.number, "IT-2026-42");
+        assert_eq!(state.draft.issued, "09.03.2026");
+        assert_eq!(state.draft.due, "23.03.2026");
+        assert_eq!(state.draft.lines.len(), 1);
+        assert_eq!(state.draft.lines[0].description, "Beratung");
+        assert_eq!(state.draft.lines[0].quantity, "2");
+        assert_eq!(state.draft.lines[0].unit_price, "125.00");
+        assert_eq!(state.draft.lines[0].tax_rate, "22");
+        assert_eq!(state.draft.lines[0].discount, "0");
+        assert_eq!(
+            state.contacts[state.draft.contact].company_name.as_deref(),
+            Some("Muster GmbH")
+        );
+        assert_eq!(
+            state.import_source.as_deref(),
+            Some("Lieferant AG → Muster GmbH")
+        );
+        let feedback = state.import_feedback.clone().expect("feedback");
+        assert_eq!(feedback.key, "invoices_import_loaded");
+        assert!(!feedback.is_error());
+        assert_eq!(state.error, None);
+        // Nothing was written: the draft is a form, not a stored invoice.
+        assert_eq!(store.invoice_count().expect("count"), before);
+        assert!(!store
+            .list_invoices()
+            .expect("list")
+            .iter()
+            .any(|invoice| invoice.number == "IT-2026-42"));
+    }
+
+    #[test]
+    fn a_saved_import_becomes_a_stored_invoice_with_its_lines_and_totals() {
+        let (store, mut state, _texts) = seeded();
+        let before = store.invoice_count().expect("count");
+        state.import_document(&fattura_xml("Muster GmbH"), SAMPLE_NOW_MS);
+
+        state.save(&store, SAMPLE_NOW_MS).expect("save");
+
+        assert_eq!(state.error, None);
+        assert_eq!(state.view, InvoicesView::Detail);
+        assert_eq!(store.invoice_count().expect("count"), before + 1);
+        let stored = store
+            .list_invoices()
+            .expect("list")
+            .into_iter()
+            .find(|invoice| invoice.number == "IT-2026-42")
+            .expect("stored import");
+        assert_eq!(stored.lines.len(), 1);
+        assert_eq!(stored.lines[0].tax_rate_bp, 2_200);
+        assert_eq!(stored.total_gross(), Money::from_cents(30_500));
+        assert_eq!(date::civil_from_millis(stored.issued_at), (2026, 3, 9));
+    }
+
+    #[test]
+    fn a_cancelled_pick_reports_it_and_changes_nothing() {
+        let (_store, mut state, _texts) = seeded();
+        state.start_new(SAMPLE_NOW_MS);
+        let draft = state.draft.clone();
+        state.request_import();
+        assert!(state.import_request);
+
+        state.cancel_import();
+
+        assert!(!state.import_request);
+        assert_eq!(state.draft, draft);
+        assert_eq!(state.view, InvoicesView::Form);
+        let feedback = state.import_feedback.expect("feedback");
+        assert_eq!(feedback.key, "invoices_import_cancelled");
+        // A second cancel without a request adds no message.
+        state.import_feedback = None;
+        state.cancel_import();
+        assert!(state.import_feedback.is_none());
+    }
+
+    #[test]
+    fn rejected_documents_name_the_reason_and_keep_the_draft() {
+        let (store, mut state, _texts) = seeded();
+        let before = store.invoice_count().expect("count");
+        state.start_new(SAMPLE_NOW_MS);
+        state.draft.number = "BLEIBT-SO".to_string();
+        let good = fattura_xml("Muster GmbH");
+
+        let cases: [(&str, &str); 4] = [
+            ("<p:FatturaElettronica>", "invoices_import_error_xml"),
+            ("<root/>", "invoices_import_error_not_fattura"),
+            (
+                "<p:FatturaElettronica xmlns:p=\"x\"/>",
+                "invoices_import_error_missing",
+            ),
+            (
+                &good.replace(
+                    "<PrezzoUnitario>125.00</PrezzoUnitario>",
+                    "<PrezzoUnitario>abc</PrezzoUnitario>",
+                ),
+                "invoices_import_error_amount",
+            ),
+        ];
+        for (xml, key) in cases {
+            state.import_document(xml, SAMPLE_NOW_MS);
+            assert_eq!(state.draft.number, "BLEIBT-SO", "draft changed by {key}");
+            assert_eq!(state.view, InvoicesView::Form, "view changed by {key}");
+            let feedback = state.import_feedback.clone().expect("feedback");
+            assert_eq!(feedback.key, key);
+            assert!(!feedback.detail.is_empty(), "{key} names no detail");
+        }
+        state.import_failed(
+            "invoices_import_error_read",
+            "Zugriff verweigert".to_string(),
+        );
+        assert_eq!(
+            state.import_feedback.as_ref().expect("read").key,
+            "invoices_import_error_read"
+        );
+        assert_eq!(store.invoice_count().expect("count"), before);
+        assert_eq!(state.draft.number, "BLEIBT-SO");
+    }
+
+    #[test]
+    fn an_unreadable_day_keeps_the_form_and_names_the_date() {
+        let (_store, mut state, _texts) = seeded();
+        state.start_new(SAMPLE_NOW_MS);
+        state.draft.number = "BLEIBT-SO".to_string();
+        let xml = fattura_xml("Muster GmbH")
+            .replace("<Data>2026-03-09</Data>", "<Data>2026-13-45</Data>");
+
+        state.import_document(&xml, SAMPLE_NOW_MS);
+
+        assert_eq!(state.draft.number, "BLEIBT-SO");
+        assert_eq!(state.view, InvoicesView::Form);
+        assert_eq!(
+            state.import_feedback.expect("feedback").key,
+            "invoices_import_error_date"
+        );
+    }
+
+    #[test]
+    fn a_position_from_the_product_list_keeps_its_link_and_counts_for_the_customer() {
+        let (store, mut state, _texts) = seeded();
+        let mut product = Product::new("Kabel 3 m", SAMPLE_NOW_MS);
+        product.price = Money::from_cents(1_250);
+        product.stock = 20;
+        store.insert_product(&product).expect("product");
+        state.refresh(&store).expect("refresh");
+
+        state.start_new(SAMPLE_NOW_MS);
+        state.draft.lines.clear();
+        state.add_product_line(&product);
+        assert_eq!(state.draft.lines.len(), 1);
+        assert_eq!(state.draft.lines[0].description, "Kabel 3 m");
+        assert_eq!(state.draft.lines[0].unit_price, "12.50");
+        assert_eq!(state.draft.lines[0].tax_rate, "19");
+        assert_eq!(state.draft.lines[0].product, Some(product.id));
+        state.save(&store, SAMPLE_NOW_MS).expect("save");
+
+        let stored = store
+            .list_invoices()
+            .expect("list")
+            .into_iter()
+            .find(|invoice| {
+                invoice
+                    .lines
+                    .iter()
+                    .any(|line| line.product_id == Some(product.id))
+            })
+            .expect("stored link");
+        assert_eq!(stored.lines[0].product_id, Some(product.id));
+
+        // The catalogue counts the units of the non-cancelled invoices.
+        let mut products = crate::products::ProductsState::new();
+        products.refresh(&store).expect("products");
+        assert_eq!(products.sold.get(&product.id).copied(), Some(1));
+
+        // A cancelled invoice gives the unit back.
+        store
+            .set_invoice_status(stored.id, InvoiceStatus::Cancelled)
+            .expect("cancel");
+        products.refresh(&store).expect("products again");
+        assert_eq!(products.sold.get(&product.id).copied().unwrap_or(0), 0);
+    }
+
+    #[test]
+    fn day_fields_follow_the_form_format_and_reject_impossible_dates() {
+        assert_eq!(form_day("2026-03-09"), Some("09.03.2026".to_string()));
+        assert_eq!(form_day(" 2026-12-31 "), Some("31.12.2026".to_string()));
+        assert_eq!(form_day("2026-02-30"), None);
+        assert_eq!(form_day("09.03.2026"), None);
+        assert_eq!(form_day("2026-13-01"), None);
+        assert_eq!(form_day(""), None);
     }
 }

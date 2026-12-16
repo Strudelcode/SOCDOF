@@ -46,6 +46,9 @@ fn assert_golden(name: &str, lines: &[String]) {
     }
     let saved = fs::read_to_string(&path)
         .unwrap_or_else(|_| panic!("missing golden {name}; run UPDATE_CHROME_SNAPSHOTS=1"));
+    // A Windows checkout with `core.autocrlf` stores the golden with CRLF; the frame is written with
+    // LF. Compare the content, not the checkout convention (the same rule the visual suite uses).
+    let saved = saved.replace("\r\n", "\n");
     assert_eq!(saved, current, "the frame of {name} changed");
 }
 

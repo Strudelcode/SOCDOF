@@ -12,6 +12,7 @@
 
 use egui::{Context, RichText};
 use socdof_core::domain::contact::ContactType;
+use socdof_core::domain::invoice::InvoiceStatus;
 use socdof_core::domain::label::{LabelFormat, ProductLabel};
 use socdof_core::domain::product::Product;
 use socdof_core::domain::reorder::{self, ReorderPlan, Threshold};
@@ -318,8 +319,9 @@ impl ProductsState {
     /// Reloads the list when the query changed or a write invalidated it.
     pub fn refresh(&mut self, store: &Store) -> socdof_core::CoreResult<()> {
         // A sale at the counter changes `An Kunden vergeben` without touching the catalogue, so the
-        // order count decides whether the figures have to be recomputed.
-        let orders = store.pos_order_count()?;
+        // invoice count decides whether the figures have to be recomputed.
+        let (invoices, cancelled) = store.invoice_journal_signature()?;
+        let orders = invoices + cancelled * 1_000_000;
         if !self.reload && self.loaded_query == self.query && self.loaded_orders == Some(orders) {
             return Ok(());
         }
@@ -336,11 +338,14 @@ impl ProductsState {
             .filter(|currency| !currency.is_empty())
             .unwrap_or_else(|| "€".to_string());
         // `An Kunden vergeben` of the reference counts the units of the non-cancelled invoices. The
-        // Rust invoice line carries no product link yet, so the counter sales are the real source of
-        // the same figure instead of a separate demo value.
+        // invoice line carries the product link since round 138, so the journal is the only source;
+        // a counter sale writes its own invoice, so adding the till orders would count them twice.
         self.sold.clear();
-        for order in store.pos_orders_between(0, i64::MAX)? {
-            for line in &order.lines {
+        for invoice in store.list_invoices()? {
+            if invoice.status == InvoiceStatus::Cancelled {
+                continue;
+            }
+            for line in &invoice.lines {
                 let Some(product_id) = line.product_id else {
                     continue;
                 };
@@ -351,6 +356,7 @@ impl ProductsState {
                 *self.sold.entry(product_id).or_insert(0) += units;
             }
         }
+
         self.loaded_orders = Some(orders);
         self.loaded_query = self.query.clone();
         self.reload = false;
@@ -1631,12 +1637,10 @@ fn list_view(
                         egui::Rounding::same(8.0),
                         theme.palette.surface_muted,
                     );
-                    let emoji = product
-                        .image_emoji
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|emoji| !emoji.is_empty())
-                        .unwrap_or("📦");
+                    let emoji = crate::components::tile_glyph(
+                        product.image_emoji.as_deref().unwrap_or_default(),
+                        &product.name,
+                    );
                     ui.painter().text(
                         rect.center(),
                         egui::Align2::CENTER_CENTER,
@@ -2476,7 +2480,39 @@ mod tests {
             }],
             legacy_id: None,
         };
-        store.pos_checkout(&order, None).expect("checkout");
+        // The reference counts the units of the non-cancelled invoices, and a counter sale writes
+        // its own invoice with the product link, so the checkout hands both over.
+        let mut customer = socdof_core::domain::contact::Contact::new(
+            socdof_core::domain::contact::ContactKind::Company,
+            SAMPLE_NOW_MS,
+        );
+        customer.name = Some("Laufkunde".to_string());
+        store.insert_contact(&customer).expect("contact");
+        let invoice = socdof_core::domain::invoice::Invoice {
+            id: Uuid::new_v4(),
+            number: "BON-0001".to_string(),
+            contact_id: customer.id,
+            status: socdof_core::domain::invoice::InvoiceStatus::Sent,
+            issued_at: SAMPLE_NOW_MS,
+            due_at: SAMPLE_NOW_MS,
+            currency_symbol: "€".to_string(),
+            note: None,
+            tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
+            channel: Default::default(),
+            lines: vec![socdof_core::domain::invoice::InvoiceLine {
+                description: product.name.clone(),
+                quantity_milli: 3_000,
+                unit_price: product.price,
+                tax_rate_bp: product.tax_rate_bp,
+                discount_bp: 0,
+                product_id: Some(product.id),
+            }],
+        };
+        store
+            .pos_checkout(&order, Some(&invoice))
+            .expect("checkout");
 
         state.refresh(&store).expect("refresh");
         assert_eq!(state.sold.get(&product.id).copied(), Some(3));

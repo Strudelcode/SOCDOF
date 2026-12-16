@@ -1778,7 +1778,8 @@ fn sweep_app_store(
     let mut state = AppStoreState::new();
     state.refresh(store).expect("refresh");
     report.case("app store", texts.get("app_store_title"), |ctx| {
-        crate::app_store::app_store(ctx, theme, texts, focus, &mut state, store);
+        // The sweep renders the store without a desktop host, so the grid is empty.
+        crate::app_store::app_store(ctx, theme, texts, focus, &mut state, store, &[]);
     });
 }
 

@@ -257,7 +257,10 @@ impl Theme {
         visuals.window_fill = self.palette.surface;
         visuals.extreme_bg_color = self.palette.surface_muted;
         visuals.faint_bg_color = self.palette.surface_muted;
-        visuals.override_text_color = Some(self.palette.text);
+        // No global override: `override_text_color` also flattened egui's weak text colour, so
+        // every placeholder in a form looked like a real value. The widget foreground colours below
+        // already carry the theme text colour.
+        visuals.override_text_color = None;
         visuals.hyperlink_color = self.accent_text();
         visuals.selection.bg_fill = self.accent.light;
         visuals.selection.stroke = Stroke::new(1.0_f32, self.accent.base);
@@ -327,7 +330,9 @@ impl Theme {
                 ),
             ]
             .into();
-            style.visuals.override_text_color = Some(self.palette.text);
+            // No global override here either: it would paint every hint text in the value colour,
+            // so an empty field looked filled in. Labels and widgets read the palette from the
+            // widget styles above; fields that need another colour set it on the `TextEdit`.
         });
     }
 }
@@ -405,6 +410,30 @@ pub fn apply_text_scale(ctx: &Context, factor: f32) {
             style.text_styles.insert(text_style, font);
         }
     });
+}
+
+/// Current text scale, relative to the sizes installed for `1.0`.
+///
+/// Rows that hold fixed-width cells use it to grow with their text, so a text size above the
+/// default never cuts a cell in half.
+pub fn text_scale(ctx: &Context) -> f32 {
+    let base = ctx
+        .data(|data| data.get_temp::<Vec<(egui::TextStyle, egui::FontId)>>(text_scale_base_id()));
+    let Some(base) = base else {
+        return 1.0;
+    };
+    let Some((_, base_font)) = base
+        .iter()
+        .find(|(style, _)| *style == egui::TextStyle::Body)
+    else {
+        return 1.0;
+    };
+    ctx.style()
+        .text_styles
+        .get(&egui::TextStyle::Body)
+        .filter(|_| base_font.size > 0.0)
+        .map(|font| (font.size / base_font.size).clamp(0.5, 2.0))
+        .unwrap_or(1.0)
 }
 
 /// Registers the bundled Jakarta and mono families once per context.
@@ -524,6 +553,25 @@ mod tests {
     }
 
     #[test]
+    fn the_text_scale_reports_the_size_in_force() {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        assert!(
+            (text_scale(&ctx) - 1.0).abs() < 0.001,
+            "defaults to 100 percent"
+        );
+        apply_text_scale(&ctx, 1.3);
+        assert!((text_scale(&ctx) - 1.3).abs() < 0.001);
+        apply_text_scale(&ctx, 1.5);
+        assert!((text_scale(&ctx) - 1.5).abs() < 0.001);
+        // Reapplying a size never compounds: the base sizes are kept.
+        apply_text_scale(&ctx, 1.5);
+        assert!((text_scale(&ctx) - 1.5).abs() < 0.001);
+        apply_text_scale(&ctx, 1.0);
+        assert!((text_scale(&ctx) - 1.0).abs() < 0.001);
+    }
+
+    #[test]
     fn parses_native_system_theme_preferences() {
         assert_eq!(
             parse_windows_theme("AppsUseLightTheme REG_DWORD 0x0"),
@@ -575,10 +623,8 @@ mod tests {
 
         assert_eq!(ctx.style().visuals.panel_fill, theme.palette.background);
         assert_eq!(ctx.style().visuals.window_fill, theme.palette.surface);
-        assert_eq!(
-            ctx.style().visuals.override_text_color,
-            Some(theme.palette.text)
-        );
+        // An override would also recolour the hint texts, so empty fields looked filled in.
+        assert_eq!(ctx.style().visuals.override_text_color, None);
         assert_eq!(
             ctx.style().visuals.widgets.open.bg_fill,
             theme.palette.surface

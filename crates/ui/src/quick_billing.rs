@@ -20,14 +20,14 @@ use socdof_core::store::Store;
 use uuid::Uuid;
 
 use crate::components::{
-    badge, button, card, empty_state, kpi_cards, modal, search_field_reserved, ButtonVariant, Tone,
-    FORM_STACK_WIDTH,
+    badge, button, card, empty_state, kpi_cards_columns, modal, search_field_reserved, tile_glyph,
+    ButtonVariant, Tone, FORM_STACK_WIDTH,
 };
 use crate::controls::{select, switch, text_field, PopupState};
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::theme::Theme;
-use crate::tokens::{FONT_SMALL, FONT_TITLE};
+use crate::tokens::{CARD_PADDING, FONT_SMALL, FONT_TITLE};
 
 /// Fixed timestamp of the sample dishes and receipts, shared with the other fixtures.
 pub const SAMPLE_NOW_MS: i64 = crate::dashboard::SAMPLE_NOW_MS;
@@ -1029,6 +1029,9 @@ fn checkout(
 
     let mut tapped = None;
     card(ui, theme, |ui| {
+        // The dish tiles only need ~900 pt, so the card shrank to their width and stood narrower
+        // than the cart below it. Filling the page keeps both cards on one edge.
+        ui.set_width(ui.available_width());
         ui.label(
             RichText::new(texts.get("quick_billing_menu_title"))
                 .size(FONT_TITLE)
@@ -1052,7 +1055,9 @@ fn checkout(
         };
         ui.horizontal_wrapped(|ui| {
             for dish in &filtered {
-                let label = truncate(&format!("{} {}", dish.emoji, dish.name), 20);
+                // The bundled font has no emoji face: an emoji prefix drew a tofu box in front of
+                // the name, and the letter fallback read as "EEspresso".
+                let label = truncate(&dish.name, 20);
                 ui.allocate_ui_with_layout(
                     Vec2::new(tile, 74.0),
                     Layout::top_down(Align::Center),
@@ -1090,6 +1095,7 @@ fn checkout(
                     .size(FONT_TITLE)
                     .strong(),
             );
+            ui.add_space(8.0);
             ui.label(
                 RichText::new(format!(
                     "{} {}",
@@ -1110,7 +1116,9 @@ fn checkout(
             );
         }
         for (index, line) in state.cart.iter().enumerate() {
-            ui.horizontal_wrapped(|ui| {
+            // Quantity buttons, price and remove sit at the right edge of the row, so every cart
+            // line lines up instead of stacking the controls after a name of any length.
+            ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("{}× {}", line.quantity, line.name)).strong());
                 if !line.options.is_empty() {
                     ui.label(
@@ -1126,24 +1134,26 @@ fn checkout(
                             .color(theme.palette.text_muted),
                     );
                 }
-                if button(ui, theme, focus, "−", ButtonVariant::Ghost).activated {
-                    change = Some((index, -1));
-                }
-                if button(ui, theme, focus, "+", ButtonVariant::Ghost).activated {
-                    change = Some((index, 1));
-                }
-                ui.label(RichText::new(money(line.gross())).strong());
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("quick_billing_cart_remove"),
-                    ButtonVariant::Ghost,
-                )
-                .activated
-                {
-                    remove = Some(index);
-                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("quick_billing_cart_remove"),
+                        ButtonVariant::Ghost,
+                    )
+                    .activated
+                    {
+                        remove = Some(index);
+                    }
+                    ui.label(RichText::new(money(line.gross())).strong());
+                    if button(ui, theme, focus, "+", ButtonVariant::Ghost).activated {
+                        change = Some((index, 1));
+                    }
+                    if button(ui, theme, focus, "−", ButtonVariant::Ghost).activated {
+                        change = Some((index, -1));
+                    }
+                });
             });
         }
         if !state.cart.is_empty() {
@@ -1262,7 +1272,7 @@ fn menu(
         }
         for dish in &dishes {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(format!("{} {}", dish.emoji, dish.name)).strong());
+                ui.label(RichText::new(dish.name.clone()).strong());
                 badge(
                     ui,
                     theme,
@@ -1362,7 +1372,11 @@ fn receipts(
 ) {
     let mut open = None;
     let receipts = state.receipts.clone();
+    // The journal fills the window and keeps its columns aligned: a wrapping row dropped the status
+    // badge onto a second line whenever the number was longer, so the four rows looked ragged.
+    let card_width = ui.available_width();
     card(ui, theme, |ui| {
+        ui.set_min_width(card_width - 2.0 * CARD_PADDING);
         ui.label(
             RichText::new(texts.get("quick_billing_receipts_title"))
                 .size(FONT_TITLE)
@@ -1378,23 +1392,83 @@ fn receipts(
             );
             return;
         }
+        // Below 560 pt the four columns do not fit, so the narrow panel keeps the wrapping row.
+        let wide = ui.available_width() >= 560.0;
         for receipt in &receipts {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(&receipt.number).strong().monospace());
-                badge(
-                    ui,
-                    theme,
-                    texts.get(status_key(receipt.status)),
-                    status_tone(receipt.status),
+            if !wide {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(&receipt.number).strong().monospace());
+                    badge(
+                        ui,
+                        theme,
+                        texts.get(status_key(receipt.status)),
+                        status_tone(receipt.status),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "{} · {}",
+                            format_time(receipt.created_at),
+                            texts.get(payment_key(receipt.payment))
+                        ))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                    );
+                    ui.label(RichText::new(money(receipt.gross())).strong());
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("quick_billing_receipt_view"),
+                        ButtonVariant::Secondary,
+                    )
+                    .activated
+                    {
+                        open = Some(receipt.id);
+                    }
+                });
+                ui.add_space(4.0);
+                continue;
+            }
+            ui.horizontal(|ui| {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(112.0, 20.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.label(RichText::new(&receipt.number).strong().monospace());
+                    },
                 );
-                ui.label(
-                    RichText::new(format!(
-                        "{} · {}",
-                        format_time(receipt.created_at),
-                        texts.get(payment_key(receipt.payment))
-                    ))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
+                ui.allocate_ui_with_layout(
+                    Vec2::new(72.0, 20.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        badge(
+                            ui,
+                            theme,
+                            texts.get(status_key(receipt.status)),
+                            status_tone(receipt.status),
+                        );
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    Vec2::new(190.0, 20.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        // Long payment names ("Apple Pay/NFC") printed over the amount, so the
+                        // column clips its own text instead of growing into the next one.
+                        ui.add_sized(
+                            [190.0, 18.0],
+                            egui::Label::new(
+                                RichText::new(format!(
+                                    "{} · {}",
+                                    format_time(receipt.created_at),
+                                    texts.get(payment_key(receipt.payment))
+                                ))
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                            )
+                            .truncate(true),
+                        );
+                    },
                 );
                 ui.label(RichText::new(money(receipt.gross())).strong());
                 if button(
@@ -1458,16 +1532,27 @@ fn stats(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &QuickBilling
             total.receipts.to_string(),
         ),
     ];
-    kpi_cards(ui, theme, &kpis);
+    // Six cards: three per row on a wide window, so no row ends in a wide empty gap.
+    kpi_cards_columns(
+        ui,
+        theme,
+        &kpis,
+        if ui.available_width() >= 900.0 { 3 } else { 2 },
+    );
 
     ui.add_space(12.0);
     card(ui, theme, |ui| {
+        ui.set_min_width(ui.available_width());
         ui.label(
             RichText::new(texts.get("quick_billing_stats_payments"))
                 .size(FONT_TITLE)
                 .strong(),
         );
         ui.add_space(6.0);
+        // The card's row spacing is meant for blocks, not for a plain list: the three methods sat
+        // 50 px apart and read as separate paragraphs.
+        let row_spacing = ui.spacing().item_spacing.y;
+        ui.spacing_mut().item_spacing.y = 4.0;
         for method in PaymentMethod::ALL {
             ui.horizontal(|ui| {
                 ui.label(
@@ -1478,6 +1563,7 @@ fn stats(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &QuickBilling
                 ui.label(money(day.payment_total(method)));
             });
         }
+        ui.spacing_mut().item_spacing.y = row_spacing;
         ui.add_space(6.0);
         ui.label(
             RichText::new(format!(
@@ -1495,6 +1581,7 @@ fn stats(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &QuickBilling
     ui.add_space(12.0);
     let dishes = state.day_dish_sales(now);
     card(ui, theme, |ui| {
+        ui.set_min_width(ui.available_width());
         ui.label(
             RichText::new(texts.get("quick_billing_stats_top_dishes"))
                 .size(FONT_TITLE)
@@ -1512,7 +1599,7 @@ fn stats(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &QuickBilling
         }
         for sale in &dishes {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(format!("{} {}", sale.emoji, sale.name)).strong());
+                ui.label(RichText::new(format!("• {}", sale.name)).strong());
                 ui.label(
                     RichText::new(format!("{}×", sale.quantity))
                         .size(FONT_SMALL)
@@ -1526,6 +1613,7 @@ fn stats(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &QuickBilling
     ui.add_space(12.0);
     let options = state.day_option_sales(now);
     card(ui, theme, |ui| {
+        ui.set_min_width(ui.available_width());
         ui.label(
             RichText::new(texts.get("quick_billing_stats_top_options"))
                 .size(FONT_TITLE)
@@ -1631,7 +1719,14 @@ fn option_sheet(
         texts.get("quick_billing_options_title"),
         |ui| {
             fit_dialog(ui);
-            ui.label(RichText::new(format!("{} {}", dish.emoji, dish.name)).strong());
+            ui.label(
+                RichText::new(format!(
+                    "{} {}",
+                    tile_glyph(&dish.emoji, &dish.name),
+                    dish.name
+                ))
+                .strong(),
+            );
             ui.add_space(6.0);
             let mut groups: Vec<String> = Vec::new();
             for option in &dish.options {
@@ -1906,14 +2001,23 @@ fn dish_form_dialog(
             }
         } else {
             ui.horizontal(|ui| {
-                text_field(
-                    ui,
-                    theme,
-                    focus,
-                    &mut draft.price,
-                    texts.get("quick_billing_dish_price"),
-                    texts.get("quick_billing_dish_price_hint"),
-                    None,
+                // A fixed block for the price: `text_field` fills its width, so it used to take
+                // the whole row and squeeze the tax select.
+                ui.allocate_ui_with_layout(
+                    Vec2::new(150.0, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(150.0);
+                        text_field(
+                            ui,
+                            theme,
+                            focus,
+                            &mut draft.price,
+                            texts.get("quick_billing_dish_price"),
+                            texts.get("quick_billing_dish_price_hint"),
+                            None,
+                        );
+                    },
                 );
                 ui.label(
                     RichText::new(texts.get("quick_billing_dish_tax"))
@@ -1943,9 +2047,9 @@ fn dish_form_dialog(
             texts.get("quick_billing_dish_description_hint"),
             None,
         );
-        ui.horizontal(|ui| {
+        ui.columns(2, |columns| {
             text_field(
-                ui,
+                &mut columns[0],
                 theme,
                 focus,
                 &mut draft.emoji,
@@ -1954,7 +2058,7 @@ fn dish_form_dialog(
                 None,
             );
             text_field(
-                ui,
+                &mut columns[1],
                 theme,
                 focus,
                 &mut draft.sku,

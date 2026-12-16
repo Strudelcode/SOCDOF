@@ -13,8 +13,8 @@ use egui::{
     Context, Id, Pos2, Rect, RichText, Rounding, Sense, Stroke, Ui, Vec2, WidgetInfo, WidgetType,
 };
 
-use crate::components::{badge, button, card, ButtonVariant, Tone};
-use crate::focus::{focus_ring, FocusState};
+use crate::components::{badge, button, button_with_id, card, ButtonVariant, Tone};
+use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::icons::Icon;
 use crate::theme::Theme;
@@ -470,6 +470,19 @@ pub struct ModuleHeader<'a> {
 ///
 /// It carries the accent icon tile, the translated title, an optional status badge, the subtitle
 /// and the back button, which is the same layout the legacy toolbars use.
+/// One tab action of a module header, drawn at the right of the title row like the reference.
+pub struct HeaderAction<'a> {
+    /// Stable widget id, so pointer tests can press the same button.
+    pub id: Id,
+    /// Caller key reported back when the action is pressed.
+    pub key: &'a str,
+    /// Translation key of the button label.
+    pub label_key: &'a str,
+    /// Primary (accent) or secondary (outlined) button, as in the reference.
+    pub primary: bool,
+}
+
+/// Draws the header card of a module.
 pub fn module_header(
     ui: &mut Ui,
     theme: &Theme,
@@ -477,6 +490,22 @@ pub fn module_header(
     focus: &mut FocusState,
     header: ModuleHeader<'_>,
     back: &mut bool,
+) -> bool {
+    module_header_with_actions(ui, theme, texts, focus, header, back, &[], &mut |_| {})
+}
+
+/// Draws the header card with the tab actions of the reference inside the card, next to the back
+/// button, instead of a separate row below it.
+#[allow(clippy::too_many_arguments)]
+pub fn module_header_with_actions(
+    ui: &mut Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    header: ModuleHeader<'_>,
+    back: &mut bool,
+    actions: &[HeaderAction<'_>],
+    on_action: &mut dyn FnMut(&str),
 ) -> bool {
     let ModuleHeader {
         app,
@@ -537,6 +566,27 @@ pub fn module_header(
                     );
                 });
             });
+            ui.horizontal_wrapped(|ui| {
+                for action in actions {
+                    let variant = if action.primary {
+                        ButtonVariant::Primary
+                    } else {
+                        ButtonVariant::Secondary
+                    };
+                    if button_with_id(
+                        ui,
+                        theme,
+                        focus,
+                        action.id,
+                        texts.get(action.label_key),
+                        variant,
+                    )
+                    .activated
+                    {
+                        on_action(action.key);
+                    }
+                }
+            });
             let activated = button(
                 ui,
                 theme,
@@ -574,7 +624,15 @@ pub fn module_header(
                     egui::FontId::proportional(crate::tokens::FONT_BODY),
                     theme.palette.text,
                 );
-                let reserve = back_galley.size().x + 28.0 + 8.0;
+                let mut reserve = back_galley.size().x + 28.0 + 8.0;
+                for action in actions {
+                    let galley = ui.painter().layout_no_wrap(
+                        texts.get(action.label_key).to_owned(),
+                        egui::FontId::proportional(crate::tokens::FONT_BODY),
+                        theme.palette.text,
+                    );
+                    reserve += galley.size().x + 28.0 + 8.0;
+                }
                 let text_width = (ui.available_width() - reserve).max(120.0);
                 ui.allocate_ui_with_layout(
                     Vec2::new(text_width, 0.0),
@@ -612,6 +670,25 @@ pub fn module_header(
                     crate::parity::record("back", app.slug, activated.response.rect);
                     if activated.activated {
                         clicked_back = true;
+                    }
+                    for action in actions.iter().rev() {
+                        let variant = if action.primary {
+                            ButtonVariant::Primary
+                        } else {
+                            ButtonVariant::Secondary
+                        };
+                        if button_with_id(
+                            ui,
+                            theme,
+                            focus,
+                            action.id,
+                            texts.get(action.label_key),
+                            variant,
+                        )
+                        .activated
+                        {
+                            on_action(action.key);
+                        }
                     }
                 });
             });
@@ -676,7 +753,7 @@ fn title_button(
         1.5,
     );
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     activated

@@ -9,7 +9,7 @@
 
 use egui::{Color32, Context, Event, Id, Key, Pos2, Rect, Rounding, Sense, Stroke, Ui, Vec2};
 
-use crate::focus::{focus_ring, FocusState};
+use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::icons::Icon;
 use crate::theme::Theme;
@@ -552,7 +552,7 @@ pub fn calculator_window(
             1.8,
         );
         if focused {
-            focus_ring(ui, theme, rect);
+            focus.ring(ui, theme, rect);
         }
         response.clicked() || focus.activate(Id::new(("socdof-calc-action", id)))
     };

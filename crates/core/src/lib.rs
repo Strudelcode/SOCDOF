@@ -22,6 +22,7 @@ pub mod i18n;
 pub mod i18n_legacy;
 pub mod invoice_template;
 pub mod legacy;
+pub mod letterhead;
 pub mod lock;
 pub mod logging;
 pub mod mobile_sync;

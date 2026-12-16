@@ -54,6 +54,8 @@ pub struct InvoiceItemView {
     pub unit_price_cents: i64,
     /// Tax rate in basis points (`1900` = 19 %).
     pub tax_rate_bp: i64,
+    /// Discount of the position in basis points (`500` = 5 %).
+    pub discount_bp: i64,
     /// Net amount of the position in cents.
     pub net_cents: i64,
     /// Tax amount of the position in cents.
@@ -70,7 +72,7 @@ impl InvoiceItemView {
             quantity_milli: line.quantity_milli,
             unit_price_cents: line.unit_price.cents(),
             tax_rate_bp: line.tax_rate_bp,
-            discount_bp: 0,
+            discount_bp: line.discount_bp,
             net_cents: line.net().cents(),
             tax_cents: line.tax().cents(),
             gross_cents: line.gross().cents(),
@@ -162,6 +164,8 @@ pub struct InvoiceItemInput {
     pub unit_price_cents: i64,
     /// Tax rate in basis points (`1900` = 19 %).
     pub tax_rate_bp: i64,
+    /// Discount of the position in basis points (`500` = 5 %).
+    pub discount_bp: i64,
 }
 
 impl Default for InvoiceItemInput {
@@ -185,7 +189,8 @@ impl InvoiceItemInput {
             quantity_milli: self.quantity_milli,
             unit_price: Money::from_cents(self.unit_price_cents),
             tax_rate_bp: self.tax_rate_bp,
-            discount_bp: 0,
+            discount_bp: self.discount_bp,
+            product_id: None,
         }
     }
 }
@@ -283,6 +288,7 @@ impl InvoiceInput {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: self.items.iter().map(InvoiceItemInput::to_line).collect(),
         };
         invoice.validate().map_err(CoreError::Validation)?;
@@ -669,6 +675,7 @@ pub fn sample_preview_invoice(
         tax_total_override_cents: None,
         subject: None,
         sdi: Default::default(),
+        channel: Default::default(),
         lines: vec![
             InvoiceLine {
                 description: "ERP Lizenz Enterprise".to_string(),
@@ -676,6 +683,7 @@ pub fn sample_preview_invoice(
                 unit_price: Money::from_cents(6_500_000),
                 tax_rate_bp: 1900,
                 discount_bp: 0,
+                product_id: None,
             },
             InvoiceLine {
                 description:
@@ -685,6 +693,7 @@ pub fn sample_preview_invoice(
                 unit_price: Money::from_cents(3_500_000),
                 tax_rate_bp: 1900,
                 discount_bp: 0,
+                product_id: None,
             },
         ],
     };

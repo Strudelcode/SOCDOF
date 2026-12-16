@@ -23,6 +23,7 @@
 #![allow(clippy::incompatible_msrv)]
 
 mod audio;
+mod desktop_pins;
 mod storage;
 mod upload;
 
@@ -43,10 +44,12 @@ use socdof_ui::auth_screens::{module_visible_for, template_apps_for};
 use socdof_ui::calculator::{calculator_window, CalculatorWindow};
 use socdof_ui::chrome::{app_chrome, app_title};
 use socdof_ui::contacts::{contacts_window, ContactsState};
-use socdof_ui::dashboard::{dashboard_window, DashboardAction, DashboardData, DashboardState};
+use socdof_ui::dashboard::{
+    dashboard_window, DashboardAction, DashboardData, DashboardState, StockMoveRow,
+};
 use socdof_ui::desktop::{
     app_window_rect, desktop_with_content, work_area, AppId, ClockSettings, DesktopAppearance,
-    DesktopFrame, DesktopIcon, IconGrid, StorageAsset, UploadTarget, Window, WindowManager,
+    DesktopFrame, IconGrid, StorageAsset, UploadTarget, Window, WindowManager,
 };
 use socdof_ui::documentation::{documentation_window, DocumentationState};
 use socdof_ui::editor::{editor_window, EditorState};
@@ -161,6 +164,12 @@ struct WebApp {
     auth: AuthState,
     /// Desktop icon grid.
     icons: IconGrid,
+    /// Module slugs pinned to the desktop, in grid order.
+    ///
+    /// `None` means "nothing stored yet": the grid then starts from the per-account table. An empty
+    /// list is a desktop the user emptied of tiles, which stays empty after a reload. The App Store's
+    /// pin toggle appends a module and removes it without re-sorting the rest.
+    desktop_pins: Option<Vec<String>>,
     /// Open windows of the desktop.
     windows: WindowManager,
     /// Taskbar, start menu, palette, tray and wallpapers.
@@ -193,6 +202,8 @@ struct WebApp {
     audio: audio::Audio,
     /// File picker of the upload entries of the desktop menus.
     picker: upload::FilePicker,
+    /// File picker of the FatturaPA import in the invoice window.
+    invoice_picker: upload::TextPicker,
     /// Session token written to `sessionStorage`, so a page reload keeps the signed-in session.
     saved_session_token: Option<String>,
     /// Whether interface sounds play; mirrored from the preferences for the per-frame checks.
@@ -275,6 +286,7 @@ impl WebApp {
             focus: FocusState::default(),
             auth,
             icons,
+            desktop_pins: None,
             windows: WindowManager::default(),
             shell,
             desktop_transition_until: 0,
@@ -308,6 +320,7 @@ impl WebApp {
             protect_snapshot: false,
             audio: audio::Audio::default(),
             picker: upload::FilePicker::new(),
+            invoice_picker: upload::TextPicker::new(),
             saved_session_token: None,
             sound_enabled: false,
             sound_volume: 80,
@@ -464,6 +477,13 @@ impl WebApp {
         // desktop storage. The pins are restored after the module grid, so a released app stays
         // released; an empty list stays empty.
         if let Ok(layout) = settings_service::desktop_layout(&self.store, user_id) {
+            // The App Store's pin toggle stores the desktop membership; without a stored list the
+            // per-account start table stays in charge.
+            if let Some(pins) = layout.desktop_pins.as_ref() {
+                self.desktop_pins = Some(pins.clone());
+                let active = self.active_modules();
+                desktop_pins::apply(&mut self.icons, &self.texts, &active, pins);
+            }
             if let Some(pins) = layout.taskbar_pins.as_ref() {
                 self.shell.taskbar_pins = pins
                     .iter()
@@ -569,7 +589,24 @@ impl WebApp {
     /// Loads the dashboard figures from the live store.
     fn load_dashboard(&self, now: i64) -> CoreResult<DashboardData> {
         let (company, counts, entries, low_stock) = self.store.dashboard_snapshot(now)?;
-        Ok(DashboardData::new(company, counts, entries, low_stock))
+        let moves = self
+            .store
+            .list_stock_journal_entries()?
+            .into_iter()
+            .take(4)
+            .map(|entry| StockMoveRow {
+                product_name: entry
+                    .product_name
+                    .unwrap_or_else(|| format!("#{}", entry.product_id)),
+                quantity: entry.quantity,
+                inbound: entry.dest_location
+                    == socdof_core::domain::stock::StockLocation::Warehouse,
+                source: entry.source_location,
+                dest: entry.dest_location,
+                created_at: entry.created_at,
+            })
+            .collect();
+        Ok(DashboardData::new(company, counts, entries, low_stock).with_moves(moves))
     }
 
     /// Opens a module screen and reloads its state from the store.
@@ -622,6 +659,19 @@ impl WebApp {
     /// Enabled modules of the App Store catalogue.
     fn active_modules(&self) -> Vec<AppModule> {
         app_store::active_modules(&self.store).unwrap_or_else(|_| ALL_MODULES.to_vec())
+    }
+
+    /// Adds or removes a module's desktop tile and stores the new order.
+    ///
+    /// The App Store's pin works like it does in the desktop build: pinning appends the module on
+    /// the next free cell, unpinning removes the tile without re-sorting the rest. The list is
+    /// written to [`settings_service::DesktopLayout::desktop_pins`], so the desktop looks the same
+    /// after a reload.
+    fn toggle_desktop_pin(&mut self, module: AppModule) {
+        let pins = desktop_pins::toggled(self.desktop_pins.take(), &self.icons, module);
+        let active = self.active_modules();
+        desktop_pins::apply(&mut self.icons, &self.texts, &active, &pins);
+        self.desktop_pins = Some(pins);
     }
 
     /// Leaves the module screen and closes its desktop window.
@@ -750,6 +800,13 @@ impl WebApp {
                 calculator,
                 ..
             } = self;
+            // Slugs of the tiles the desktop draws; the App Store's `Auf Desktop` filter counts
+            // against this list.
+            let on_desktop: Vec<&'static str> = icons
+                .icons()
+                .iter()
+                .map(|icon| icon.app().as_str())
+                .collect();
             desktop_with_content(
                 ctx,
                 DesktopFrame {
@@ -827,7 +884,17 @@ impl WebApp {
                         false
                     }
                     "app-store" => {
-                        app_store_window(ctx, active, ui, theme, texts, focus, app_store, store);
+                        app_store_window(
+                            ctx,
+                            active,
+                            ui,
+                            theme,
+                            texts,
+                            focus,
+                            app_store,
+                            store,
+                            &on_desktop,
+                        );
                         std::mem::take(&mut app_store.back)
                     }
                     "support" => {
@@ -873,6 +940,12 @@ impl WebApp {
             )
         };
         self.shell.widgets = widget_layer;
+        // The App Store's desktop pin changes the grid; the host owns the tiles, so it runs the
+        // request and stores the new order in the same frame.
+        if let Some(module) = self.app_store.pin_request.take() {
+            self.toggle_desktop_pin(module);
+            self.save_desktop_state(false, false, false, false, false, true);
+        }
         // The desktop owns the windows: the active window is the module the host shows. Closing the
         // last window leaves the wallpaper.
         match self.windows.active() {
@@ -891,6 +964,23 @@ impl WebApp {
         if let Some((target, files)) = self.picker.take() {
             self.apply_upload(target, &files, now);
         }
+        // The invoice window only sets the request; the browser picker reads the XML here, so a
+        // cancelled dialog, an unreadable file or a rejected document ends in a visible message and
+        // never in a half-built draft.
+        if self.invoices.import_request {
+            self.invoice_picker.open();
+        }
+        if let Some(picked) = self.invoice_picker.take() {
+            match picked {
+                Some(bytes) => match String::from_utf8(bytes) {
+                    Ok(text) => self.invoices.import_document(&text, now),
+                    Err(_) => self
+                        .invoices
+                        .import_failed("invoices_import_error_encoding", String::new()),
+                },
+                None => self.invoices.cancel_import(),
+            }
+        }
         if outcome.taskbar_pins_changed
             || outcome.hidden_icons_changed
             || outcome.storage_changed
@@ -903,6 +993,7 @@ impl WebApp {
                 outcome.storage_changed,
                 outcome.folders_changed,
                 outcome.icon_positions_changed,
+                false,
             );
         }
         // `back` leaves the desktop in the native shell. The browser has no gallery behind it, so
@@ -1138,13 +1229,14 @@ impl WebApp {
                     ));
                 }
                 if !files.is_empty() {
-                    self.save_desktop_state(false, false, true, false, false);
+                    self.save_desktop_state(false, false, true, false, false, false);
                 }
             }
         }
     }
 
-    /// Writes the taskbar pins, the hidden tiles and the desktop storage into the account layout.
+    /// Writes the taskbar pins, the desktop tiles, the hidden tiles and the desktop storage into the
+    /// account layout.
     fn save_desktop_state(
         &mut self,
         pins: bool,
@@ -1152,6 +1244,7 @@ impl WebApp {
         storage: bool,
         folders: bool,
         positions: bool,
+        desktop: bool,
     ) {
         let Some(user_id) = self.auth.user.as_ref().map(|user| user.id) else {
             return;
@@ -1167,6 +1260,9 @@ impl WebApp {
                     .map(|app| app.as_str().to_owned())
                     .collect(),
             );
+        }
+        if desktop {
+            desktop_pins::store(&mut layout, &self.icons);
         }
         if hidden {
             layout.hidden_icons = self
@@ -1655,26 +1751,8 @@ fn desktop_icons(texts: &UiTexts, active: &[AppModule], account: SetupAccountTyp
     // template (`AuthGate.tsx:173-183`) and draws that list in two columns of six
     // (`DesktopWindowWorkspace.tsx:323-340`). Every other module lives in the start menu and the
     // app store.
-    let mut icons = Vec::new();
-    for slug in socdof_ui::gallery::pinned_desktop(account) {
-        // The stock tile opens the products module's journal, so it follows that permission.
-        let required = match slug {
-            "stock" => Some(AppModule::Products),
-            other => AppModule::from_storage(other),
-        };
-        if let Some(module) = required {
-            if !active.contains(&module) {
-                continue;
-            }
-        }
-        let app = app_chrome(slug);
-        icons.push(DesktopIcon::new(
-            AppId::new(app.slug),
-            texts.get(app.title_key),
-            app.icon,
-        ));
-    }
-    IconGrid::new(icons)
+    let slugs = socdof_ui::gallery::pinned_desktop(account);
+    desktop_pins::grid_for(texts, active, &slugs)
 }
 
 /// Reference grid of the browser host; the panel is expected to be this large.

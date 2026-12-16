@@ -24,7 +24,9 @@ use crate::domain::session::{LoginOutcome, Session};
 use crate::domain::settings::CompanyProfile;
 use crate::domain::spreadsheet::SpreadsheetDocument;
 use crate::domain::stock::{StockJournalEntry, StockMove};
-use crate::domain::support::{SupportTicket, TicketStatus, TimeEntry};
+use crate::domain::support::{
+    SupportTicket, SupportWorkAttachment, SupportWorkItem, TicketStatus, TimeEntry,
+};
 use crate::domain::therapy::{TherapyClient, TherapySession, TherapyTrip};
 use crate::domain::user::User;
 use crate::domain::workspace::{Report, Widget};
@@ -58,7 +60,7 @@ pub mod users;
 pub mod workspace;
 
 /// Schema version written to `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 25;
+pub const SCHEMA_VERSION: i64 = 27;
 
 const SCHEMA_V10: &str = r#"
 -- Contact persons of a company ("sub-contacts" in the legacy application). They belong to exactly
@@ -667,6 +669,9 @@ impl Store {
     /// Applies all migrations that are newer than the stored `user_version`.
     fn migrate(&self) -> CoreResult<()> {
         self.conn.pragma_update(None, "foreign_keys", "ON")?;
+        // A second writer (thread or process) waits for the lock instead of failing the
+        // allocation of an invoice number.
+        self.conn.busy_timeout(std::time::Duration::from_secs(10))?;
         let mut version: i64 = self
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -793,6 +798,16 @@ impl Store {
         if version < 25 {
             self.conn.execute_batch(SCHEMA_V25)?;
             version = 25;
+        }
+
+        if version < 26 {
+            self.conn.execute_batch(SCHEMA_V26)?;
+            version = 26;
+        }
+
+        if version < 27 {
+            self.conn.execute_batch(SCHEMA_V27)?;
+            version = 27;
         }
 
         self.conn.pragma_update(None, "user_version", version)?;
@@ -1294,6 +1309,43 @@ impl Store {
         invoices::insert(&self.conn, invoice)
     }
 
+    /// Next number of the reference invoice series (`INV/YYYY/NNNN`) without storing anything.
+    pub fn next_invoice_number(&self, now: i64) -> CoreResult<String> {
+        invoices::next_number(&self.conn, now)
+    }
+
+    /// Stores an invoice whose number comes from the reference series.
+    ///
+    /// The number is read and the row is written inside one `BEGIN IMMEDIATE` transaction, so two
+    /// writers (threads or processes on the same file) can never receive the same number and no
+    /// gap appears between them. A rejected invoice rolls the whole transaction back.
+    pub fn insert_invoice_numbered<F>(&self, now: i64, build: F) -> CoreResult<Invoice>
+    where
+        F: FnOnce(String) -> Invoice,
+    {
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let result = (|| -> CoreResult<Invoice> {
+            let number = invoices::next_number(&self.conn, now)?;
+            let invoice = build(number);
+            invoice.validate().map_err(CoreError::Validation)?;
+            invoices::insert_rows(&self.conn, &invoice)?;
+            Ok(invoice)
+        })();
+        match result {
+            Ok(invoice) => match self.conn.execute_batch("COMMIT") {
+                Ok(()) => Ok(invoice),
+                Err(error) => {
+                    let _ = self.conn.execute_batch("ROLLBACK");
+                    Err(error.into())
+                }
+            },
+            Err(error) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(error)
+            }
+        }
+    }
+
     /// Inserts many invoices in one transaction.
     pub fn insert_invoices(&self, invoices_to_insert: &[Invoice]) -> CoreResult<()> {
         let transaction = self.conn.unchecked_transaction()?;
@@ -1375,6 +1427,29 @@ impl Store {
         status: crate::domain::invoice::InvoiceStatus,
     ) -> CoreResult<()> {
         invoices::set_status(&self.conn, id, status)
+    }
+
+    /// Releases and posts an invoice and books its linked positions out of the warehouse, once.
+    pub fn post_invoice(&self, id: uuid::Uuid, now: i64) -> CoreResult<()> {
+        invoices::post(&self.conn, id, now)
+    }
+
+    /// Cancels an invoice and returns the stock of its booked positions, once.
+    pub fn cancel_invoice(&self, id: uuid::Uuid, now: i64) -> CoreResult<()> {
+        invoices::cancel(&self.conn, id, now)
+    }
+
+    /// Cheap fingerprint of the invoice journal: total count and cancelled count.
+    ///
+    /// `An Kunden vergeben` in the catalogue recomputes only when the fingerprint changes, so a
+    /// status change (cancel) or a new invoice is noticed without loading every invoice per frame.
+    pub fn invoice_journal_signature(&self) -> CoreResult<(i64, i64)> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END), 0)
+             FROM invoices",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?)
     }
 
     /// Inserts one accounting journal entry.
@@ -1823,6 +1898,55 @@ impl Store {
     /// Deletes a support ticket and its time entries.
     pub fn delete_support_ticket(&self, id: uuid::Uuid) -> CoreResult<()> {
         support::delete_ticket(&self.conn, id)
+    }
+
+    /// Inserts a service position of a support ticket.
+    pub fn insert_support_work_item(&self, item: &SupportWorkItem) -> CoreResult<()> {
+        support::insert_work_item(&self.conn, item)
+    }
+
+    /// Replaces the editable values of a service position.
+    pub fn update_support_work_item(&self, item: &SupportWorkItem) -> CoreResult<()> {
+        support::update_work_item(&self.conn, item)
+    }
+
+    /// Marks a service position done or open again.
+    pub fn set_support_work_item_completed(
+        &self,
+        id: uuid::Uuid,
+        completed: bool,
+        now: i64,
+    ) -> CoreResult<()> {
+        support::set_work_item_completed(&self.conn, id, completed, now)
+    }
+
+    /// Deletes a service position and its attachments.
+    pub fn delete_support_work_item(&self, id: uuid::Uuid) -> CoreResult<()> {
+        support::delete_work_item(&self.conn, id)
+    }
+
+    /// Lists the service positions of a ticket, oldest first.
+    pub fn support_work_items(&self, ticket_id: uuid::Uuid) -> CoreResult<Vec<SupportWorkItem>> {
+        support::list_work_items(&self.conn, ticket_id)
+    }
+
+    /// Adds one attachment to a service position.
+    pub fn insert_support_work_attachment(
+        &self,
+        work_item_id: uuid::Uuid,
+        attachment: &SupportWorkAttachment,
+    ) -> CoreResult<()> {
+        support::insert_work_attachment(&self.conn, work_item_id, attachment)
+    }
+
+    /// Removes one attachment of a service position.
+    pub fn delete_support_work_attachment(&self, id: uuid::Uuid) -> CoreResult<()> {
+        support::delete_work_attachment(&self.conn, id)
+    }
+
+    /// Removes every attachment of a service position before the editor writes its list again.
+    pub fn clear_support_work_attachments(&self, work_item_id: uuid::Uuid) -> CoreResult<()> {
+        support::delete_work_attachments_for_item(&self.conn, work_item_id)
     }
 
     /// Tracks a block of working time.
@@ -2364,6 +2488,44 @@ ALTER TABLE pos_orders ADD COLUMN discount_bp INTEGER NOT NULL DEFAULT 0;
 "#;
 
 /// Schema v25: invoice subject, per-position discount and the FatturaPA/SdI block.
+/// Schema v26: sales channel of an invoice (`own`, `amazon`, `ebay`, `shop`).
+const SCHEMA_V26: &str = r#"
+ALTER TABLE invoices ADD COLUMN channel TEXT NOT NULL DEFAULT 'own';
+"#;
+
+/// Schema v27: service positions (work items) and their attachments of a support ticket.
+const SCHEMA_V27: &str = r#"
+CREATE TABLE IF NOT EXISTS support_work_items (
+    id               TEXT PRIMARY KEY,
+    ticket_id        TEXT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+    title            TEXT NOT NULL,
+    description      TEXT NOT NULL DEFAULT '',
+    price_cents      INTEGER NOT NULL DEFAULT 0,
+    is_completed     INTEGER NOT NULL DEFAULT 0,
+    completed_at     INTEGER,
+    is_document_only INTEGER NOT NULL DEFAULT 0,
+    created_at       INTEGER NOT NULL,
+    updated_at       INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_support_work_items_ticket
+    ON support_work_items(ticket_id, created_at);
+
+CREATE TABLE IF NOT EXISTS support_work_attachments (
+    id           TEXT PRIMARY KEY,
+    work_item_id TEXT NOT NULL REFERENCES support_work_items(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL,
+    mime         TEXT NOT NULL DEFAULT '',
+    size_bytes   INTEGER NOT NULL DEFAULT 0,
+    category     TEXT NOT NULL DEFAULT 'other',
+    data         BLOB NOT NULL,
+    created_at   INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_support_work_attachments_item
+    ON support_work_attachments(work_item_id, created_at);
+"#;
+
 const SCHEMA_V25: &str = r#"
 ALTER TABLE invoices ADD COLUMN subject TEXT;
 ALTER TABLE invoices ADD COLUMN sdi_format TEXT NOT NULL DEFAULT 'FPR12';
@@ -2373,6 +2535,7 @@ ALTER TABLE invoices ADD COLUMN sdi_cig TEXT NOT NULL DEFAULT '';
 ALTER TABLE invoices ADD COLUMN sdi_cup TEXT NOT NULL DEFAULT '';
 ALTER TABLE invoices ADD COLUMN sdi_bollo_virtuale INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE invoice_lines ADD COLUMN discount_bp INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE invoice_lines ADD COLUMN product_id TEXT;
 "#;
 
 /// Schema v23: colour categories and all-day ranges for calendar appointments.
@@ -2519,6 +2682,140 @@ mod tests {
         contact
     }
 
+    fn invoice_for(
+        number: String,
+        contact_id: uuid::Uuid,
+        now: i64,
+    ) -> crate::domain::invoice::Invoice {
+        crate::domain::invoice::Invoice {
+            id: uuid::Uuid::new_v4(),
+            number,
+            contact_id,
+            status: crate::domain::invoice::InvoiceStatus::Draft,
+            issued_at: now,
+            due_at: now + 14 * 86_400_000,
+            currency_symbol: "\u{20ac}".to_string(),
+            note: None,
+            subject: None,
+            sdi: Default::default(),
+            channel: Default::default(),
+            tax_total_override_cents: None,
+            lines: vec![crate::domain::invoice::InvoiceLine {
+                description: "Beratung".to_string(),
+                quantity_milli: 1_000,
+                unit_price: crate::money::Money::from_cents(10_000),
+                tax_rate_bp: 1900,
+                discount_bp: 0,
+                product_id: None,
+            }],
+        }
+    }
+
+    /// Midnight of 2026-01-01 and of 2027-01-01 in milliseconds.
+    const SERIES_2026: i64 = 1_767_225_600_000;
+    const SERIES_2027: i64 = 1_798_761_600_000;
+
+    #[test]
+    fn invoice_numbers_follow_the_reference_series_and_roll_over_per_year() {
+        let store = Store::open_in_memory().expect("store");
+        let contact = contact(&store);
+        assert_eq!(
+            store.next_invoice_number(SERIES_2026).expect("number"),
+            "INV/2026/0001"
+        );
+
+        let first = store
+            .insert_invoice_numbered(SERIES_2026, |number| {
+                invoice_for(number, contact.id, SERIES_2026)
+            })
+            .expect("first invoice");
+        assert_eq!(first.number, "INV/2026/0001");
+        let second = store
+            .insert_invoice_numbered(SERIES_2026, |number| {
+                invoice_for(number, contact.id, SERIES_2026)
+            })
+            .expect("second invoice");
+        assert_eq!(second.number, "INV/2026/0002");
+
+        // The next year starts its own series, the old year keeps counting on its own.
+        let third = store
+            .insert_invoice_numbered(SERIES_2027, |number| {
+                invoice_for(number, contact.id, SERIES_2027)
+            })
+            .expect("third invoice");
+        assert_eq!(third.number, "INV/2027/0001");
+        assert_eq!(
+            store.next_invoice_number(SERIES_2026).expect("number"),
+            "INV/2026/0003"
+        );
+    }
+
+    #[test]
+    fn a_rejected_invoice_keeps_its_number_free() {
+        let store = Store::open_in_memory().expect("store");
+        let contact = contact(&store);
+
+        // An invoice without a position is invalid; the transaction must leave no row behind.
+        let error = store
+            .insert_invoice_numbered(SERIES_2026, |number| {
+                let mut invoice = invoice_for(number, contact.id, SERIES_2026);
+                invoice.lines.clear();
+                invoice
+            })
+            .expect_err("invalid invoice must fail");
+        assert!(matches!(error, crate::error::CoreError::Validation(_)));
+        assert_eq!(store.invoice_count().expect("count"), 0);
+        assert_eq!(
+            store.next_invoice_number(SERIES_2026).expect("number"),
+            "INV/2026/0001"
+        );
+    }
+
+    #[test]
+    fn invoice_numbers_stay_unique_and_gapless_with_parallel_writers() {
+        let dir = std::env::temp_dir().join(format!("socdof-invnum-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("parallel.sqlite");
+        Store::open(&path).expect("create the file database");
+
+        // The contacts are created up front so the threads only contend for the number.
+        let contacts: Vec<uuid::Uuid> = {
+            let setup = Store::open(&path).expect("setup");
+            (0..4).map(|_| contact(&setup).id).collect()
+        };
+
+        let handles: Vec<_> = contacts
+            .into_iter()
+            .map(|contact_id| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let store = Store::open(&path).expect("open");
+                    (0..5)
+                        .map(|_| {
+                            store
+                                .insert_invoice_numbered(SERIES_2026, |number| {
+                                    invoice_for(number, contact_id, SERIES_2026)
+                                })
+                                .expect("insert")
+                                .number
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+
+        let mut numbers: Vec<String> = handles
+            .into_iter()
+            .flat_map(|handle| handle.join().expect("thread"))
+            .collect();
+        numbers.sort();
+        let expected: Vec<String> = (1..=20)
+            .map(|sequence| format!("INV/2026/{sequence:04}"))
+            .collect();
+        assert_eq!(numbers, expected);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn records_the_invoice_payment() {
         use crate::domain::invoice::{Invoice, InvoiceLine, InvoiceStatus};
@@ -2541,12 +2838,14 @@ mod tests {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Beratung".to_string(),
                 quantity_milli: 1_000,
                 unit_price: crate::money::Money::from_cents(10_000),
                 tax_rate_bp: 1900,
                 discount_bp: 0,
+                product_id: None,
             }],
         };
         store.insert_invoice(&invoice).expect("invoice");
@@ -2596,12 +2895,14 @@ mod tests {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Beratung".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(10_000),
                 tax_rate_bp: 1900,
                 discount_bp: 0,
+                product_id: None,
             }],
         };
         store.insert_invoice(&invoice).expect("invoice");
@@ -2676,6 +2977,7 @@ mod tests {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: vec![
                 InvoiceLine {
                     description: "Beratung".to_string(),
@@ -2683,6 +2985,7 @@ mod tests {
                     unit_price: Money::from_cents(8_000),
                     tax_rate_bp: 1900,
                     discount_bp: 0,
+                    product_id: None,
                 },
                 InvoiceLine {
                     description: "Material".to_string(),
@@ -2690,6 +2993,7 @@ mod tests {
                     unit_price: Money::from_cents(1_250),
                     tax_rate_bp: 700,
                     discount_bp: 0,
+                    product_id: None,
                 },
             ],
         };
@@ -2731,6 +3035,7 @@ mod tests {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: Vec::new(),
         };
 
@@ -2918,12 +3223,14 @@ mod tests {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Espresso".to_string(),
                 quantity_milli: 2_000,
                 unit_price: Money::from_cents(250),
                 tax_rate_bp: 700,
                 discount_bp: 0,
+                product_id: None,
             }],
         };
 
@@ -3074,12 +3381,14 @@ mod tests {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Beratung".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(10_000),
                 tax_rate_bp: 1900,
                 discount_bp: 0,
+                product_id: None,
             }],
         };
         store.insert_invoice(&invoice).expect("insert");

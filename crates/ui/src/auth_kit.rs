@@ -14,7 +14,7 @@ use egui::{
     Vec2, WidgetInfo, WidgetType,
 };
 
-use crate::focus::{focus_ring, focus_ring_round, FocusState};
+use crate::focus::FocusState;
 use crate::icons::Icon;
 use crate::theme::{semibold, Appearance, Theme};
 use crate::tokens::{adjust, shadow_layers, with_alpha, ShadowStrength};
@@ -488,7 +488,7 @@ pub fn link_colored(
         color,
     );
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     activated
@@ -801,7 +801,7 @@ fn register_field(
         if accent_ring && focused {
             // `focus:ring-2` of the reference hugs the field's own border box with its 12 point
             // rounding; `focus_ring` adds the two point offset and the double stroke itself.
-            focus_ring_round(ui, theme, ring_rect, 12.0);
+            focus.ring_round(ui, theme, ring_rect, 12.0);
         }
     } else {
         ui.memory_mut(|memory| memory.surrender_focus(response.id));
@@ -995,7 +995,7 @@ fn wide_button_sized(
     ui.painter()
         .galley(rect.center() - galley.size() * 0.5, galley, text_color);
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     activated
@@ -1130,7 +1130,7 @@ pub fn language_row(
     // The selected row already carries the accent border; a second accent outline around it read
     // as a doubled frame. Keyboard focus on the selected row is shown by the button badge instead.
     if focused && !selected {
-        focus_ring_round(ui, theme, rect, ROW_RADIUS);
+        focus.ring_round(ui, theme, rect, ROW_RADIUS);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, name));
     activated
@@ -1186,8 +1186,9 @@ pub fn currency_choice(
             .layout_no_wrap(symbol.to_owned(), FontId::new(13.5, semibold()), color);
     ui.painter()
         .galley(rect.center() - galley.size() * 0.5, galley, color);
-    if focused {
-        focus_ring(ui, theme, rect);
+    // The selected chip already carries the accent border; a ring around it read as a second frame.
+    if focused && !selected {
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, symbol));
     activated
@@ -1250,7 +1251,7 @@ pub fn choice(
         color,
     );
     if focused && !selected {
-        focus_ring_round(ui, theme, rect, 12.0);
+        focus.ring_round(ui, theme, rect, 12.0);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     activated
@@ -1304,7 +1305,7 @@ pub fn small_button(
         theme.palette.text,
     );
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     activated
@@ -1348,7 +1349,7 @@ pub fn circle_button(
         1.7,
     );
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     activated
@@ -1392,7 +1393,7 @@ pub fn overlay_circle_button(
         1.7,
     );
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     activated
@@ -1442,8 +1443,9 @@ pub fn swatch(
         let inner = rect.shrink(2.0);
         ui.painter().rect_filled(inner, Rounding::same(11.0), color);
     }
-    if focused {
-        focus_ring(ui, theme, rect);
+    // A selected swatch draws its own accent frame and the check mark; the ring would double it.
+    if focused && !selected {
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, salt));
     activated
@@ -1531,8 +1533,9 @@ pub fn segmented(
                 galley,
                 color,
             );
-            if focused {
-                focus_ring(ui, theme, rect);
+            // The active segment already has the accent border; the ring would double it.
+            if focused && !active {
+                focus.ring(ui, theme, rect);
             }
             response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, *label));
             if activated && !active {
@@ -1775,8 +1778,9 @@ fn tile(
             Stroke::new(1.2_f32, hairline(theme)),
         );
     }
-    if focused {
-        focus_ring(ui, theme, rect);
+    // A selected tile shows the accent border and the check mark; the ring would double it.
+    if focused && !selected {
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, title));
     activated

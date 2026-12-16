@@ -463,6 +463,8 @@ fn create_dialog(
     if !state.create_open {
         return;
     }
+    // Dim the journal behind the form, like the other modals of the suite.
+    crate::components::modal_scrim(ctx);
     let products = store.list_products().unwrap_or_default();
     let mut open = state.create_open;
     let mut save = false;
@@ -721,7 +723,7 @@ mod tests {
             notes: None,
             created_at: 1,
         };
-        let rows = vec![
+        let rows = [
             make(StockLocation::Vendors, StockLocation::Warehouse, 8),
             make(StockLocation::Warehouse, StockLocation::Customers, 3),
             make(StockLocation::Warehouse, StockLocation::InventoryLoss, 2),

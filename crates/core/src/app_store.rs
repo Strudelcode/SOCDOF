@@ -30,6 +30,81 @@ pub enum ModuleLicense {
     Locked,
 }
 
+/// Category of a catalogue entry, like `app.category` of the reference store chips.
+///
+/// The reference splits its catalogue into six groups and filters the card grid by them
+/// (`AppStoreModule.tsx:966-1004`). The category is compile-time data and belongs to the core for
+/// the same reason the tags do: every host shows the same grouping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StoreCategory {
+    /// Desktop, settings and user management.
+    Core,
+    /// Invoices, accounting and reports.
+    Finance,
+    /// Contacts and the point of sale.
+    Sales,
+    /// Products, purchases and the fleet.
+    Inventory,
+    /// Restaurant and quick billing.
+    Gastro,
+    /// Calendar, therapy, support, editor, documentation, projects, spreadsheet.
+    Productivity,
+}
+
+impl StoreCategory {
+    /// Every category in the order of the reference chip row.
+    pub const ALL: [Self; 6] = [
+        Self::Core,
+        Self::Finance,
+        Self::Sales,
+        Self::Inventory,
+        Self::Gastro,
+        Self::Productivity,
+    ];
+
+    /// Catalogue key of the chip label.
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Core => "app_store_category_core",
+            Self::Finance => "app_store_category_finance",
+            Self::Sales => "app_store_category_sales",
+            Self::Inventory => "app_store_category_inventory",
+            Self::Gastro => "app_store_category_gastro",
+            Self::Productivity => "app_store_category_productivity",
+        }
+    }
+
+    /// Author line of the detail dialog, as the reference prints it next to the version.
+    pub fn author(self) -> &'static str {
+        match self {
+            Self::Core => "SOCDOF Core",
+            Self::Finance => "SOCDOF Finance",
+            Self::Sales => "SOCDOF Sales",
+            Self::Inventory => "SOCDOF Inventory",
+            Self::Gastro => "SOCDOF Hospitality",
+            Self::Productivity => "SOCDOF Productivity",
+        }
+    }
+}
+
+/// Category of a module, mirroring the `category` field of `AppStoreModule.tsx`.
+pub fn category(module: AppModule) -> StoreCategory {
+    match module {
+        AppModule::Dashboard | AppModule::Settings | AppModule::Users => StoreCategory::Core,
+        AppModule::Invoices | AppModule::Accounting | AppModule::Reports => StoreCategory::Finance,
+        AppModule::Contacts | AppModule::Pos => StoreCategory::Sales,
+        AppModule::Products | AppModule::Purchases | AppModule::Fleet => StoreCategory::Inventory,
+        AppModule::Restaurant | AppModule::QuickBilling => StoreCategory::Gastro,
+        AppModule::Calendar
+        | AppModule::Support
+        | AppModule::Therapy
+        | AppModule::Editor
+        | AppModule::Documentation
+        | AppModule::Projects
+        | AppModule::Spreadsheet => StoreCategory::Productivity,
+    }
+}
+
 /// One catalogue entry. The metadata is compile-time data, while `active` is resolved from the
 /// persisted activation state.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +149,167 @@ impl StoreModule {
             ModuleLicense::Trial => "app_store_license_trial",
             ModuleLicense::Locked => "app_store_license_locked",
         }
+    }
+
+    /// Catalogue keys of the tags the card lists, like `app.tags.slice(0, 4)` in the reference.
+    pub fn tags(&self) -> &'static [&'static str] {
+        tags_for(self.module)
+    }
+
+    /// Catalogue key of the module name, as the detail dialog prints it.
+    pub fn title(&self) -> &'static str {
+        self.name_key
+    }
+
+    /// Category the card belongs to, like the chip row of the reference.
+    pub fn category(&self) -> StoreCategory {
+        category(self.module)
+    }
+
+    /// Author line of the detail dialog (`app.author` in the reference).
+    pub fn author(&self) -> &'static str {
+        self.category().author()
+    }
+
+    /// Whether the module counts under `Finanziell aktiv` in the reference filter bar.
+    pub fn is_financial(&self) -> bool {
+        matches!(
+            self.module,
+            AppModule::Invoices
+                | AppModule::Accounting
+                | AppModule::Purchases
+                | AppModule::Pos
+                | AppModule::Support
+                | AppModule::Therapy
+                | AppModule::QuickBilling
+                | AppModule::Restaurant
+        )
+    }
+}
+
+/// The four tags of a card, in the order of the reference catalogue.
+fn tags_for(module: AppModule) -> &'static [&'static str] {
+    match module {
+        AppModule::Dashboard => &[
+            "app_store_tag_dashboard",
+            "app_store_tag_kpi",
+            "app_store_tag_analytics",
+            "app_store_tag_system",
+        ],
+        AppModule::Contacts => &[
+            "app_store_tag_customers",
+            "app_store_tag_suppliers",
+            "app_store_tag_crm",
+            "app_store_tag_address_book",
+        ],
+        AppModule::Products => &[
+            "app_store_tag_articles",
+            "app_store_tag_products",
+            "app_store_tag_prices",
+            "app_store_tag_catalogue",
+        ],
+        AppModule::Invoices => &[
+            "app_store_tag_invoices",
+            "app_store_tag_invoicing",
+            "app_store_tag_finance",
+            "app_store_tag_pdf",
+        ],
+        AppModule::Accounting => &[
+            "app_store_tag_accounting",
+            "app_store_tag_bwa",
+            "app_store_tag_euer",
+            "app_store_tag_vat",
+        ],
+        AppModule::Purchases => &[
+            "app_store_tag_purchasing",
+            "app_store_tag_orders",
+            "app_store_tag_suppliers",
+            "app_store_tag_finance",
+        ],
+        AppModule::Pos => &[
+            "app_store_tag_pos",
+            "app_store_tag_checkout",
+            "app_store_tag_barcode",
+            "app_store_tag_retail",
+        ],
+        AppModule::Calendar => &[
+            "app_store_tag_calendar",
+            "app_store_tag_sync",
+            "app_store_tag_appointments",
+            "app_store_tag_due_dates",
+        ],
+        AppModule::Settings => &[
+            "app_store_tag_settings",
+            "app_store_tag_letterhead",
+            "app_store_tag_backup",
+            "app_store_tag_system",
+        ],
+        AppModule::Users => &[
+            "app_store_tag_users",
+            "app_store_tag_roles",
+            "app_store_tag_permissions",
+            "app_store_tag_team",
+        ],
+        AppModule::Reports => &[
+            "app_store_tag_reports",
+            "app_store_tag_analysis",
+            "app_store_tag_kpi",
+            "app_store_tag_export",
+        ],
+        AppModule::Support => &[
+            "app_store_tag_support",
+            "app_store_tag_service",
+            "app_store_tag_customers",
+            "app_store_tag_tickets",
+        ],
+        AppModule::Therapy => &[
+            "app_store_tag_therapy",
+            "app_store_tag_practice",
+            "app_store_tag_clients",
+            "app_store_tag_sessions",
+        ],
+        AppModule::Editor => &[
+            "app_store_tag_text_editor",
+            "app_store_tag_textwerk",
+            "app_store_tag_word",
+            "app_store_tag_writing",
+        ],
+        AppModule::Documentation => &[
+            "app_store_tag_manual",
+            "app_store_tag_help",
+            "app_store_tag_guide",
+            "app_store_tag_documentation",
+        ],
+        AppModule::Projects => &[
+            "app_store_tag_projects",
+            "app_store_tag_tasks",
+            "app_store_tag_schedule",
+            "app_store_tag_team",
+        ],
+        AppModule::Fleet => &[
+            "app_store_tag_fleet",
+            "app_store_tag_vehicles",
+            "app_store_tag_maintenance",
+            "app_store_tag_appointments",
+        ],
+        AppModule::Restaurant => &[
+            "app_store_tag_restaurant",
+            "app_store_tag_tables",
+            "app_store_tag_menu",
+            "app_store_tag_kitchen",
+        ],
+        AppModule::QuickBilling => &[
+            "app_store_tag_quick_checkout",
+            "app_store_tag_receipt",
+            "app_store_tag_tables",
+            "app_store_tag_hospitality",
+        ],
+        AppModule::Spreadsheet => &[
+            "app_store_tag_spreadsheet",
+            "app_store_tag_formulas",
+            "app_store_tag_csv",
+            "app_store_tag_list",
+        ],
     }
 }
 
@@ -437,6 +673,9 @@ pub struct StoreBundle {
     pub description_key: &'static str,
     /// Catalogue key of the audience badge.
     pub badge_key: &'static str,
+    /// Catalogue key of the desktop folder the bundle creates; the reference names the folder
+    /// apart from the card title (`appstore.bundle_school_folder`).
+    pub folder_key: &'static str,
     /// Modules the bundle switches on.
     pub modules: &'static [AppModule],
     /// Accent of the bundle card.
@@ -452,6 +691,7 @@ pub const BUNDLES: [StoreBundle; 4] = [
     StoreBundle {
         id: "school_bundle",
         title_key: "app_store_bundle_school_title",
+        folder_key: "app_store_bundle_school_folder",
         tagline_key: "app_store_bundle_school_tagline",
         description_key: "app_store_bundle_school_desc",
         badge_key: "app_store_bundle_school_badge",
@@ -467,6 +707,7 @@ pub const BUNDLES: [StoreBundle; 4] = [
     StoreBundle {
         id: "business_bundle",
         title_key: "app_store_bundle_business_title",
+        folder_key: "app_store_bundle_business_folder",
         tagline_key: "app_store_bundle_business_tagline",
         description_key: "app_store_bundle_business_desc",
         badge_key: "app_store_bundle_business_badge",
@@ -482,6 +723,7 @@ pub const BUNDLES: [StoreBundle; 4] = [
     StoreBundle {
         id: "gastro_bundle",
         title_key: "app_store_bundle_gastro_title",
+        folder_key: "app_store_bundle_gastro_folder",
         tagline_key: "app_store_bundle_gastro_tagline",
         description_key: "app_store_bundle_gastro_desc",
         badge_key: "app_store_bundle_gastro_badge",
@@ -496,6 +738,7 @@ pub const BUNDLES: [StoreBundle; 4] = [
     StoreBundle {
         id: "office_bundle",
         title_key: "app_store_bundle_office_title",
+        folder_key: "app_store_bundle_office_folder",
         tagline_key: "app_store_bundle_office_tagline",
         description_key: "app_store_bundle_office_desc",
         badge_key: "app_store_bundle_office_badge",
@@ -560,6 +803,27 @@ mod tests {
         assert!(MODULES
             .iter()
             .all(|entry| entry.name_key.starts_with("settings_module_")));
+    }
+
+    #[test]
+    fn every_module_has_exactly_one_category_and_an_author() {
+        for module in ALL_MODULES {
+            let entry = module_definition(module);
+            let category = category(module);
+            assert!(StoreCategory::ALL.contains(&category));
+            assert!(category.label_key().starts_with("app_store_category_"));
+            assert!(!category.author().is_empty());
+            assert!(!entry.name_key.is_empty());
+        }
+        // Every category chip shows at least one card, otherwise the row would offer a dead filter.
+        for category in StoreCategory::ALL {
+            assert!(
+                ALL_MODULES
+                    .into_iter()
+                    .any(|module| self::category(module) == category),
+                "{category:?} has no modules"
+            );
+        }
     }
 
     #[test]

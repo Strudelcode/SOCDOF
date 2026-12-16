@@ -215,10 +215,14 @@ pub enum Icon {
     StickyNote,
     /// Rising line with an arrow, revenue KPI.
     TrendingUp,
+    /// Speech bubble, the community and Discord cards.
+    Message,
+    /// Angle brackets with a slash, the source-code card.
+    Code,
 }
 
 /// Every icon of the set, used by the gallery and the tests.
-pub const ALL_ICONS: [Icon; 59] = [
+pub const ALL_ICONS: [Icon; 61] = [
     Icon::Search,
     Icon::Plus,
     Icon::Edit,
@@ -278,6 +282,8 @@ pub const ALL_ICONS: [Icon; 59] = [
     Icon::Zap,
     Icon::StickyNote,
     Icon::TrendingUp,
+    Icon::Message,
+    Icon::Code,
 ];
 
 /// Flattens an SVG path from the lucide set onto the 24 unit grid.
@@ -1056,6 +1062,22 @@ impl Icon {
                 polyline(arc(0.75, 0.792, 0.167, 0.0, -1.825, 12));
             }
             // lucide `book-open`: two pages meeting at a spine, the handbook shortcut.
+            Icon::Message => {
+                painter.rect_stroke(
+                    Rect::from_min_max(p(0.12, 0.16), p(0.88, 0.7)),
+                    egui::Rounding::same(rect.width() * 0.12),
+                    stroke,
+                );
+                polyline(vec![p(0.3, 0.7), p(0.24, 0.88), p(0.46, 0.7)]);
+                dot(0.34, 0.43, 0.035);
+                dot(0.5, 0.43, 0.035);
+                dot(0.66, 0.43, 0.035);
+            }
+            Icon::Code => {
+                polyline(vec![p(0.38, 0.28), p(0.16, 0.5), p(0.38, 0.72)]);
+                polyline(vec![p(0.62, 0.28), p(0.84, 0.5), p(0.62, 0.72)]);
+                polyline(vec![p(0.56, 0.18), p(0.44, 0.82)]);
+            }
             Icon::BookOpen => {
                 polyline(vec![p(0.5, 0.292), p(0.5, 0.875)]);
                 polyline(vec![

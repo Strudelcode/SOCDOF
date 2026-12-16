@@ -14,7 +14,7 @@ use socdof_core::store::Store;
 
 use crate::components::{button, search_field, ButtonVariant};
 use crate::desktop::{AppId, IconGrid, TASKBAR_HEIGHT};
-use crate::focus::{focus_ring, FocusState};
+use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::icons::Icon;
 use crate::studio::StudioState;
@@ -1504,7 +1504,7 @@ fn start_footer_button(
         1.6,
     );
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     response.clicked()
@@ -1755,7 +1755,7 @@ fn start_menu_panel(
                 theme.palette.text,
             );
             if focused {
-                focus_ring(ui, theme, cell);
+                focus.ring(ui, theme, cell);
             }
             response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, icon.label()));
             if response.clicked() {
@@ -1925,7 +1925,7 @@ fn shell_row(
         theme.palette.text,
     );
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::SelectableLabel, label));
     activated
@@ -2132,7 +2132,76 @@ fn palette_search_row(
     ui.add_space(6.0);
 }
 
+/// Heading above a block of palette results, the uppercase label of the reference list.
+fn palette_group_heading(ui: &mut Ui, theme: &Theme, label: &str) {
+    ui.add_space(4.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 14.0), Sense::hover());
+    let color = theme.palette.text_muted;
+    let galley = ui.painter().layout_no_wrap(
+        label.to_uppercase(),
+        FontId::new(9.5, crate::theme::semibold()),
+        color,
+    );
+    ui.painter().galley(
+        Pos2::new(rect.left() + 8.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        color,
+    );
+}
+
+/// Title galley that marks the matched part of the query, like the reference list.
+///
+/// A label that no longer fits falls back to the plain truncated title, so the highlight can never
+/// widen a row.
+fn palette_title(
+    painter: &egui::Painter,
+    label: &str,
+    query: &str,
+    font: FontId,
+    color: Color32,
+    highlight: Color32,
+    max_width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let needle = query.trim().to_lowercase();
+    let haystack = label.to_lowercase();
+    // Byte offsets only line up while lowercasing keeps every character length.
+    let span = if needle.is_empty() || haystack.len() != label.len() {
+        None
+    } else {
+        haystack
+            .find(&needle)
+            .map(|start| (start, start + needle.len()))
+    };
+    let Some((start, end)) = span else {
+        return fitted_label(painter, label, font, color, max_width);
+    };
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = f32::INFINITY;
+    for (index, piece) in [&label[..start], &label[start..end], &label[end..]]
+        .into_iter()
+        .enumerate()
+    {
+        let piece_color = if index == 1 { highlight } else { color };
+        job.append(
+            piece,
+            0.0,
+            egui::TextFormat {
+                font_id: font.clone(),
+                color: piece_color,
+                ..Default::default()
+            },
+        );
+    }
+    let galley = painter.layout_job(job);
+    if galley.size().x > max_width {
+        fitted_label(painter, label, font, color, max_width)
+    } else {
+        galley
+    }
+}
+
 /// One result row: colored tile, title, description, chip and the enter marker.
+#[allow(clippy::too_many_arguments)]
 fn palette_row(
     ui: &mut Ui,
     theme: &Theme,
@@ -2140,6 +2209,7 @@ fn palette_row(
     id: Id,
     item: &PaletteItem,
     selected: bool,
+    query: &str,
 ) -> bool {
     let focused = focus.register(id);
     let (rect, response) =
@@ -2210,11 +2280,19 @@ fn palette_row(
     };
     let text_left = tile.right() + 10.0;
     let text_width = (rect.right() - 12.0 - text_left).max(60.0);
-    let title = fitted_label(
+    // The selected row keeps white text; its match is drawn brighter, the rest a touch dimmer.
+    let highlight = if selected {
+        Color32::WHITE
+    } else {
+        theme.accent.base
+    };
+    let title = palette_title(
         painter,
         &item.label,
+        query,
         FontId::new(12.5, crate::theme::semibold()),
         title_color,
+        highlight,
         text_width,
     );
     let title_y = if item.detail.is_empty() {
@@ -2360,16 +2438,38 @@ pub fn command_palette(
                     start_rule(ui, theme);
                     let query = state.query().trim().to_lowercase();
                     // Apps first, like the reference list; the shell commands and the create actions
-                    // follow, and records only join from two characters on.
-                    let mut items = palette_app_results(&query, texts, icons);
-                    items.extend(palette_command_results(state, texts, icons));
-                    items.extend(palette_quick_action_results(&query, texts, icons));
+                    // follow, and records only join from two characters on. Each block carries the
+                    // heading of the reference list (`SOCDOF Module`, `Schnellaktionen`, records).
+                    let mut apps = palette_app_results(&query, texts, icons);
+                    let mut actions = palette_quick_action_results(&query, texts, icons);
+                    // Commands that open an app belong to the app block, the rest to the actions.
+                    for item in palette_command_results(state, texts, icons) {
+                        if matches!(item.action, ShellAction::OpenApp(_)) {
+                            apps.push(item);
+                        } else {
+                            actions.push(item);
+                        }
+                    }
+                    let mut sections: Vec<(&'static str, Vec<PaletteItem>)> = vec![
+                        ("palette_group_apps", apps),
+                        ("palette_group_actions", actions),
+                    ];
                     match palette_record_results(store, texts, icons, &query) {
                         Ok(records) => {
                             state.search_error = false;
-                            items.extend(records);
+                            sections.push(("palette_group_data", records));
                         }
                         Err(_) => state.search_error = true,
+                    }
+                    // One flat list for the keyboard selection, with the index of every heading.
+                    let mut items = Vec::new();
+                    let mut headings = Vec::new();
+                    for (key, mut block) in sections {
+                        if block.is_empty() {
+                            continue;
+                        }
+                        headings.push((items.len(), key));
+                        items.append(&mut block);
                     }
                     if state.search_error {
                         ui.label(
@@ -2414,13 +2514,25 @@ pub fn command_palette(
                                 return;
                             }
                             for (position, item) in items.iter().enumerate() {
+                                if let Some((_, key)) =
+                                    headings.iter().find(|(start, _)| *start == position)
+                                {
+                                    palette_group_heading(ui, theme, texts.get(key));
+                                }
                                 let row_id =
                                     Id::new(("socdof-palette-item", position, &item.label));
                                 if navigated && position == selected {
                                     focus.set_focus(Some(row_id));
                                 }
-                                if palette_row(ui, theme, focus, row_id, item, position == selected)
-                                {
+                                if palette_row(
+                                    ui,
+                                    theme,
+                                    focus,
+                                    row_id,
+                                    item,
+                                    position == selected,
+                                    &query,
+                                ) {
                                     chosen = Some(item.action);
                                 }
                             }
@@ -2697,6 +2809,61 @@ mod tests {
     }
 
     #[test]
+    fn palette_titles_mark_the_matched_part_of_the_query() {
+        let ctx = crate::theme::headless_context();
+        let font = FontId::new(12.5, crate::theme::semibold());
+        let color = Color32::BLACK;
+        let highlight = Color32::RED;
+        // The fonts exist only after the first frame, so the galleys are laid out inside one.
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                Id::new("palette-title-test"),
+            ));
+            let marked = palette_title(
+                &painter,
+                "Neue Rechnung",
+                "rech",
+                font.clone(),
+                color,
+                highlight,
+                400.0,
+            );
+            let painted: Vec<Color32> = marked
+                .job
+                .sections
+                .iter()
+                .map(|section| section.format.color)
+                .collect();
+            assert_eq!(painted, vec![color, highlight, color]);
+
+            // A query without a contiguous match keeps the plain title.
+            let plain = palette_title(
+                &painter,
+                "Neue Rechnung",
+                "zzz",
+                font.clone(),
+                color,
+                highlight,
+                400.0,
+            );
+            assert_eq!(plain.job.sections.len(), 1);
+
+            // A label that does not fit falls back to the truncated title of the row.
+            let narrow = palette_title(
+                &painter,
+                "Neue Rechnung",
+                "rech",
+                font,
+                color,
+                highlight,
+                24.0,
+            );
+            assert!(narrow.size().x <= 24.0, "title is not truncated");
+        });
+    }
+
+    #[test]
     fn palette_ranks_and_executes_the_selected_command() {
         let texts = UiTexts::embedded(Language::En).expect("catalogue");
         let mut palette = CommandPalette::new();
@@ -2788,12 +2955,14 @@ mod tests {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Consulting".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(10_000),
                 tax_rate_bp: 1_900,
                 discount_bp: 0,
+                product_id: None,
             }],
         };
         store.insert_invoice(&invoice).expect("insert invoice");

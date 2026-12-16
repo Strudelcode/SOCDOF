@@ -13,6 +13,7 @@ use egui::{
 use socdof_core::date;
 use socdof_core::domain::invoice::InvoiceStatus;
 use socdof_core::domain::permission::{AppModule, ALL_MODULES};
+use socdof_core::domain::stock::StockLocation;
 use socdof_core::money::Money;
 use socdof_core::store::dashboard::{
     summarize, DashboardCounts, DashboardSummary, InvoiceOverview, LowStockRow,
@@ -20,7 +21,7 @@ use socdof_core::store::dashboard::{
 
 use crate::components::{badge, button, card_padded, empty_state, ButtonVariant, Tone};
 use crate::controls::{date_field, DateFieldLabels, DateFieldState};
-use crate::focus::{focus_ring, FocusState};
+use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::icons::Icon;
 use crate::theme::Theme;
@@ -233,6 +234,23 @@ impl DashboardAction {
     }
 }
 
+/// One row of the "Recent stock moves" card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StockMoveRow {
+    /// Product name joined by the store, `#<id>` when the product is gone.
+    pub product_name: String,
+    /// Booked quantity, always positive.
+    pub quantity: i64,
+    /// Whether the goods arrived in the warehouse (the reference only counts those as inbound).
+    pub inbound: bool,
+    /// Origin location.
+    pub source: StockLocation,
+    /// Destination location.
+    pub dest: StockLocation,
+    /// Booking time in milliseconds since the Unix epoch.
+    pub created_at: i64,
+}
+
 /// Everything the screen shows, loaded by the host.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DashboardData {
@@ -244,6 +262,8 @@ pub struct DashboardData {
     pub invoices: Vec<InvoiceOverview>,
     /// Products at or below their reorder level.
     pub low_stock: Vec<LowStockRow>,
+    /// Newest stock journal rows, newest first.
+    pub recent_moves: Vec<StockMoveRow>,
 }
 
 impl DashboardData {
@@ -259,7 +279,19 @@ impl DashboardData {
             counts,
             invoices,
             low_stock,
+            recent_moves: Vec::new(),
         }
+    }
+
+    /// Attaches the newest stock journal rows for the second card of the dual grid.
+    pub fn with_moves(mut self, moves: Vec<StockMoveRow>) -> Self {
+        self.recent_moves = moves;
+        self
+    }
+
+    /// The newest stock moves, at most `limit`.
+    pub fn moves(&self, limit: usize) -> impl Iterator<Item = &StockMoveRow> {
+        self.recent_moves.iter().take(limit)
     }
 
     /// Key figures of an explicit half-open range, used by the free period.
@@ -311,14 +343,14 @@ impl DashboardData {
 
         let low_stock = vec![
             LowStockRow {
-                name: product_a,
+                name: product_a.clone(),
                 sku: "A-100".to_string(),
                 stock: 2,
                 reorder_level: 10,
                 unit: "Stk".to_string(),
             },
             LowStockRow {
-                name: product_b,
+                name: product_b.clone(),
                 sku: "B-204".to_string(),
                 stock: 0,
                 reorder_level: 5,
@@ -340,6 +372,25 @@ impl DashboardData {
             },
             invoices,
             low_stock,
+            // Two bookings of the double-entry journal, newest first, like the reference card.
+            recent_moves: vec![
+                StockMoveRow {
+                    product_name: product_a,
+                    quantity: 12,
+                    inbound: true,
+                    source: StockLocation::Vendors,
+                    dest: StockLocation::Warehouse,
+                    created_at: SAMPLE_NOW_MS - SAMPLE_DAY_MS,
+                },
+                StockMoveRow {
+                    product_name: product_b,
+                    quantity: 3,
+                    inbound: false,
+                    source: StockLocation::Warehouse,
+                    dest: StockLocation::Customers,
+                    created_at: SAMPLE_NOW_MS - 2 * SAMPLE_DAY_MS,
+                },
+            ],
         }
     }
 }
@@ -568,7 +619,7 @@ fn period_chip(
     ui.painter()
         .galley(rect.center() - galley.size() / 2.0, galley, color);
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     crate::parity::record("dashboard-period", &period.index().to_string(), rect);
     let activated = response.clicked() || focus.activate(id);
@@ -774,6 +825,18 @@ fn heading(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, subtitle: &str, tr
     );
 }
 
+/// Small status mark in front of a KPI hint, matching the reference footers: the checked circle of
+/// "paid", the receipt of "POS orders" and the pulsing dot of "below minimum".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HintMark {
+    /// `CheckCircle2` of the reference: the good case of a card.
+    Checked,
+    /// `Receipt` of the reference: the POS order count.
+    Receipt,
+    /// Rose dot of the reference's low-stock footer; it pulses like `animate-ping`.
+    Alert,
+}
+
 /// Static description of one KPI card.
 struct KpiCard<'a> {
     id: &'static str,
@@ -786,35 +849,55 @@ struct KpiCard<'a> {
     /// paints the receivables amber.
     value_tone: Option<Tone>,
     hint_tone: Tone,
-    /// Small mark in front of the hint (`CheckCircle2`/`Receipt` of the reference).
-    hint_icon: Option<Icon>,
+    /// Small status mark in front of the hint (`CheckCircle2`/`Receipt`/dot of the reference).
+    mark: Option<HintMark>,
     /// Colour of the icon tile; the reference tints the cash and stock tiles amber.
     icon_tone: Tone,
     icon: Icon,
     action: DashboardAction,
 }
 
-/// Paints the small mark in front of a KPI hint: a checked circle for `Icon::Check`, the bare glyph
-/// otherwise.
-fn hint_mark(ui: &mut egui::Ui, icon: Icon, color: egui::Color32) {
+/// Paints the small status mark in front of a KPI hint and returns its rect, so the tests can
+/// check presence and alignment.
+fn hint_mark(ui: &mut egui::Ui, mark: HintMark, color: egui::Color32) -> Rect {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-    if icon == Icon::Check {
-        ui.painter()
-            .circle_stroke(rect.center(), 5.5, egui::Stroke::new(1.2_f32, color));
-        Icon::Check.draw(
+    let center = rect.center();
+    match mark {
+        HintMark::Checked => {
+            ui.painter()
+                .circle_stroke(center, 5.5, egui::Stroke::new(1.2_f32, color));
+            Icon::Check.draw(
+                ui.painter(),
+                Rect::from_center_size(center, Vec2::splat(7.0)),
+                color,
+                1.7,
+            );
+        }
+        HintMark::Receipt => Icon::Receipt.draw(
             ui.painter(),
-            Rect::from_center_size(rect.center(), Vec2::splat(7.0)),
-            color,
-            1.7,
-        );
-    } else {
-        icon.draw(
-            ui.painter(),
-            Rect::from_center_size(rect.center(), Vec2::splat(11.0)),
+            Rect::from_center_size(center, Vec2::splat(11.0)),
             color,
             1.6,
-        );
+        ),
+        HintMark::Alert => {
+            // `animate-ping` of the reference: the solid rose dot stays and a ring grows out of it
+            // while it fades, one cycle per second. The phase follows the frame clock and the
+            // frame asks for a follow-up paint so the ring moves even while nothing else happens.
+            ui.painter().circle_filled(center, 3.6, color);
+            let time = ui.ctx().input(|input| input.time);
+            let phase = (time - time.floor()) as f32;
+            let radius = 5.6 + phase * 3.2;
+            let alpha = (90.0 * (1.0 - phase)).round() as u8;
+            ui.painter().circle_stroke(
+                center,
+                radius,
+                egui::Stroke::new(1.0_f32, with_alpha(color, alpha)),
+            );
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(40));
+        }
     }
+    rect
 }
 
 /// One clickable KPI card: label and icon tile, value, hint. The whole card is the target, like the
@@ -831,16 +914,19 @@ fn kpi_card(
         ui.horizontal(|ui| {
             let width = (ui.available_width() - 40.0).max(40.0);
             ui.allocate_ui_with_layout(
-                Vec2::new(width, 24.0),
+                Vec2::new(width, 32.0),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
+                    // A long KPI name ("POS revenue (Cash register)", "Gesamtumsatz
+                    // (Abrechnungen)") wraps inside the 32 point label slot instead of ending in
+                    // an ellipsis at five cards per row. The slot height keeps every card equal.
                     ui.add(
                         egui::Label::new(
                             RichText::new(kpi.label)
                                 .size(FONT_SMALL)
                                 .color(theme.palette.text_muted),
                         )
-                        .truncate(true),
+                        .wrap(true),
                     );
                 },
             );
@@ -852,9 +938,11 @@ fn kpi_card(
         ui.horizontal(|ui| {
             ui.add(
                 egui::Label::new(
+                    // Proportional bold, not the monospace face: the mono digits of a currency
+                    // amount spread so wide that "9.103,50 €" read as separate characters.
                     RichText::new(kpi.value.as_str())
                         .size(FONT_TITLE)
-                        .family(crate::theme::mono_bold())
+                        .strong()
                         .color(
                             kpi.value_tone
                                 .map_or(theme.palette.text, |tone| tone.color(theme)),
@@ -876,18 +964,19 @@ fn kpi_card(
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let hint_color = kpi.hint_tone.color(theme);
-            let mark_width = if kpi.hint_icon.is_some() { 18.0 } else { 0.0 };
+            let mark_width = if kpi.mark.is_some() { 18.0 } else { 0.0 };
             let arrow_width = 14.0;
             let width = (ui.available_width() - arrow_width - mark_width).max(40.0);
             ui.allocate_ui_with_layout(
                 Vec2::new(width, 16.0),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
-                    if let Some(icon) = kpi.hint_icon {
-                        hint_mark(ui, icon, hint_color);
+                    if let Some(mark) = kpi.mark {
+                        let rect = hint_mark(ui, mark, hint_color);
+                        crate::parity::record("dashboard-kpi-mark", kpi.id, rect);
                         ui.add_space(4.0);
                     }
-                    ui.add(
+                    let label = ui.add(
                         egui::Label::new(
                             RichText::new(kpi.hint.as_str())
                                 .size(FONT_SMALL)
@@ -895,6 +984,7 @@ fn kpi_card(
                         )
                         .truncate(true),
                     );
+                    crate::parity::record("dashboard-kpi-hint", kpi.id, label.rect);
                 },
             );
             ui.add_space((ui.available_width() - arrow_width).max(0.0));
@@ -924,7 +1014,7 @@ fn kpi_card(
         );
     }
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     crate::parity::record("dashboard-kpi", kpi.id, rect);
     let activated = response.clicked() || focus.activate(id);
@@ -981,7 +1071,7 @@ fn card_link(
             .rect_filled(underline, egui::Rounding::same(0.5), color);
     }
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     crate::parity::record("dashboard-link", id, rect);
     let activated = response.clicked() || focus.activate(widget_id);
@@ -1086,7 +1176,7 @@ fn footer_button(
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     crate::parity::record("dashboard-footer", id, rect);
     let activated = response.clicked() || focus.activate(widget_id);
@@ -1114,9 +1204,11 @@ fn launch_card(
             // `p-2` around a 16 px glyph: a 32 px tile, like the KPI cards.
             icon_chip(ui, icon, 32.0, 16.0, theme.accent.base);
             ui.add_space(12.0);
+            // Room for a two-line description: "Wareneingang oder Umbuchung" needs it, and
+            // the fixed height keeps all four cards of the row the same size.
             let width = (ui.available_width() - 22.0).max(60.0);
             ui.allocate_ui_with_layout(
-                Vec2::new(width, 32.0),
+                Vec2::new(width, 56.0),
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     ui.add(
@@ -1134,7 +1226,7 @@ fn launch_card(
                                 .size(11.0)
                                 .color(theme.palette.text_muted),
                         )
-                        .truncate(true),
+                        .wrap(true),
                     );
                 },
             );
@@ -1164,7 +1256,7 @@ fn launch_card(
         );
     }
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     crate::parity::record("dashboard-launch", id, rect);
     let activated = response.clicked() || focus.activate(widget_id);
@@ -1328,6 +1420,167 @@ fn invoices_card(
             texts.get("dashboard_new_invoice_btn"),
         ) {
             action = Some(DashboardAction::NewInvoice);
+        }
+    });
+    action
+}
+
+/// Short label key of a stock location, matching the journal screen.
+fn location_key(location: StockLocation) -> &'static str {
+    match location {
+        StockLocation::Vendors => "stock_journal_location_vendors",
+        StockLocation::Warehouse => "stock_journal_location_warehouse",
+        StockLocation::Customers => "stock_journal_location_customers",
+        StockLocation::InventoryLoss => "stock_journal_location_loss",
+        StockLocation::Scrap => "stock_journal_location_scrap",
+    }
+}
+
+/// "Recent stock moves" card of the reference dual grid (`Dashboard.tsx`, card 2).
+///
+/// Until this card existed the invoice card spanned the row and the dashboard ended there, which
+/// the reference does not do: it pairs the invoices with the newest double-entry bookings.
+fn stock_moves_card(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    data: &DashboardData,
+    list_height: Option<f32>,
+) -> Option<DashboardAction> {
+    let mut action = None;
+    card_padded(ui, theme, SETTINGS_CARD_PADDING, |ui| {
+        if list_header(
+            ui,
+            theme,
+            focus,
+            Icon::Layers,
+            texts.get("dashboard_recent_moves"),
+            texts.get("dashboard_recent_moves_sub"),
+            Some((
+                "stock-journal",
+                texts.get("dashboard_recent_moves_all"),
+                theme.accent.base,
+            )),
+        ) {
+            action = Some(DashboardAction::OpenStock);
+        }
+        let list_top = ui.cursor().top();
+        let rows: Vec<&StockMoveRow> = data.moves(4).collect();
+        if rows.is_empty() {
+            card_empty(
+                ui,
+                theme,
+                Icon::Layers,
+                texts.get("dashboard_empty_moves"),
+                texts.get("dashboard_empty_moves_hint"),
+            );
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("dashboard_empty_moves_cta"),
+                ButtonVariant::Secondary,
+            )
+            .activated
+            {
+                action = Some(DashboardAction::OpenStock);
+            }
+        } else {
+            for (index, row) in rows.iter().enumerate() {
+                if index > 0 {
+                    let (rule, _) = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+                    ui.painter().rect_filled(
+                        rule,
+                        egui::Rounding::same(0.0),
+                        with_alpha(theme.palette.border, 160),
+                    );
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let width = (ui.available_width() - 100.0).max(80.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, 40.0),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&row.product_name)
+                                        .size(FONT_SMALL)
+                                        .family(crate::theme::semibold())
+                                        .color(theme.palette.text),
+                                )
+                                .truncate(true),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!(
+                                        "{} → {}",
+                                        texts.get(location_key(row.source)),
+                                        texts.get(location_key(row.dest))
+                                    ))
+                                    .size(11.0)
+                                    .color(theme.palette.text_muted),
+                                )
+                                .truncate(true),
+                            );
+                        },
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.vertical(|ui| {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let sign = if row.inbound { "+" } else { "−" };
+                                    let tone = if row.inbound {
+                                        theme.accent.base
+                                    } else {
+                                        theme.palette.warning
+                                    };
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(format!(
+                                                "{sign}{} {}",
+                                                row.quantity,
+                                                texts.get("dashboard_unit_pieces")
+                                            ))
+                                            .size(FONT_SMALL)
+                                            .family(crate::theme::mono_bold())
+                                            .color(tone),
+                                        )
+                                        .truncate(true),
+                                    );
+                                },
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.label(
+                                        RichText::new(short_date(row.created_at))
+                                            .size(10.0)
+                                            .color(theme.palette.text_muted),
+                                    );
+                                },
+                            );
+                        });
+                    });
+                });
+            }
+        }
+        if let Some(height) = list_height {
+            let used = ui.cursor().top() - list_top;
+            ui.add_space((height - used).max(0.0));
+        }
+        ui.add_space(SETTINGS_ROW_GAP);
+        if footer_button(
+            ui,
+            theme,
+            focus,
+            "book-stock",
+            texts.get("dashboard_booking_btn"),
+        ) {
+            action = Some(DashboardAction::OpenStock);
         }
     });
     action
@@ -1529,8 +1782,10 @@ pub fn dashboard_window(
     let symbol = state.data.currency().to_string();
     let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
     let page_padding = if narrow { 16.0 } else { 24.0 };
-
     egui::ScrollArea::vertical().show(ui, |ui| {
+        // The scroll content reports more width than the padded page; without this the last KPI
+        // card and the invoice amounts were cut at the window edge.
+        ui.set_width(ui.available_width() - page_padding);
         // The reference page has no second title bar: the window chrome already names the app, so
         // the content starts with the heading and the period control.
         ui.add_space(page_padding * 0.5);
@@ -1589,7 +1844,7 @@ pub fn dashboard_window(
                 hint: paid_hint,
                 value_tone: None,
                 hint_tone: Tone::Success,
-                hint_icon: Some(Icon::Check),
+                mark: Some(HintMark::Checked),
                 icon: Icon::TrendingUp,
                 icon_tone: Tone::Accent,
                 action: DashboardAction::OpenAccounting,
@@ -1602,7 +1857,7 @@ pub fn dashboard_window(
                 hint: open_hint,
                 value_tone: Some(Tone::Warning),
                 hint_tone: Tone::Neutral,
-                hint_icon: None,
+                mark: None,
                 icon: Icon::Receipt,
                 icon_tone: Tone::Accent,
                 action: DashboardAction::OpenInvoices,
@@ -1615,7 +1870,7 @@ pub fn dashboard_window(
                 hint: pos_hint,
                 value_tone: None,
                 hint_tone: Tone::Accent,
-                hint_icon: Some(Icon::Receipt),
+                mark: Some(HintMark::Receipt),
                 icon: Icon::Bag,
                 icon_tone: Tone::Warning,
                 action: DashboardAction::OpenPos,
@@ -1628,7 +1883,7 @@ pub fn dashboard_window(
                 hint: retail_hint,
                 value_tone: None,
                 hint_tone: Tone::Neutral,
-                hint_icon: None,
+                mark: None,
                 icon: Icon::Layers,
                 icon_tone: Tone::Warning,
                 action: DashboardAction::OpenProducts,
@@ -1645,11 +1900,11 @@ pub fn dashboard_window(
                 } else {
                     Tone::Success
                 },
-                hint_icon: if low_stock > 0 {
-                    None
+                mark: Some(if low_stock > 0 {
+                    HintMark::Alert
                 } else {
-                    Some(Icon::Check)
-                },
+                    HintMark::Checked
+                }),
                 icon: Icon::Package,
                 icon_tone: if low_stock > 0 {
                     Tone::Danger
@@ -1659,13 +1914,14 @@ pub fn dashboard_window(
                 action: DashboardAction::OpenProducts,
             },
         ];
-        // `repeat(auto-fit, minmax(210px, 1fr))`: as many 210 point cards as fit; the last row
-        // shares its width between the remaining cards instead of leaving holes.
+        // `repeat(auto-fit, minmax(200px, 1fr))`: as many cards as fit; the last row shares its
+        // width between the remaining cards instead of leaving holes. At 210 the five metrics
+        // missed the fifth column by four points and the last card sat alone on its own row.
         let available = ui.available_width();
         let per_row = if available < 424.0 {
             1
         } else {
-            (((available + SETTINGS_GROUP_GAP) / (210.0 + SETTINGS_GROUP_GAP)).floor() as usize)
+            (((available + SETTINGS_GROUP_GAP) / (200.0 + SETTINGS_GROUP_GAP)).floor() as usize)
                 .clamp(1, 5)
         };
         let mut action: Option<DashboardAction> = None;
@@ -1766,18 +2022,58 @@ pub fn dashboard_window(
         }
 
         ui.add_space(SETTINGS_SECTION_GAP - SETTINGS_GROUP_GAP);
-        // Warn-Center of the reference: an amber panel above the journal cards. The reference
-        // pairs the invoice card with a stock-move card; the dashboard data carries no move list
-        // yet, so the invoice card spans the row and that gap is recorded in the status file.
+        // Warn-Center of the reference: an amber panel above the journal cards.
         if !state.data.low_stock.is_empty() {
             if let Some(action) = warn_center(ui, theme, texts, focus, &state.data) {
                 pending = Some(action);
             }
             ui.add_space(SETTINGS_SECTION_GAP);
         }
-        let list_action = invoices_card(ui, theme, texts, focus, &state.data, None);
-        if list_action.is_some() {
-            pending = list_action;
+        // The reference pairs the invoice card with the stock-move card in one row
+        // (`md:grid-cols-2`); narrow windows stack the two cards like the reference does below
+        // the medium breakpoint. Both cards share the list height so their footers line up.
+        let dual_row = ui.available_width() >= 760.0;
+        // Both cards pad their list to the height of the longer one, so the footers line up even
+        // when one list is empty (measured: an invoice row is 86 points, a move row 48).
+        let longer = state
+            .data
+            .recent(4)
+            .count()
+            .max(state.data.moves(4).count());
+        let list_height = dual_row.then_some(longer as f32 * 86.0);
+        if dual_row {
+            let mut list_action = None;
+            ui.columns(2, |columns| {
+                list_action = invoices_card(
+                    &mut columns[0],
+                    theme,
+                    texts,
+                    focus,
+                    &state.data,
+                    list_height,
+                );
+                if let Some(action) = stock_moves_card(
+                    &mut columns[1],
+                    theme,
+                    texts,
+                    focus,
+                    &state.data,
+                    list_height,
+                ) {
+                    list_action = Some(action);
+                }
+            });
+            if list_action.is_some() {
+                pending = list_action;
+            }
+        } else {
+            if let Some(action) = invoices_card(ui, theme, texts, focus, &state.data, None) {
+                pending = Some(action);
+            }
+            ui.add_space(SETTINGS_GROUP_GAP);
+            if let Some(action) = stock_moves_card(ui, theme, texts, focus, &state.data, None) {
+                pending = Some(action);
+            }
         }
         ui.add_space(page_padding);
         if let Some(action) = pending {
@@ -1796,7 +2092,31 @@ mod tests {
         DashboardState::new(DashboardData::sample(&texts))
     }
 
+    /// Regions of one frame that carry `kind`, in paint order.
+    fn recorded_regions(kind: &str) -> Vec<(String, egui::Rect)> {
+        let snapshot: serde_json::Value =
+            serde_json::from_str(&crate::parity::snapshot()).expect("parity snapshot");
+        snapshot["regions"]
+            .as_array()
+            .expect("regions")
+            .iter()
+            .filter(|region| region["kind"] == kind)
+            .map(|region| {
+                let rect = region["rect"].as_array().expect("rect");
+                let value = |index: usize| rect[index].as_f64().expect("number") as f32;
+                (
+                    region["id"].as_str().expect("id").to_string(),
+                    egui::Rect::from_min_size(
+                        egui::pos2(value(0), value(1)),
+                        egui::vec2(value(2), value(3)),
+                    ),
+                )
+            })
+            .collect()
+    }
+
     fn render(state: &mut DashboardState) -> egui::FullOutput {
+        crate::parity::begin_frame();
         let ctx = crate::theme::headless_context();
         let texts =
             UiTexts::embedded(socdof_core::domain::settings::Language::De).expect("catalogue");
@@ -1812,6 +2132,48 @@ mod tests {
         ctx.run(input, |ctx| {
             dashboard(ctx, &theme, &texts, &mut focus, state, SAMPLE_NOW_MS);
         })
+    }
+
+    #[test]
+    fn the_low_stock_dot_pulses_with_the_frame_clock() {
+        let ctx = crate::theme::headless_context();
+        let color = egui::Color32::from_rgb(244, 63, 94);
+        let paint_at = |time: f64| -> String {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(200.0, 80.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    hint_mark(ui, HintMark::Alert, color);
+                });
+            });
+            crate::snapshot::signature(&output).join("\n")
+        };
+        // The cycle starts at a whole second, so the captured snapshot at time 1 keeps the ring.
+        let start = paint_at(1.0);
+        let middle = paint_at(1.5);
+        let end = paint_at(1.98);
+        assert!(start.contains("circle"), "the dot is not painted: {start}");
+        assert_ne!(
+            start, middle,
+            "the ring does not move between 1.0 s and 1.5 s"
+        );
+        assert_ne!(
+            middle, end,
+            "the ring does not fade towards the end of the cycle"
+        );
+        // The solid dot stays in every frame; only the ring changes.
+        for frame in [&start, &middle, &end] {
+            assert!(
+                frame.contains("circle(15.00,15.00,3.60)"),
+                "the solid dot is missing in {frame}"
+            );
+        }
     }
 
     #[test]
@@ -1919,6 +2281,151 @@ mod tests {
         let output = render(&mut empty);
         let painted = crate::snapshot::signature(&output).join("\n");
         assert!(painted.contains("Noch keine Daten"), "empty state missing");
+    }
+
+    #[test]
+    fn the_kpi_footers_show_their_status_marks() {
+        let mut state = sample_state();
+        render(&mut state);
+        let marks: Vec<String> = recorded_regions("dashboard-kpi-mark")
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        // Checked circle on "paid", receipt on the POS orders, alert dot on the low stock. The
+        // reference has no mark on the receivables and the inventory card. The dot disappeared in
+        // Runde 131; this test fails if a mark goes missing again.
+        assert_eq!(marks, vec!["revenue", "pos", "products"]);
+
+        // With stock above the minimum the products card switches to the checked circle.
+        state.data.low_stock.clear();
+        state.data.counts.low_stock = 0;
+        let output = render(&mut state);
+        let painted = crate::snapshot::signature(&output).join("\n");
+        let texts =
+            UiTexts::embedded(socdof_core::domain::settings::Language::De).expect("catalogue");
+        assert!(
+            painted.contains(texts.get("dashboard_stock_ok")),
+            "ok hint missing"
+        );
+        let marks: Vec<String> = recorded_regions("dashboard-kpi-mark")
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(marks, vec!["revenue", "pos", "products"]);
+    }
+
+    #[test]
+    fn the_kpi_footer_marks_are_aligned_and_keep_the_row_single_line() {
+        let mut state = sample_state();
+        render(&mut state);
+        let marks = recorded_regions("dashboard-kpi-mark");
+        let hints = recorded_regions("dashboard-kpi-hint");
+        assert_eq!(marks.len(), 3);
+        assert_eq!(hints.len(), 5);
+        let mut gaps = Vec::new();
+        for (id, mark) in &marks {
+            let (_, hint) = hints.iter().find(|(other, _)| other == id).expect("hint");
+            assert!(
+                (mark.center().y - hint.center().y).abs() <= 1.0,
+                "{id}: mark and hint are not centred ({:?} vs {:?})",
+                mark.center(),
+                hint.center()
+            );
+            // 4 points of explicit space plus the label's own inner margin: the mark sits directly
+            // in front of the hint with the same gap on every card.
+            let gap = hint.left() - mark.right();
+            assert!(
+                (4.0..=13.0).contains(&gap),
+                "{id}: mark does not sit directly in front of the hint ({mark:?} vs {hint:?})"
+            );
+            gaps.push(gap);
+            assert!(
+                (mark.height() - 14.0).abs() < 0.1 && hint.height() <= 20.0,
+                "{id}: footer mark or text changed the row height"
+            );
+        }
+        let spread = gaps.iter().cloned().fold(0.0_f32, f32::max)
+            - gaps.iter().cloned().fold(f32::MAX, f32::min);
+        assert!(spread <= 0.5, "the footer gaps differ by {spread}");
+        // The five cards sit in two rows at this width; all footers of one row share one line and
+        // no hint wraps to a second row.
+        let mut lines: Vec<f32> = Vec::new();
+        for (id, hint) in &hints {
+            assert!(hint.height() <= 20.0, "{id}: footer hint wrapped");
+            match lines
+                .iter_mut()
+                .find(|line| (**line - hint.center().y).abs() <= 1.0)
+            {
+                Some(line) => *line = hint.center().y,
+                None => lines.push(hint.center().y),
+            }
+        }
+        assert_eq!(lines.len(), 2, "footers left their row lines: {lines:?}");
+    }
+
+    #[test]
+    fn stock_moves_card_lists_the_latest_bookings() {
+        let mut state = sample_state();
+        let output = render(&mut state);
+        let painted = crate::snapshot::signature(&output).join("\n");
+        assert!(
+            painted.contains("Letzte Lagerbuchungen"),
+            "stock card title missing"
+        );
+        assert!(
+            painted.contains("Doppelte Buchführung"),
+            "stock card subtitle missing"
+        );
+        assert!(painted.contains("+12 Stk."), "inbound quantity missing");
+        assert!(painted.contains("−3 Stk."), "outbound quantity missing");
+        assert!(
+            painted.contains("Lieferanten → Physisches Lager"),
+            "move route missing"
+        );
+        assert!(painted.contains("Buchungsjournal"), "journal link missing");
+        assert!(
+            painted.contains("Wareneingang buchen"),
+            "booking button missing"
+        );
+    }
+
+    #[test]
+    fn stock_moves_card_shows_its_empty_state() {
+        let mut state = sample_state();
+        state.data.recent_moves.clear();
+        let output = render(&mut state);
+        let painted = crate::snapshot::signature(&output).join("\n");
+        assert!(
+            painted.contains("Noch keine Lagerbuchungen"),
+            "empty state missing"
+        );
+        assert!(
+            painted.contains("Erste Buchung anlegen"),
+            "empty state call to action missing"
+        );
+    }
+
+    #[test]
+    fn moves_are_limited_to_the_newest_rows() {
+        let moves: Vec<StockMoveRow> = (0..5)
+            .map(|index| StockMoveRow {
+                product_name: format!("Produkt {index}"),
+                quantity: index + 1,
+                inbound: index % 2 == 0,
+                source: StockLocation::Vendors,
+                dest: StockLocation::Warehouse,
+                created_at: SAMPLE_NOW_MS - index * SAMPLE_DAY_MS,
+            })
+            .collect();
+        let data = DashboardData::sample(
+            &UiTexts::embedded(socdof_core::domain::settings::Language::De).expect("catalogue"),
+        )
+        .with_moves(moves);
+        assert_eq!(data.moves(4).count(), 4);
+        assert_eq!(
+            data.moves(4).next().map(|row| row.product_name.as_str()),
+            Some("Produkt 0")
+        );
     }
 
     #[test]

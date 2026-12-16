@@ -21,3 +21,10 @@ socdof-ui = { path = "../ui" }
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
 web-sys = { workspace = true }
+
+# The pin path of the host (`src/desktop_pins.rs`) needs no browser API, so its tests run on the
+# desktop target where the host crate itself is empty.
+[dev-dependencies]
+socdof-core = { path = "../core" }
+socdof-ui = { path = "../ui" }
+uuid = { workspace = true }

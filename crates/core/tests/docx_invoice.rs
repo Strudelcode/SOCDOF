@@ -31,6 +31,9 @@ fn sample_company() -> CompanyProfile {
         phone: "+39 0471 123456".to_string(),
         email: "rechnung@example.com".to_string(),
         tax_id: "IT01234567890".to_string(),
+        bank_name: "Sparkasse Bozen".to_string(),
+        iban: "IT60X0542811101000000123456".to_string(),
+        bic: "CRBZIT2B000".to_string(),
         currency: "€".to_string(),
         ..CompanyProfile::default()
     }
@@ -60,6 +63,7 @@ fn sample() -> (Invoice, Contact, CompanyProfile) {
         tax_total_override_cents: None,
         subject: None,
         sdi: Default::default(),
+        channel: Default::default(),
         lines: vec![
             InvoiceLine {
                 description: "Beratung".to_string(),
@@ -67,6 +71,7 @@ fn sample() -> (Invoice, Contact, CompanyProfile) {
                 unit_price: Money::from_cents(8_000),
                 tax_rate_bp: 1900,
                 discount_bp: 0,
+                product_id: None,
             },
             InvoiceLine {
                 description: "Material".to_string(),
@@ -74,6 +79,7 @@ fn sample() -> (Invoice, Contact, CompanyProfile) {
                 unit_price: Money::from_cents(1_250),
                 tax_rate_bp: 700,
                 discount_bp: 0,
+                product_id: None,
             },
         ],
     };
@@ -122,6 +128,9 @@ fn the_document_carries_the_values_of_the_printed_invoice() {
         "Bitte überweisen Sie den Gesamtbetrag bis zum 21.06.2026.",
         "Müller & Söhne GmbH · Hauptstraße 5 · 39100 Bozen",
         "Steuernummer: IT01234567890",
+        // The settings values reach the document: bank, mail and phone, no placeholder.
+        "Sparkasse Bozen · IT60X0542811101000000123456 · CRBZIT2B000",
+        "rechnung@example.com · +39 0471 123456",
     ] {
         assert!(text.contains(expected), "missing {expected} in:\n{text}");
     }
@@ -232,6 +241,7 @@ fn a_long_invoice_keeps_every_position() {
             unit_price: Money::from_cents(100),
             tax_rate_bp: 1900,
             discount_bp: 0,
+            product_id: None,
         })
         .collect();
     let bytes = docx::invoice_docx_bytes(&invoice, &recipient, &company).expect("package");
@@ -239,6 +249,29 @@ fn a_long_invoice_keeps_every_position() {
     let positions = tables(&document)[0];
     assert_eq!(positions.rows.len(), 61, "one header plus sixty positions");
     assert_eq!(positions.cell(60, 1), "Posten 60");
+}
+
+#[test]
+fn the_letterhead_lines_of_the_settings_reach_the_document() {
+    let (invoice, recipient, mut company) = sample();
+    company.letterhead_lines = vec![
+        "Geschäftsführer: Anna Muster".to_string(),
+        "Handelsregister: HRB 4711".to_string(),
+        "Amtsgericht Bozen".to_string(),
+    ];
+    let document = docx::invoice_document(&invoice, &recipient, &company);
+    let text = document.plain_text();
+    for expected in [
+        "Geschäftsführer: Anna Muster",
+        "Handelsregister: HRB 4711",
+        "Amtsgericht Bozen",
+    ] {
+        assert!(text.contains(expected), "missing {expected} in:\n{text}");
+    }
+
+    // Without a letterhead no such line appears.
+    let plain = docx::invoice_document(&invoice, &recipient, &sample().2).plain_text();
+    assert!(!plain.contains("Geschäftsführer"));
 }
 
 #[test]

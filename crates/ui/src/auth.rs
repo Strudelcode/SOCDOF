@@ -229,6 +229,48 @@ pub fn desktop_fade(ctx: &egui::Context, theme: &crate::theme::Theme, progress: 
         });
 }
 
+/// How long the loading card covers the hand-over from a finished sign-in to the desktop.
+///
+/// The checkout of the first desktop frame is cheap, but on a slow disk the window showed an empty
+/// surface with no sign of progress. The card names the step and spins until the deadline, then the
+/// finished desktop is revealed underneath.
+pub const DESKTOP_LOADING_MS: i64 = 900;
+
+/// Paints the "workspace is loading" card over the desktop during the sign-in hand-over.
+pub fn desktop_loading(
+    ctx: &egui::Context,
+    theme: &crate::theme::Theme,
+    texts: &crate::i18n::UiTexts,
+) {
+    let screen = ctx.screen_rect();
+    // Painted straight into a foreground layer: a fresh `egui::Area` culls its own shapes on the
+    // frame that first creates it, which is exactly the one frame this card exists for.
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("socdof-desktop-loading"),
+    ));
+    painter.rect_filled(
+        screen,
+        egui::Rounding::ZERO,
+        crate::tokens::with_alpha(theme.palette.background, 200),
+    );
+    let galley = painter.layout_no_wrap(
+        texts.get("auth_loading_desktop").to_owned(),
+        egui::FontId::proportional(13.0),
+        theme.palette.text,
+    );
+    painter.circle_stroke(
+        egui::Pos2::new(screen.center().x, screen.center().y - 22.0),
+        9.0,
+        egui::Stroke::new(2.0_f32, theme.palette.text_muted),
+    );
+    painter.galley(
+        egui::Pos2::new(screen.center().x - galley.size().x / 2.0, screen.center().y),
+        galley,
+        theme.palette.text,
+    );
+}
+
 /// State of the login and lock screens.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AuthState {
@@ -2877,5 +2919,40 @@ mod auth_flow_tests {
             "owner"
         );
         assert!(restarted.session.is_some());
+    }
+}
+
+#[cfg(test)]
+mod loading_card_tests {
+    use super::desktop_loading;
+
+    #[test]
+    fn the_loading_card_names_the_hand_over() {
+        let ctx = crate::theme::headless_context();
+        let theme = crate::theme::Theme::new(crate::theme::Appearance::Dark, "indigo");
+        let texts = crate::i18n::UiTexts::embedded(socdof_core::domain::settings::Language::De)
+            .expect("de");
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let output = ctx.run(input, |ctx| desktop_loading(ctx, &theme, &texts));
+        let lines = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("Arbeitsumgebung wird geladen")),
+            "the card painted nothing: {lines:?}"
+        );
     }
 }

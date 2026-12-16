@@ -16,7 +16,7 @@
 
 pub mod reader;
 pub mod writer;
-mod xml;
+pub(crate) mod xml;
 mod zip;
 
 use std::fmt::{self, Display, Formatter};
@@ -492,7 +492,15 @@ pub fn invoice_document_with_template(
     };
     if template.use_custom_layout && !template.custom_body_template.trim().is_empty() {
         let rendered = template.rendered_document(invoice, contact, company, currency);
-        let blocks = rich_blocks_to_docx(&rendered.blocks, DIN5008_TEXT_WIDTH_PT);
+        // A custom body still opens with the letterhead of the settings, like the PDF header.
+        let mut blocks: Vec<Block> = company
+            .letterhead_lines
+            .iter()
+            .map(|line| Block::Paragraph {
+                runs: vec![Run::plain(line.clone())],
+            })
+            .collect();
+        blocks.extend(rich_blocks_to_docx(&rendered.blocks, DIN5008_TEXT_WIDTH_PT));
         return Document {
             blocks,
             metadata: Metadata {
@@ -527,14 +535,24 @@ pub fn invoice_document_with_template(
         .filter(|note| !note.is_empty())
         .unwrap_or(template.header_text.as_str());
 
-    let mut blocks = vec![
-        Block::Heading {
-            level: 1,
-            runs: vec![Run::plain(format!(
-                "{} Nr. {}",
-                template.header_title, invoice.number
-            ))],
-        },
+    // The letterhead comes first, before the address block: the same place the PDF prints it in
+    // its header strip. The company contact, bank and tax lines stay in the letter foot below.
+    let mut blocks = vec![Block::Heading {
+        level: 1,
+        runs: vec![Run::plain(format!(
+            "{} Nr. {}",
+            template.header_title, invoice.number
+        ))],
+    }];
+    blocks.extend(
+        company
+            .letterhead_lines
+            .iter()
+            .map(|line| Block::Paragraph {
+                runs: vec![Run::plain(line.clone())],
+            }),
+    );
+    blocks.extend([
         Block::Paragraph {
             runs: vec![Run::plain(recipient.join("\n"))],
         },
@@ -556,7 +574,7 @@ pub fn invoice_document_with_template(
         Block::Paragraph {
             runs: vec![Run::plain(intro)],
         },
-    ];
+    ]);
     blocks.push(Block::Heading {
         level: 2,
         runs: vec![Run::plain("Positionen")],
@@ -622,6 +640,31 @@ pub fn invoice_document_with_template(
     if !tax_line.is_empty() {
         blocks.push(Block::Paragraph {
             runs: vec![Run::plain(tax_line)],
+        });
+    }
+    // Bank and contact: the same values the settings hold, so DOCX and PDF agree.
+    let bank_line = [
+        company.bank_name.trim(),
+        company.iban.trim(),
+        company.bic.trim(),
+    ]
+    .into_iter()
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ");
+    if !bank_line.is_empty() {
+        blocks.push(Block::Paragraph {
+            runs: vec![Run::plain(bank_line)],
+        });
+    }
+    let contact_line = [company.email.trim(), company.phone.trim()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    if !contact_line.is_empty() {
+        blocks.push(Block::Paragraph {
+            runs: vec![Run::plain(contact_line)],
         });
     }
     if !template.tax_note.trim().is_empty() {

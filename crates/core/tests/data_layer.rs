@@ -72,12 +72,14 @@ fn invoice(number: &str, buyer: &Contact) -> Invoice {
         tax_total_override_cents: None,
         subject: None,
         sdi: Default::default(),
+        channel: Default::default(),
         lines: vec![InvoiceLine {
             description: "Beratung".to_string(),
             quantity_milli: 1_000,
             unit_price: Money::from_cents(8_000),
             tax_rate_bp: 1900,
             discount_bp: 0,
+            product_id: None,
         }],
     }
 }
@@ -708,5 +710,115 @@ fn stock_increase_rejects_integer_overflow_without_changing_inventory() {
             .expect("exists")
             .stock,
         i64::MAX
+    );
+}
+
+#[test]
+fn posting_an_invoice_books_its_stock_once_and_a_cancel_returns_it() {
+    let store = store();
+    let buyer = create_contact(&store, "Anna Kunde");
+    let product = create_product(&store, "Sensor", 5);
+
+    let mut doc = invoice("RE-0007", &buyer);
+    doc.status = InvoiceStatus::Draft;
+    doc.lines[0].quantity_milli = 3_000;
+    doc.lines[0].product_id = Some(product.id);
+    store.insert_invoice(&doc).expect("invoice inserted");
+    assert_eq!(store.list_products().expect("products")[0].stock, 5);
+
+    store.post_invoice(doc.id, NOW).expect("invoice posted");
+    assert_eq!(store.list_products().expect("products")[0].stock, 2);
+    assert_eq!(
+        store.list_invoices().expect("invoices")[0].status,
+        InvoiceStatus::Sent
+    );
+    let journal = store.list_stock_journal_entries().expect("journal");
+    assert_eq!(journal.len(), 1);
+    assert_eq!(journal[0].reference, "Rechnung RE-0007 Pos 1");
+
+    // A second click finds the booking and moves nothing.
+    store.post_invoice(doc.id, NOW).expect("reposted");
+    assert_eq!(store.list_products().expect("products")[0].stock, 2);
+    assert_eq!(
+        store.list_stock_journal_entries().expect("journal").len(),
+        1
+    );
+
+    store.cancel_invoice(doc.id, NOW).expect("cancelled");
+    assert_eq!(store.list_products().expect("products")[0].stock, 5);
+    assert_eq!(
+        store.list_invoices().expect("invoices")[0].status,
+        InvoiceStatus::Cancelled
+    );
+    let journal = store.list_stock_journal_entries().expect("journal");
+    assert_eq!(journal.len(), 2);
+    assert!(journal
+        .iter()
+        .any(|entry| entry.reference == "Storno Rechnung RE-0007 Pos 1"));
+
+    // Cancelling again returns nothing twice.
+    store.cancel_invoice(doc.id, NOW).expect("cancelled twice");
+    assert_eq!(store.list_products().expect("products")[0].stock, 5);
+    assert_eq!(
+        store.list_stock_journal_entries().expect("journal").len(),
+        2
+    );
+}
+
+#[test]
+fn posting_an_invoice_without_stock_fails_and_keeps_the_draft() {
+    let store = store();
+    let buyer = create_contact(&store, "Anna Kunde");
+    let product = create_product(&store, "Sensor", 1);
+
+    let mut doc = invoice("RE-0008", &buyer);
+    doc.status = InvoiceStatus::Draft;
+    doc.lines[0].quantity_milli = 4_000;
+    doc.lines[0].product_id = Some(product.id);
+    store.insert_invoice(&doc).expect("invoice inserted");
+
+    let error = store
+        .post_invoice(doc.id, NOW)
+        .expect_err("booking four units out of one must fail");
+    assert!(matches!(
+        error,
+        socdof_core::CoreError::Validation(code) if code == "stock_insufficient"
+    ));
+    assert_eq!(store.list_products().expect("products")[0].stock, 1);
+    assert_eq!(
+        store.list_invoices().expect("invoices")[0].status,
+        InvoiceStatus::Draft
+    );
+}
+
+#[test]
+fn the_sales_channel_survives_a_save_and_defaults_to_a_direct_sale() {
+    let store = store();
+    let buyer = create_contact(&store, "Anna Kunde");
+
+    let mut amazon = invoice("RE-0010", &buyer);
+    amazon.channel = socdof_core::domain::invoice::InvoiceChannel::Amazon;
+    store.insert_invoice(&amazon).expect("amazon invoice");
+
+    let mut direct = invoice("RE-0011", &buyer);
+    direct.status = InvoiceStatus::Draft;
+    store.insert_invoice(&direct).expect("direct invoice");
+
+    let loaded = store.list_invoices().expect("invoices");
+    let amazon = loaded
+        .iter()
+        .find(|entry| entry.number == "RE-0010")
+        .expect("amazon invoice loaded");
+    assert_eq!(
+        amazon.channel,
+        socdof_core::domain::invoice::InvoiceChannel::Amazon
+    );
+    let direct = loaded
+        .iter()
+        .find(|entry| entry.number == "RE-0011")
+        .expect("direct invoice loaded");
+    assert_eq!(
+        direct.channel,
+        socdof_core::domain::invoice::InvoiceChannel::Own
     );
 }

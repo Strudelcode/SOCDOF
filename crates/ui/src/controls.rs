@@ -13,7 +13,7 @@ use egui::{
 
 use crate::calendar::{days_in_month, month_grid, CalendarState};
 use crate::components::{icon_button, Activated};
-use crate::focus::{focus_ring, FocusState};
+use crate::focus::FocusState;
 use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::tokens::{
@@ -205,7 +205,7 @@ pub fn select(
         1.5,
     );
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, current));
 
@@ -242,7 +242,7 @@ pub fn select(
                         for (index, label) in labels.iter().enumerate() {
                             let row_id = id.with(("option", index));
                             if index == highlight {
-                                focus.set_focus(Some(row_id));
+                                focus.set_focus_from_keyboard(Some(row_id));
                             }
                             let row = popup_row(
                                 ui,
@@ -384,7 +384,7 @@ pub fn menu(
         1.5,
     );
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
 
@@ -421,7 +421,7 @@ pub fn menu(
                         for (index, item) in items.iter().enumerate() {
                             let row_id = id.with(("item", index));
                             if index == highlight {
-                                focus.set_focus(Some(row_id));
+                                focus.set_focus_from_keyboard(Some(row_id));
                             }
                             let row = popup_row(
                                 ui,
@@ -539,7 +539,7 @@ pub fn checkbox(
         theme.palette.text,
     );
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, *checked, label));
     let activated = response.clicked() || keyboard;
@@ -623,7 +623,7 @@ pub fn switch(
         theme.palette.text,
     );
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, *on, label));
     let activated = response.clicked() || keyboard;
@@ -654,7 +654,9 @@ pub fn text_field(
         let response = ui.add_sized(
             Vec2::new(ui.available_width(), FIELD_HEIGHT),
             TextEdit::singleline(value)
-                .hint_text(hint)
+                // The hint carries its own colour: egui's weak text colour is only a faded version
+                // of the body colour, which made placeholders look like filled values.
+                .hint_text(RichText::new(hint).color(theme.palette.text_muted))
                 .margin(FIELD_PADDING)
                 .desired_width(f32::INFINITY)
                 .text_color(theme.palette.text),
@@ -665,7 +667,7 @@ pub fn text_field(
         }
         if focused {
             ui.memory_mut(|memory| memory.request_focus(response.id));
-            focus_ring(ui, theme, response.rect);
+            focus.ring(ui, theme, response.rect);
         } else {
             ui.memory_mut(|memory| memory.surrender_focus(response.id));
         }
@@ -748,7 +750,7 @@ pub fn date_field(
             let response = ui.add_sized(
                 Vec2::new(width, FIELD_HEIGHT),
                 TextEdit::singleline(value)
-                    .hint_text(placeholder)
+                    .hint_text(RichText::new(placeholder).color(theme.palette.text_muted))
                     .margin(FIELD_PADDING)
                     .desired_width(f32::INFINITY)
                     .text_color(theme.palette.text),
@@ -759,7 +761,7 @@ pub fn date_field(
             }
             if focused {
                 ui.memory_mut(|memory| memory.request_focus(response.id));
-                focus_ring(ui, theme, response.rect);
+                focus.ring(ui, theme, response.rect);
             } else {
                 ui.memory_mut(|memory| memory.surrender_focus(response.id));
             }
@@ -848,7 +850,9 @@ pub fn password_field(
             Vec2::new(ui.available_width(), FIELD_HEIGHT),
             TextEdit::singleline(value)
                 .password(true)
-                .hint_text(hint)
+                // The hint carries its own colour: egui's weak text colour is only a faded version
+                // of the body colour, which made placeholders look like filled values.
+                .hint_text(RichText::new(hint).color(theme.palette.text_muted))
                 .margin(FIELD_PADDING)
                 .desired_width(f32::INFINITY)
                 .text_color(theme.palette.text),
@@ -859,7 +863,7 @@ pub fn password_field(
         }
         if focused {
             ui.memory_mut(|memory| memory.request_focus(response.id));
-            focus_ring(ui, theme, response.rect);
+            focus.ring(ui, theme, response.rect);
         } else {
             ui.memory_mut(|memory| memory.surrender_focus(response.id));
         }
@@ -1011,7 +1015,7 @@ pub fn calendar(
             }
         });
     if focused {
-        focus_ring(ui, theme, inner.response.rect);
+        focus.ring(ui, theme, inner.response.rect);
     }
     inner
         .response
@@ -1066,9 +1070,14 @@ pub fn drawer(
                 .inner_margin(egui::Margin::same(CARD_PADDING)),
         )
         .show(ctx, |ui| {
+            // The right-to-left child reached past the inner margin and the close ring was cut by
+            // the window edge, so the right side keeps an extra 8 pt (see the frame above).
             ui.horizontal(|ui| {
                 ui.label(RichText::new(labels.title).size(FONT_HEADING).strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // The frame margin moves the cursor but not the child rect, so the ring of the
+                    // close button was cut by the panel edge; the gap keeps it inside.
+                    ui.add_space(CARD_PADDING);
                     if icon_button(ui, theme, focus, Icon::Close, labels.close).activated {
                         close_requested = true;
                     }
@@ -1138,7 +1147,7 @@ pub fn drop_zone(
         theme.palette.text_muted,
     );
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, hint));
     let activated = response.clicked() || keyboard;
@@ -1191,7 +1200,7 @@ fn popup_row(ui: &mut Ui, theme: &Theme, focus: &mut FocusState, row: PopupRow<'
         color,
     );
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::SelectableLabel, label));
     Activated {

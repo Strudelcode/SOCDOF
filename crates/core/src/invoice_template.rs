@@ -921,6 +921,14 @@ impl InvoiceTemplate {
         } else {
             format!("<div>{}</div>", var_esc("{Firma_Handelsregister}"))
         };
+        // The letterhead settings carry the legal lines (managing director, register, chamber,
+        // profession and up to four free footer lines). The PDF and the Word file print them, so
+        // the HTML print view must print the same lines instead of only the register entry.
+        let letterhead_html = company
+            .letterhead_lines
+            .iter()
+            .map(|line| format!("<div>{}</div>", html_escape(line)))
+            .collect::<String>();
 
         format!(
             "<div style=\"font-family: {font}; color: #0f172a; max-width: 800px; margin: 0 auto; background: #ffffff; padding: 24px; position: relative; line-height: 1.5; font-size: 13px;\">\
@@ -972,7 +980,7 @@ impl InvoiceTemplate {
                <div><strong style=\"color: #334155; display: block; margin-bottom: 3px;\">Anschrift:</strong><div>{}</div><div>{}</div><div>{}</div></div>\
                <div><strong style=\"color: #334155; display: block; margin-bottom: 3px;\">Kontakt:</strong><div>Tel: {}</div><div>E-Mail: {}</div><div>Web: {}</div></div>\
                <div><strong style=\"color: #334155; display: block; margin-bottom: 3px;\">Bankverbindung:</strong><div>{bank_or_default}</div><div>IBAN: {}</div><div>BIC: {}</div></div>\
-               <div><strong style=\"color: #334155; display: block; margin-bottom: 3px;\">Rechtliche Angaben:</strong><div>Inhaber: {}</div><div>St.-Nr.: {}</div>{vat_id_html}{register_html}</div>\
+               <div><strong style=\"color: #334155; display: block; margin-bottom: 3px;\">Rechtliche Angaben:</strong><div>Inhaber: {}</div><div>St.-Nr.: {}</div>{vat_id_html}{register_html}{letterhead_html}</div>\
              </div>\
              </div>",
             var_esc("{Rechnung}"),
@@ -1815,12 +1823,14 @@ mod tests {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Beratung".to_string(),
                 quantity_milli: 2_000,
                 unit_price: Money::from_cents(8_000),
                 tax_rate_bp: 1900,
                 discount_bp: 0,
+                product_id: None,
             }],
         };
         let company = CompanyProfile {
@@ -2263,6 +2273,11 @@ mod tests {
         company.phone = "+49 30 9876".to_string();
         company.iban = "DE1234".to_string();
         company.bic = "BIC123".to_string();
+        company.letterhead_lines = vec![
+            "Geschäftsführer: Anna Muster".to_string(),
+            "Handelsregister: HRB 4711".to_string(),
+            "Amtsgericht Bozen".to_string(),
+        ];
         let template = default_templates().into_iter().next().expect("classic");
         let html = template.render_html(&invoice, &contact, &company, "€");
 
@@ -2281,6 +2296,10 @@ mod tests {
         assert!(html.contains("Kontakt:"));
         assert!(html.contains("Bankverbindung:"));
         assert!(html.contains("Rechtliche Angaben:"));
+        // The legal letterhead lines of the settings reach the HTML print view too.
+        assert!(html.contains("Geschäftsführer: Anna Muster"));
+        assert!(html.contains("Handelsregister: HRB 4711"));
+        assert!(html.contains("Amtsgericht Bozen"));
         assert!(!html.contains("{Zahlungsziel_Tage}"));
     }
 

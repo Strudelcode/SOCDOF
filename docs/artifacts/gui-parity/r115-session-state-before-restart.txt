@@ -1,0 +1,23 @@
+MENU 13
+  6f5b268e-5480-4ca5-812e-db62c3336b16 | Aperol Session | drinks | net 900 | tax 1900 | available true
+  00000000-0000-4000-8000-000000000110 | Aperol Spritz Veneziano (0.25l) | drinks | net 790 | tax 1900 | available true
+  00000000-0000-4000-8000-000000000101 | Bruschetta Classico | starters | net 750 | tax 700 | available true
+  00000000-0000-4000-8000-000000000102 | Carpaccio di Manzo | starters | net 1420 | tax 700 | available true
+  00000000-0000-4000-8000-000000000106 | Dry-Aged Angus Burger Deluxe | burgers | net 1690 | tax 700 | available true
+  00000000-0000-4000-8000-000000000111 | Espresso Barista Arabica | drinks | net 280 | tax 1900 | available true
+  00000000-0000-4000-8000-000000000104 | Pizza Diavola Piccante | pizza | net 1380 | tax 700 | available true
+  00000000-0000-4000-8000-000000000103 | Pizza Margherita DOC | pizza | net 1050 | tax 700 | available true
+  00000000-0000-4000-8000-000000000105 | Pizza Quattro Formaggi & Tartufo | pizza | net 1550 | tax 700 | available true
+  d6b35e86-0332-45d2-804b-1c78ea29aa00 | Pizza Session | pizza | net 1250 | tax 700 | available true
+  00000000-0000-4000-8000-000000000109 | San Pellegrino Mineralwasser (0.75l) | drinks | net 620 | tax 1900 | available true
+  00000000-0000-4000-8000-000000000107 | Tagliolini al Tartufo Fresco | mains | net 1850 | tax 700 | available true
+  00000000-0000-4000-8000-000000000108 | Tiramisù Tradizionale | desserts | net 680 | tax 700 | available true
+ORDERS 1
+  9aa14f82-1b4d-4e00-ba12-e190ebb9e4ee | Bar Platz 1 | paid | items 3 | net 3400 | tax 346 | gross 3746 | tip 200 | payment Some("card") | receipt Some("GASTRO/2027/1000") | paid_at Some(1800000000000)
+     1 x Aperol Session (900 ct net, 1900 bp) notes ""
+     2 x Pizza Session (1250 ct net, 700 bp) notes ""
+     open_for_table: None
+INVOICES 1
+  GASTRO/2027/1000 | Paid | lines 2 | gross 3746 | tax_override Some(346) | contact 13598b54-5a84-4f2a-ba86-1992f2ffc27c
+POS_RECEIPTS 1
+  GASTRO/2027/1000 | Card | gross 3746 | cash_given None

@@ -4,6 +4,10 @@
 //! The component gallery remains a separate development tool; this binary starts the real
 //! authentication and desktop flow without seeding sample business data.
 
+// No console window, also in debug builds: the desktop is what the user starts, and a stray
+// command prompt behind it reads as a broken launch.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use std::error::Error;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -239,6 +243,15 @@ impl eframe::App for DesktopApp {
         // shrink the point-space the desktop windows are laid out in.
         ctx.set_zoom_factor(runtime.state.settings.ui_scale_factor());
         socdof_ui::theme::apply_text_scale(ctx, runtime.state.settings.font_scale_factor());
+        // The native title bar X must not end the session without asking. Cancel the host's request
+        // and open the translated quit confirmation that the window close button uses; its
+        // confirmed path sets `CLOSE_REQUESTED`, which lets the next request through.
+        if ctx.input(|input| input.viewport().close_requested())
+            && !socdof_ui::CLOSE_REQUESTED.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            runtime.state.auth.quit_gate.confirm = true;
+        }
         gallery(ctx, &mut runtime.state);
         if let Some(tint) = runtime.state.settings.night_light_overlay() {
             let layer = egui::LayerId::new(
@@ -393,7 +406,6 @@ mod tests {
     }
 }
 
-#[cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments = std::env::args_os().skip(1).collect::<Vec<_>>();
     if arguments

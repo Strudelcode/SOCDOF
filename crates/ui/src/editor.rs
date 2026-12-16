@@ -514,7 +514,7 @@ fn document_list(
             focus,
             &mut state.query,
             texts.get("editor_search"),
-            150.0,
+            0.0,
         );
         ui.add_space(4.0);
         if button(
@@ -943,9 +943,11 @@ fn spell_panel(
                     .color(theme.palette.success),
             );
         } else {
+            // A row with its ghost button is about 30 px tall; 110 px cut the last row in the
+            // middle and the reset button then painted over it.
             egui::ScrollArea::vertical()
                 .id_source("editor-spell-issues")
-                .max_height(110.0)
+                .max_height(150.0)
                 .show(ui, |ui| {
                     for issue in &issues {
                         ui.horizontal(|ui| {
@@ -974,6 +976,7 @@ fn spell_panel(
                     }
                 });
         }
+        ui.add_space(4.0);
         if !state.spell_ignored.is_empty()
             && button(
                 ui,

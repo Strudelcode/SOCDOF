@@ -1,16 +1,16 @@
 //! Native fleet management: vehicles, digital logbook, fuel receipts and analytics.
 
 use egui::{Context, RichText};
-#[cfg(feature = "dialogs")]
 use socdof_core::domain::fleet::csv_file_name;
 use socdof_core::domain::fleet::{
     csv, metrics, FleetFuel, FleetTrip, FleetVehicle, COST_PER_KM_CENTS,
 };
+use socdof_core::domain::settings::Language;
 use socdof_core::money::Money;
 use socdof_core::store::Store;
 use uuid::Uuid;
 
-use crate::components::{badge, button, card, ButtonVariant, Tone};
+use crate::components::{badge, button_with_id, card, search_field_reserved, ButtonVariant, Tone};
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::theme::Theme;
@@ -71,8 +71,20 @@ pub struct FleetState {
     pub error: Option<String>,
     /// Last success message.
     pub status: Option<String>,
+    /// Last CSV export handed to the host (name plus bytes), kept so tests and the UI can prove what
+    /// left the app.
+    pub last_export: Option<FleetExport>,
     /// Return to desktop.
     pub back: bool,
+}
+
+/// One logbook export, as handed to the desktop or the browser download.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FleetExport {
+    /// Suggested file name including the `.csv` suffix.
+    pub name: String,
+    /// GoBD CSV body with the header row and one row per filtered trip.
+    pub content: String,
 }
 
 impl Default for FleetState {
@@ -97,6 +109,7 @@ impl Default for FleetState {
             confirm_delete: None,
             error: None,
             status: None,
+            last_export: None,
             back: false,
         }
     }
@@ -379,25 +392,283 @@ impl FleetState {
             .collect()
     }
 
-    /// Exports the currently filtered logbook with the core GoBD CSV format.
-    pub fn export_csv(&self, path: &std::path::Path) -> socdof_core::CoreResult<u64> {
-        let content = csv(&self.filtered_trips());
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+    /// Builds the GoBD CSV of the currently filtered logbook: file name and body.
+    pub fn csv_export(&self, company: &str, now: i64) -> FleetExport {
+        FleetExport {
+            name: csv_file_name(company, now),
+            content: csv(&self.filtered_trips()),
         }
-        std::fs::write(path, content.as_bytes())?;
-        Ok(content.len() as u64)
     }
 }
 
 fn money(cents: i64, currency: &str) -> String {
     Money::from_cents(cents).format_localized(currency)
 }
-fn km(value: i64) -> String {
-    format!("{value} km")
+/// Formats a whole number with the thousands separator of the interface language.
+fn grouped(language: Language, value: i64) -> String {
+    let digits = value.unsigned_abs().to_string();
+    let separator = if language == Language::En { ',' } else { '.' };
+    let mut out = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            out.push(separator);
+        }
+        out.push(digit);
+    }
+    if value < 0 {
+        format!("-{out}")
+    } else {
+        out
+    }
+}
+fn km(texts: &UiTexts, value: i64) -> String {
+    format!("{} km", grouped(texts.language(), value))
+}
+
+/// Formats a quantity in thousandths with one decimal and the language's separator.
+fn units(texts: &UiTexts, milli: i64) -> String {
+    let whole = milli / 1000;
+    let tenths = (milli % 1000).abs() / 100;
+    let separator = if texts.language() == Language::En {
+        '.'
+    } else {
+        ','
+    };
+    format!("{}{separator}{tenths}", grouped(texts.language(), whole))
 }
 fn hours_time(value: &str) -> &str {
     value
+}
+
+/// Stable id of one control, so pointer tests can address the same widget.
+fn control_id(_ui: &egui::Ui, name: &str) -> egui::Id {
+    egui::Id::new(("fleet-control", name))
+}
+
+/// Draws a small text action (link-like) that reports its click, under a caller-chosen id.
+fn text_action(ui: &mut egui::Ui, theme: &Theme, id: egui::Id, label: &str, tone: Tone) -> bool {
+    let color = tone.color(theme);
+    let galley = ui.painter().layout_no_wrap(
+        label.to_string(),
+        egui::FontId::proportional(FONT_SMALL),
+        color,
+    );
+    let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+    let response = ui.interact(rect, id, egui::Sense::click());
+    if response.hovered() {
+        ui.painter().rect_filled(
+            rect.expand(3.0),
+            egui::Rounding::same(6.0),
+            theme.accent.light,
+        );
+    }
+    ui.painter().galley(rect.min, galley, color);
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+/// Narrows a dialog to the panel so it cannot paint past the edge on a phone.
+fn prepare_dialog(ui: &mut egui::Ui, dialog_width: f32) {
+    ui.set_max_width(dialog_width);
+    ui.spacing_mut().text_edit_width = (dialog_width - 150.0).max(80.0);
+}
+
+/// Draws an underlined tab label the way the reference tabs look, under a stable id.
+fn fleet_tab(ui: &mut egui::Ui, theme: &Theme, selected: bool, label: &str, name: &str) -> bool {
+    let color = if selected {
+        theme.accent_text()
+    } else {
+        theme.palette.text_muted
+    };
+    let galley = ui.painter().layout_no_wrap(
+        label.to_string(),
+        egui::FontId::proportional(FONT_SMALL),
+        color,
+    );
+    let size = galley.size() + egui::vec2(20.0, 12.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let response = ui.interact(rect, control_id(ui, name), egui::Sense::click());
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, egui::Rounding::same(8.0), theme.accent.light);
+    }
+    ui.painter()
+        .galley(rect.min + egui::vec2(10.0, 6.0), galley, color);
+    if selected {
+        let underline = egui::Rect::from_min_size(
+            egui::pos2(rect.left() + 4.0, rect.bottom() - 2.0),
+            egui::vec2(rect.width() - 8.0, 2.0),
+        );
+        ui.painter()
+            .rect_filled(underline, egui::Rounding::same(1.0), theme.accent.base);
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+/// Paints the dark licence plate chip of the reference cards.
+fn plate_chip(ui: &mut egui::Ui, theme: &Theme, plate: &str) {
+    let font = egui::FontId::proportional(FONT_SMALL);
+    let text = if theme.appearance.is_dark() {
+        theme.palette.text
+    } else {
+        theme.palette.surface
+    };
+    let galley = ui.painter().layout_no_wrap(plate.to_string(), font, text);
+    let size = galley.size() + egui::vec2(16.0, 8.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let fill = if theme.appearance.is_dark() {
+        theme.palette.surface_muted
+    } else {
+        egui::Color32::from_rgb(0x1e, 0x29, 0x3b)
+    };
+    ui.painter()
+        .rect_filled(rect, egui::Rounding::same(8.0), fill);
+    ui.painter()
+        .galley(rect.min + egui::vec2(8.0, 4.0), galley, text);
+}
+
+/// Actions a vehicle card reports back to the screen.
+#[derive(Debug, Default, Clone, Copy)]
+struct VehicleAction {
+    /// Open the editor.
+    edit: bool,
+    /// Ask for the delete confirmation.
+    delete: bool,
+    /// Filter the logbook by this vehicle.
+    trips: bool,
+}
+
+/// Draws one vehicle card the way `FleetModule.tsx` shows a fleet entry.
+fn vehicle_card(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    vehicle: &FleetVehicle,
+) -> VehicleAction {
+    let mut action = VehicleAction::default();
+    egui::Frame::none()
+        .fill(theme.palette.surface)
+        .stroke(egui::Stroke::new(1.0_f32, theme.palette.border))
+        .rounding(egui::Rounding::same(12.0))
+        .inner_margin(egui::Margin::same(14.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                plate_chip(ui, theme, &vehicle.license_plate);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    badge(
+                        ui,
+                        theme,
+                        texts.get(vehicle_status_key(&vehicle.status)),
+                        task_status_tone(&vehicle.status),
+                    );
+                });
+            });
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(format!("{} {}", vehicle.make, vehicle.model))
+                    .strong()
+                    .size(15.0),
+            );
+            let engine = match vehicle.year {
+                Some(year) => format!(
+                    "{} {year} · {}",
+                    texts.get("fleet_built"),
+                    vehicle.fuel_type
+                ),
+                None => vehicle.fuel_type.clone(),
+            };
+            ui.label(
+                RichText::new(engine)
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            ui.add_space(8.0);
+            let separator = ui.available_width();
+            let (line, _) =
+                ui.allocate_exact_size(egui::vec2(separator, 1.0), egui::Sense::hover());
+            ui.painter().rect_filled(line, 0.0, theme.palette.border);
+            ui.add_space(6.0);
+            for (label, value, color) in [
+                (
+                    texts.get("fleet_odometer"),
+                    km(texts, vehicle.current_odometer),
+                    theme.palette.text,
+                ),
+                (
+                    texts.get("fleet_regular_driver"),
+                    vehicle.assigned_driver.clone(),
+                    theme.palette.text,
+                ),
+                (
+                    texts.get("fleet_inspection"),
+                    if vehicle.next_inspection_due.is_empty() {
+                        "—".to_string()
+                    } else {
+                        vehicle.next_inspection_due.clone()
+                    },
+                    theme.palette.warning,
+                ),
+            ] {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(label)
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(value).size(FONT_SMALL).strong().color(color));
+                    });
+                });
+            }
+            ui.add_space(8.0);
+            let (line, _) =
+                ui.allocate_exact_size(egui::vec2(separator, 1.0), egui::Sense::hover());
+            ui.painter().rect_filled(line, 0.0, theme.palette.border);
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if text_action(
+                    ui,
+                    theme,
+                    control_id(ui, &format!("fleet-show-trips-{}", vehicle.id)),
+                    texts.get("fleet_show_trips"),
+                    Tone::Success,
+                ) {
+                    action.trips = true;
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::components::icon_button_with_id(
+                        ui,
+                        theme,
+                        focus,
+                        control_id(ui, &format!("fleet-delete-vehicle-{}", vehicle.id)),
+                        crate::icons::Icon::Trash,
+                        texts.get("fleet_delete"),
+                    )
+                    .activated
+                    {
+                        action.delete = true;
+                    }
+                    if crate::components::icon_button_with_id(
+                        ui,
+                        theme,
+                        focus,
+                        control_id(ui, &format!("fleet-edit-vehicle-{}", vehicle.id)),
+                        crate::icons::Icon::Edit,
+                        texts.get("fleet_edit"),
+                    )
+                    .activated
+                    {
+                        action.edit = true;
+                    }
+                });
+            });
+        });
+    action
 }
 fn purpose_key(value: &str) -> &'static str {
     match value {
@@ -490,6 +761,16 @@ pub fn fleet_window(
         .map(|profile| profile.currency)
         .unwrap_or_else(|_| "EUR".to_string());
     let query = state.query.trim().to_lowercase();
+    // A dialog wider than the panel painted past its edge on a 360 px phone, so it follows the
+    // available width like the reference modal does.
+    let dialog_width = (ui.available_width() - 32.0).clamp(260.0, 460.0);
+    let dialog_area = ui.max_rect();
+    // Centred with an estimated height: anchoring to the screen put the window off-panel once the
+    // sweep rendered the same dialog at several widths.
+    let dialog_pos = egui::pos2(
+        dialog_area.left() + ((dialog_area.width() - dialog_width) * 0.5).max(8.0),
+        dialog_area.top() + ((dialog_area.height() - 720.0) * 0.5).max(12.0),
+    );
     let mut add_vehicle = false;
     let mut add_trip = false;
     let mut add_fuel = false;
@@ -497,13 +778,13 @@ pub fn fleet_window(
     let mut save_trip = false;
     let mut save_fuel = false;
     let mut cancel_form = false;
-    #[cfg(feature = "dialogs")]
     let mut export_clicked = false;
     let mut edit_vehicle: Option<Uuid> = None;
     let mut edit_trip: Option<Uuid> = None;
     let mut edit_fuel: Option<Uuid> = None;
     let mut delete_action: Option<(&'static str, Uuid)> = None;
     let mut request_delete: Option<(&'static str, Uuid)> = None;
+    let mut show_vehicle_trips: Option<Uuid> = None;
     let mut cancel_delete = false;
     let visible_vehicles: Vec<FleetVehicle> = state
         .vehicles
@@ -530,7 +811,38 @@ pub fn fleet_window(
         .cloned()
         .collect();
 
-    crate::chrome::module_header(
+    // The reference puts the tab actions into the header card itself, at the right of the title
+    // row, so they move with the tab and never take a row of their own.
+    let actions = match state.view {
+        FleetView::Vehicles => vec![crate::chrome::HeaderAction {
+            id: control_id(ui, "fleet-add-vehicle"),
+            key: "vehicle",
+            label_key: "fleet_add_vehicle",
+            primary: true,
+        }],
+        FleetView::Fuel => vec![crate::chrome::HeaderAction {
+            id: control_id(ui, "fleet-add-fuel"),
+            key: "fuel",
+            label_key: "fleet_add_fuel",
+            primary: true,
+        }],
+        _ => vec![
+            crate::chrome::HeaderAction {
+                id: control_id(ui, "fleet-export"),
+                key: "export",
+                label_key: "fleet_export",
+                primary: false,
+            },
+            crate::chrome::HeaderAction {
+                id: control_id(ui, "fleet-add-trip"),
+                key: "trip",
+                label_key: "fleet_add_trip",
+                primary: true,
+            },
+        ],
+    };
+    let mut header_action = String::new();
+    crate::chrome::module_header_with_actions(
         ui,
         theme,
         texts,
@@ -539,50 +851,93 @@ pub fn fleet_window(
             app: crate::chrome::app_chrome("fleet"),
             title: texts.get("fleet_title"),
             subtitle: texts.get("fleet_subtitle"),
-            status: None,
+            // The reference header carries the emerald "GoBD / Finanzamt" chip next to the title.
+            status: Some((texts.get("fleet_badge"), Tone::Success)),
         },
         &mut state.back,
+        &actions,
+        &mut |key| header_action = key.to_string(),
     );
+    match header_action.as_str() {
+        "vehicle" => add_vehicle = true,
+        "fuel" => add_fuel = true,
+        "trip" => add_trip = true,
+        "export" => export_clicked = true,
+        _ => {}
+    }
     // The header stays outside the scroll area: the reference toolbar is fixed, and a
     // header that scrolls with the content ends up under the window title bar, out of reach.
     egui::ScrollArea::vertical().show(ui, |ui| {
         // Shared width-aware rows: four cards on wide windows, two at 432 px, so no card is
         // squeezed into the leftover strip.
+        // The reference KPI strip shows total distance, business distance with its share, fuel cost
+        // and the size of the fleet. The tax allowance moved into the analytics tab.
         let kpis: Vec<(String, String)> = vec![
             (
-                texts.get("fleet_kpi_vehicles").to_string(),
-                stats.active_vehicles.to_string(),
+                texts.get("fleet_kpi_distance").to_string(),
+                km(texts, stats.total_km),
             ),
             (
-                texts.get("fleet_kpi_distance").to_string(),
-                km(stats.total_km),
+                texts.get("fleet_kpi_business").to_string(),
+                // `km` already carries the unit; the extra " km" printed "232 km km (73 %)".
+                format!(
+                    "{} ({} %)",
+                    km(texts, stats.business_km),
+                    stats.business_pct
+                ),
             ),
             (
                 texts.get("fleet_kpi_fuel").to_string(),
                 money(stats.fuel_cost_cents, &currency),
             ),
             (
-                texts.get("fleet_kpi_allowance").to_string(),
-                money(stats.tax_allowance_cents, &currency),
+                texts.get("fleet_kpi_fleet").to_string(),
+                format!(
+                    "{} {}",
+                    state.vehicles.len(),
+                    texts.get("fleet_tab_vehicles")
+                ),
             ),
         ];
         crate::components::kpi_cards(ui, theme, &kpis);
         messages(ui, theme, texts, state);
+        // The reference tabs carry their counts: "Fahrtenbuch (6)", "Fahrzeuge (3)", "Tankbelege (3)".
+        let tabs = [
+            (
+                FleetView::Logbook,
+                format!(
+                    "{} ({})",
+                    texts.get("fleet_tab_logbook"),
+                    visible_trips.len()
+                ),
+                "fleet-tab-logbook",
+            ),
+            (
+                FleetView::Vehicles,
+                format!(
+                    "{} ({})",
+                    texts.get("fleet_tab_vehicles"),
+                    visible_vehicles.len()
+                ),
+                "fleet-tab-vehicles",
+            ),
+            (
+                FleetView::Fuel,
+                format!("{} ({})", texts.get("fleet_tab_fuel"), visible_fuel.len()),
+                "fleet-tab-fuel",
+            ),
+            (
+                FleetView::Analytics,
+                texts.get("fleet_tab_analytics").to_string(),
+                "fleet-tab-analytics",
+            ),
+        ];
         ui.horizontal_wrapped(|ui| {
-            for (view, key) in [
-                (FleetView::Logbook, "fleet_tab_logbook"),
-                (FleetView::Vehicles, "fleet_tab_vehicles"),
-                (FleetView::Fuel, "fleet_tab_fuel"),
-                (FleetView::Analytics, "fleet_tab_analytics"),
-            ] {
-                if ui
-                    .selectable_label(state.view == view, texts.get(key))
-                    .clicked()
-                {
+            for (view, label, name) in tabs {
+                if fleet_tab(ui, theme, state.view == view, &label, name) {
                     state.view = view;
                 }
             }
-            ui.separator();
         });
         // The two filter boxes used to share the tab row; on the phone the second one was pushed
         // to x 480 and grew the panel to 612 px. They get their own wrapping row at every width.
@@ -657,637 +1012,765 @@ pub fn fleet_window(
                     .hint_text("YYYY-MM-DD"),
             );
         });
-        ui.horizontal(|ui| {
-            let label = ui.label(texts.get("fleet_search"));
-            // `available_width` inside a horizontal row is the row width, not the space left of
-            // the label; subtracting only 8 px drew the field from x 77 to x 447 at 432 px.
-            let width = (ui.available_width() - label.rect.width() - ui.spacing().item_spacing.x)
-                .max(120.0);
-            ui.add(egui::TextEdit::singleline(&mut state.query).desired_width(width));
-        });
+        // A plain `TextEdit` had no hint and no icon, so the row read as an empty box; the kit's
+        // search field carries the magnifier and the placeholder like the reference.
+        search_field_reserved(
+            ui,
+            theme,
+            focus,
+            &mut state.query,
+            texts.get("fleet_search"),
+            0.0,
+        );
 
+        // The dialogs dim the page behind them, like every other modal of the suite.
+        if state.vehicle_draft.is_some()
+            || state.trip_draft.is_some()
+            || state.fuel_draft.is_some()
+            || state.confirm_delete.is_some()
+        {
+            crate::components::modal_scrim(ui.ctx());
+        }
         if let Some(vehicle) = state.vehicle_draft.as_mut() {
-            card(ui, theme, |ui| {
-                ui.heading(texts.get("fleet_vehicle_form"));
-                egui::Grid::new("fleet-vehicle-form")
-                    .num_columns(2)
-                    .show(ui, |ui| {
-                        ui.label(texts.get("fleet_plate"));
-                        ui.text_edit_singleline(&mut vehicle.license_plate);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_make"));
-                        ui.text_edit_singleline(&mut vehicle.make);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_model"));
-                        ui.text_edit_singleline(&mut vehicle.model);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_type"));
-                        egui::ComboBox::from_id_source("fleet-vehicle-type")
-                            .selected_text(vehicle.vehicle_type.clone())
-                            .show_ui(ui, |ui| {
-                                for value in ["car", "van", "truck", "motorcycle", "electric"] {
-                                    ui.selectable_value(
-                                        &mut vehicle.vehicle_type,
-                                        value.to_string(),
-                                        value,
-                                    );
-                                }
-                            });
-                        ui.end_row();
-                        ui.label(texts.get("fleet_fuel_type"));
-                        egui::ComboBox::from_id_source("fleet-fuel-type")
-                            .selected_text(vehicle.fuel_type.clone())
-                            .show_ui(ui, |ui| {
-                                for value in ["diesel", "petrol", "electric", "hybrid", "cng"] {
-                                    ui.selectable_value(
-                                        &mut vehicle.fuel_type,
-                                        value.to_string(),
-                                        value,
-                                    );
-                                }
-                            });
-                        ui.end_row();
-                        ui.label(texts.get("fleet_vin"));
-                        ui.text_edit_singleline(&mut vehicle.vin);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_odometer"));
-                        ui.add(
-                            egui::DragValue::new(&mut vehicle.current_odometer)
-                                .clamp_range(0..=i64::MAX),
-                        );
-                        ui.end_row();
-                        ui.label(texts.get("fleet_driver"));
-                        ui.text_edit_singleline(&mut vehicle.assigned_driver);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_year"));
-                        let mut year = vehicle.year.unwrap_or(2026);
-                        if ui
-                            .add(egui::DragValue::new(&mut year).clamp_range(1900..=2100))
-                            .changed()
+            // The reference edits vehicles in a dialog above the list, not in the page flow.
+            egui::Window::new(texts.get("fleet_vehicle_form"))
+                .collapsible(false)
+                .resizable(false)
+                .default_width(dialog_width)
+                .fixed_pos(dialog_pos)
+                .show(ui.ctx(), |ui| {
+                    prepare_dialog(ui, dialog_width);
+                    egui::Grid::new("fleet-vehicle-form")
+                        .num_columns(2)
+                        .show(ui, |ui| {
+                            ui.label(texts.get("fleet_plate"));
+                            ui.text_edit_singleline(&mut vehicle.license_plate);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_make"));
+                            ui.text_edit_singleline(&mut vehicle.make);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_model"));
+                            ui.text_edit_singleline(&mut vehicle.model);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_type"));
+                            egui::ComboBox::from_id_source("fleet-vehicle-type")
+                                .selected_text(vehicle.vehicle_type.clone())
+                                .show_ui(ui, |ui| {
+                                    for value in ["car", "van", "truck", "motorcycle", "electric"] {
+                                        ui.selectable_value(
+                                            &mut vehicle.vehicle_type,
+                                            value.to_string(),
+                                            value,
+                                        );
+                                    }
+                                });
+                            ui.end_row();
+                            ui.label(texts.get("fleet_fuel_type"));
+                            egui::ComboBox::from_id_source("fleet-fuel-type")
+                                .selected_text(vehicle.fuel_type.clone())
+                                .show_ui(ui, |ui| {
+                                    for value in ["diesel", "petrol", "electric", "hybrid", "cng"] {
+                                        ui.selectable_value(
+                                            &mut vehicle.fuel_type,
+                                            value.to_string(),
+                                            value,
+                                        );
+                                    }
+                                });
+                            ui.end_row();
+                            ui.label(texts.get("fleet_vin"));
+                            ui.text_edit_singleline(&mut vehicle.vin);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_odometer"));
+                            ui.add(
+                                egui::DragValue::new(&mut vehicle.current_odometer)
+                                    .clamp_range(0..=i64::MAX),
+                            );
+                            ui.end_row();
+                            ui.label(texts.get("fleet_driver"));
+                            ui.text_edit_singleline(&mut vehicle.assigned_driver);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_year"));
+                            let mut year = vehicle.year.unwrap_or(2026);
+                            if ui
+                                .add(egui::DragValue::new(&mut year).clamp_range(1900..=2100))
+                                .changed()
+                            {
+                                vehicle.year = Some(year);
+                            }
+                            ui.end_row();
+                            ui.label(texts.get("fleet_inspection"));
+                            ui.text_edit_singleline(&mut vehicle.next_inspection_due);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_vehicle_status"));
+                            egui::ComboBox::from_id_source("fleet-vehicle-status")
+                                .selected_text(texts.get(vehicle_status_key(&vehicle.status)))
+                                .show_ui(ui, |ui| {
+                                    for (value, key) in [
+                                        ("active", "fleet_vehicle_active"),
+                                        ("maintenance", "fleet_vehicle_maintenance"),
+                                        ("retired", "fleet_vehicle_retired"),
+                                    ] {
+                                        ui.selectable_value(
+                                            &mut vehicle.status,
+                                            value.to_string(),
+                                            texts.get(key),
+                                        );
+                                    }
+                                });
+                            ui.end_row();
+                            ui.label(texts.get("fleet_notes"));
+                            ui.text_edit_multiline(&mut vehicle.notes);
+                            ui.end_row();
+                        });
+                    ui.horizontal(|ui| {
+                        if button_with_id(
+                            ui,
+                            theme,
+                            focus,
+                            control_id(ui, "fleet-save-vehicle"),
+                            texts.get("fleet_save"),
+                            ButtonVariant::Primary,
+                        )
+                        .activated
                         {
-                            vehicle.year = Some(year);
+                            save_vehicle = true;
                         }
-                        ui.end_row();
-                        ui.label(texts.get("fleet_inspection"));
-                        ui.text_edit_singleline(&mut vehicle.next_inspection_due);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_vehicle_status"));
-                        egui::ComboBox::from_id_source("fleet-vehicle-status")
-                            .selected_text(texts.get(vehicle_status_key(&vehicle.status)))
-                            .show_ui(ui, |ui| {
-                                for (value, key) in [
-                                    ("active", "fleet_vehicle_active"),
-                                    ("maintenance", "fleet_vehicle_maintenance"),
-                                    ("retired", "fleet_vehicle_retired"),
-                                ] {
-                                    ui.selectable_value(
-                                        &mut vehicle.status,
-                                        value.to_string(),
-                                        texts.get(key),
-                                    );
-                                }
-                            });
-                        ui.end_row();
-                        ui.label(texts.get("fleet_notes"));
-                        ui.text_edit_multiline(&mut vehicle.notes);
-                        ui.end_row();
+                        if button_with_id(
+                            ui,
+                            theme,
+                            focus,
+                            control_id(ui, "fleet-cancel-vehicle"),
+                            texts.get("fleet_cancel"),
+                            ButtonVariant::Ghost,
+                        )
+                        .activated
+                        {
+                            cancel_form = true;
+                        }
                     });
-                ui.horizontal(|ui| {
-                    if button(
-                        ui,
-                        theme,
-                        focus,
-                        texts.get("fleet_save"),
-                        ButtonVariant::Primary,
-                    )
-                    .activated
-                    {
-                        save_vehicle = true;
-                    }
-                    if button(
-                        ui,
-                        theme,
-                        focus,
-                        texts.get("fleet_cancel"),
-                        ButtonVariant::Ghost,
-                    )
-                    .activated
-                    {
-                        cancel_form = true;
-                    }
                 });
-            });
         }
 
         if let Some(trip) = state.trip_draft.as_mut() {
-            card(ui, theme, |ui| {
-                ui.heading(texts.get("fleet_trip_form"));
-                egui::Grid::new("fleet-trip-form")
-                    .num_columns(2)
-                    .show(ui, |ui| {
-                        ui.label(texts.get("fleet_vehicle"));
-                        egui::ComboBox::from_id_source("fleet-trip-vehicle")
-                            .selected_text(
-                                state
-                                    .vehicles
-                                    .iter()
-                                    .find(|v| v.id == trip.vehicle_id)
-                                    .map(|v| v.license_plate.clone())
-                                    .unwrap_or_default(),
-                            )
-                            .show_ui(ui, |ui| {
-                                for vehicle in &state.vehicles {
-                                    ui.selectable_value(
-                                        &mut trip.vehicle_id,
-                                        vehicle.id,
-                                        vehicle.license_plate.clone(),
-                                    );
-                                }
-                            });
-                        ui.end_row();
-                        ui.label(texts.get("fleet_driver"));
-                        ui.text_edit_singleline(&mut trip.driver);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_date"));
-                        ui.text_edit_singleline(&mut trip.date);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_start_time"));
-                        ui.text_edit_singleline(&mut trip.start_time);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_end_time"));
-                        ui.text_edit_singleline(&mut trip.end_time);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_start_location"));
-                        ui.text_edit_singleline(&mut trip.start_location);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_end_location"));
-                        ui.text_edit_singleline(&mut trip.end_location);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_purpose"));
-                        egui::ComboBox::from_id_source("fleet-trip-purpose")
-                            .selected_text(texts.get(purpose_key(&trip.purpose)))
-                            .show_ui(ui, |ui| {
-                                for (value, key) in [
-                                    ("business", "fleet_purpose_business"),
-                                    ("private", "fleet_purpose_private"),
-                                    ("commute", "fleet_purpose_commute"),
-                                ] {
-                                    ui.selectable_value(
-                                        &mut trip.purpose,
-                                        value.to_string(),
-                                        texts.get(key),
-                                    );
-                                }
-                            });
-                        ui.end_row();
-                        ui.label(texts.get("fleet_reason"));
-                        ui.text_edit_singleline(&mut trip.reason);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_customer"));
-                        ui.text_edit_singleline(&mut trip.customer_name);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_start_km"));
-                        ui.add(egui::DragValue::new(&mut trip.start_km).clamp_range(0..=i64::MAX));
-                        ui.end_row();
-                        ui.label(texts.get("fleet_end_km"));
-                        ui.add(egui::DragValue::new(&mut trip.end_km).clamp_range(0..=i64::MAX));
-                        ui.end_row();
-                        ui.label(texts.get("fleet_distance"));
-                        ui.label(km(FleetTrip::distance(trip.start_km, trip.end_km)));
-                        ui.end_row();
-                        ui.label(texts.get("fleet_notes"));
-                        ui.text_edit_multiline(&mut trip.notes);
-                        ui.end_row();
+            egui::Window::new(texts.get("fleet_trip_form"))
+                .collapsible(false)
+                .resizable(false)
+                .default_width(dialog_width)
+                .fixed_pos(dialog_pos)
+                .show(ui.ctx(), |ui| {
+                    prepare_dialog(ui, dialog_width);
+                    egui::Grid::new("fleet-trip-form")
+                        .num_columns(2)
+                        .show(ui, |ui| {
+                            ui.label(texts.get("fleet_vehicle"));
+                            egui::ComboBox::from_id_source("fleet-trip-vehicle")
+                                .selected_text(
+                                    state
+                                        .vehicles
+                                        .iter()
+                                        .find(|v| v.id == trip.vehicle_id)
+                                        .map(|v| v.license_plate.clone())
+                                        .unwrap_or_default(),
+                                )
+                                .show_ui(ui, |ui| {
+                                    for vehicle in &state.vehicles {
+                                        ui.selectable_value(
+                                            &mut trip.vehicle_id,
+                                            vehicle.id,
+                                            vehicle.license_plate.clone(),
+                                        );
+                                    }
+                                });
+                            ui.end_row();
+                            ui.label(texts.get("fleet_driver"));
+                            ui.text_edit_singleline(&mut trip.driver);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_date"));
+                            ui.text_edit_singleline(&mut trip.date);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_start_time"));
+                            ui.text_edit_singleline(&mut trip.start_time);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_end_time"));
+                            ui.text_edit_singleline(&mut trip.end_time);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_start_location"));
+                            ui.text_edit_singleline(&mut trip.start_location);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_end_location"));
+                            ui.text_edit_singleline(&mut trip.end_location);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_purpose"));
+                            egui::ComboBox::from_id_source("fleet-trip-purpose")
+                                .selected_text(texts.get(purpose_key(&trip.purpose)))
+                                .show_ui(ui, |ui| {
+                                    for (value, key) in [
+                                        ("business", "fleet_purpose_business"),
+                                        ("private", "fleet_purpose_private"),
+                                        ("commute", "fleet_purpose_commute"),
+                                    ] {
+                                        ui.selectable_value(
+                                            &mut trip.purpose,
+                                            value.to_string(),
+                                            texts.get(key),
+                                        );
+                                    }
+                                });
+                            ui.end_row();
+                            ui.label(texts.get("fleet_reason"));
+                            ui.text_edit_singleline(&mut trip.reason);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_customer"));
+                            ui.text_edit_singleline(&mut trip.customer_name);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_start_km"));
+                            ui.add(
+                                egui::DragValue::new(&mut trip.start_km).clamp_range(0..=i64::MAX),
+                            );
+                            ui.end_row();
+                            ui.label(texts.get("fleet_end_km"));
+                            ui.add(
+                                egui::DragValue::new(&mut trip.end_km).clamp_range(0..=i64::MAX),
+                            );
+                            ui.end_row();
+                            ui.label(texts.get("fleet_distance"));
+                            ui.label(km(texts, FleetTrip::distance(trip.start_km, trip.end_km)));
+                            ui.end_row();
+                            ui.label(texts.get("fleet_notes"));
+                            ui.text_edit_multiline(&mut trip.notes);
+                            ui.end_row();
+                        });
+                    ui.horizontal(|ui| {
+                        if button_with_id(
+                            ui,
+                            theme,
+                            focus,
+                            control_id(ui, "fleet-save-trip"),
+                            texts.get("fleet_save"),
+                            ButtonVariant::Primary,
+                        )
+                        .activated
+                        {
+                            save_trip = true;
+                        }
+                        if button_with_id(
+                            ui,
+                            theme,
+                            focus,
+                            control_id(ui, "fleet-cancel-trip"),
+                            texts.get("fleet_cancel"),
+                            ButtonVariant::Ghost,
+                        )
+                        .activated
+                        {
+                            cancel_form = true;
+                        }
                     });
-                ui.horizontal(|ui| {
-                    if button(
-                        ui,
-                        theme,
-                        focus,
-                        texts.get("fleet_save"),
-                        ButtonVariant::Primary,
-                    )
-                    .activated
-                    {
-                        save_trip = true;
-                    }
-                    if button(
-                        ui,
-                        theme,
-                        focus,
-                        texts.get("fleet_cancel"),
-                        ButtonVariant::Ghost,
-                    )
-                    .activated
-                    {
-                        cancel_form = true;
-                    }
                 });
-            });
         }
 
         if let Some(entry) = state.fuel_draft.as_mut() {
-            card(ui, theme, |ui| {
-                ui.heading(texts.get("fleet_fuel_form"));
-                egui::Grid::new("fleet-fuel-form")
-                    .num_columns(2)
-                    .show(ui, |ui| {
-                        ui.label(texts.get("fleet_vehicle"));
-                        egui::ComboBox::from_id_source("fleet-fuel-vehicle")
-                            .selected_text(
-                                state
-                                    .vehicles
-                                    .iter()
-                                    .find(|v| v.id == entry.vehicle_id)
-                                    .map(|v| v.license_plate.clone())
-                                    .unwrap_or_default(),
-                            )
-                            .show_ui(ui, |ui| {
-                                for vehicle in &state.vehicles {
-                                    ui.selectable_value(
-                                        &mut entry.vehicle_id,
-                                        vehicle.id,
-                                        vehicle.license_plate.clone(),
-                                    );
-                                }
-                            });
-                        ui.end_row();
-                        ui.label(texts.get("fleet_date"));
-                        ui.text_edit_singleline(&mut entry.date);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_odometer"));
-                        ui.add(egui::DragValue::new(&mut entry.odometer).clamp_range(0..=i64::MAX));
-                        ui.end_row();
-                        ui.label(texts.get("fleet_units"));
-                        let mut units = format!("{:.3}", entry.units_milli as f64 / 1000.0);
-                        if ui.text_edit_singleline(&mut units).changed() {
-                            entry.units_milli = (units
-                                .replace(',', ".")
-                                .parse::<f64>()
-                                .unwrap_or(0.0)
-                                .max(0.0)
-                                * 1000.0)
-                                .round() as i64;
+            egui::Window::new(texts.get("fleet_fuel_form"))
+                .collapsible(false)
+                .resizable(false)
+                .default_width(dialog_width)
+                .fixed_pos(dialog_pos)
+                .show(ui.ctx(), |ui| {
+                    prepare_dialog(ui, dialog_width);
+                    egui::Grid::new("fleet-fuel-form")
+                        .num_columns(2)
+                        .show(ui, |ui| {
+                            ui.label(texts.get("fleet_vehicle"));
+                            egui::ComboBox::from_id_source("fleet-fuel-vehicle")
+                                .selected_text(
+                                    state
+                                        .vehicles
+                                        .iter()
+                                        .find(|v| v.id == entry.vehicle_id)
+                                        .map(|v| v.license_plate.clone())
+                                        .unwrap_or_default(),
+                                )
+                                .show_ui(ui, |ui| {
+                                    for vehicle in &state.vehicles {
+                                        ui.selectable_value(
+                                            &mut entry.vehicle_id,
+                                            vehicle.id,
+                                            vehicle.license_plate.clone(),
+                                        );
+                                    }
+                                });
+                            ui.end_row();
+                            ui.label(texts.get("fleet_date"));
+                            ui.text_edit_singleline(&mut entry.date);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_odometer"));
+                            ui.add(
+                                egui::DragValue::new(&mut entry.odometer).clamp_range(0..=i64::MAX),
+                            );
+                            ui.end_row();
+                            ui.label(texts.get("fleet_units"));
+                            let mut units = format!("{:.3}", entry.units_milli as f64 / 1000.0);
+                            if ui.text_edit_singleline(&mut units).changed() {
+                                entry.units_milli = (units
+                                    .replace(',', ".")
+                                    .parse::<f64>()
+                                    .unwrap_or(0.0)
+                                    .max(0.0)
+                                    * 1000.0)
+                                    .round()
+                                    as i64;
+                            }
+                            ui.end_row();
+                            ui.label(texts.get("fleet_total_cost"));
+                            let mut total = format!("{:.2}", entry.total_cost_cents as f64 / 100.0);
+                            if ui.text_edit_singleline(&mut total).changed() {
+                                entry.total_cost_cents = (total
+                                    .replace(',', ".")
+                                    .parse::<f64>()
+                                    .unwrap_or(0.0)
+                                    .max(0.0)
+                                    * 100.0)
+                                    .round()
+                                    as i64;
+                            }
+                            ui.end_row();
+                            ui.label(texts.get("fleet_price_per_unit"));
+                            ui.label(money(entry.price_per_unit_milli * 100 / 1000, &currency));
+                            ui.end_row();
+                            ui.label(texts.get("fleet_station"));
+                            ui.text_edit_singleline(&mut entry.fuel_station);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_notes"));
+                            ui.text_edit_multiline(&mut entry.notes);
+                            ui.end_row();
+                        });
+                    ui.horizontal(|ui| {
+                        if button_with_id(
+                            ui,
+                            theme,
+                            focus,
+                            control_id(ui, "fleet-save-fuel"),
+                            texts.get("fleet_save"),
+                            ButtonVariant::Primary,
+                        )
+                        .activated
+                        {
+                            save_fuel = true;
                         }
-                        ui.end_row();
-                        ui.label(texts.get("fleet_total_cost"));
-                        let mut total = format!("{:.2}", entry.total_cost_cents as f64 / 100.0);
-                        if ui.text_edit_singleline(&mut total).changed() {
-                            entry.total_cost_cents = (total
-                                .replace(',', ".")
-                                .parse::<f64>()
-                                .unwrap_or(0.0)
-                                .max(0.0)
-                                * 100.0)
-                                .round()
-                                as i64;
+                        if button_with_id(
+                            ui,
+                            theme,
+                            focus,
+                            control_id(ui, "fleet-cancel-fuel"),
+                            texts.get("fleet_cancel"),
+                            ButtonVariant::Ghost,
+                        )
+                        .activated
+                        {
+                            cancel_form = true;
                         }
-                        ui.end_row();
-                        ui.label(texts.get("fleet_price_per_unit"));
-                        ui.label(money(entry.price_per_unit_milli * 100 / 1000, &currency));
-                        ui.end_row();
-                        ui.label(texts.get("fleet_station"));
-                        ui.text_edit_singleline(&mut entry.fuel_station);
-                        ui.end_row();
-                        ui.label(texts.get("fleet_notes"));
-                        ui.text_edit_multiline(&mut entry.notes);
-                        ui.end_row();
                     });
-                ui.horizontal(|ui| {
-                    if button(
-                        ui,
-                        theme,
-                        focus,
-                        texts.get("fleet_save"),
-                        ButtonVariant::Primary,
-                    )
-                    .activated
-                    {
-                        save_fuel = true;
-                    }
-                    if button(
-                        ui,
-                        theme,
-                        focus,
-                        texts.get("fleet_cancel"),
-                        ButtonVariant::Ghost,
-                    )
-                    .activated
-                    {
-                        cancel_form = true;
-                    }
                 });
-            });
         }
 
-        if state.vehicle_draft.is_none() && state.trip_draft.is_none() && state.fuel_draft.is_none()
-        {
-            match state.view {
-                FleetView::Vehicles => {
-                    ui.horizontal(|ui| {
-                        ui.heading(texts.get("fleet_vehicles"));
-                        if button(
-                            ui,
-                            theme,
-                            focus,
-                            texts.get("fleet_add_vehicle"),
-                            ButtonVariant::Primary,
-                        )
-                        .activated
-                        {
-                            add_vehicle = true;
-                        }
-                    });
-                    for vehicle in &visible_vehicles {
-                        card(ui, theme, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.heading(format!(
-                                    "{} · {} {}",
-                                    vehicle.license_plate, vehicle.make, vehicle.model
-                                ));
-                                badge(
-                                    ui,
-                                    theme,
-                                    texts.get(vehicle_status_key(&vehicle.status)),
-                                    task_status_tone(&vehicle.status),
-                                );
-                            });
-                            ui.label(format!(
-                                "{} · {} · {}",
-                                vehicle.vehicle_type,
-                                vehicle.fuel_type,
-                                km(vehicle.current_odometer)
-                            ));
-                            ui.label(format!(
-                                "{}: {}",
-                                texts.get("fleet_driver"),
-                                vehicle.assigned_driver
-                            ));
-                            ui.label(format!(
-                                "{}: {}",
-                                texts.get("fleet_inspection"),
-                                if vehicle.next_inspection_due.is_empty() {
-                                    "—"
-                                } else {
-                                    &vehicle.next_inspection_due
-                                }
-                            ));
-                            ui.horizontal(|ui| {
-                                if button(
-                                    ui,
-                                    theme,
-                                    focus,
-                                    texts.get("fleet_edit"),
-                                    ButtonVariant::Secondary,
-                                )
-                                .activated
-                                {
-                                    edit_vehicle = Some(vehicle.id);
-                                }
-                                if button(
-                                    ui,
-                                    theme,
-                                    focus,
-                                    texts.get("fleet_delete"),
-                                    ButtonVariant::Danger,
-                                )
-                                .activated
-                                {
-                                    request_delete = Some(("vehicle", vehicle.id));
-                                }
-                            });
-                        });
-                    }
-                    if visible_vehicles.is_empty() {
-                        ui.label(texts.get("fleet_empty_vehicles"));
-                    }
-                }
-                FleetView::Logbook => {
-                    ui.horizontal(|ui| {
-                        ui.heading(texts.get("fleet_tab_logbook"));
-                        #[cfg(feature = "dialogs")]
-                        if button(
-                            ui,
-                            theme,
-                            focus,
-                            texts.get("fleet_export"),
-                            ButtonVariant::Secondary,
-                        )
-                        .activated
-                        {
-                            export_clicked = true;
-                        }
-                        if button(
-                            ui,
-                            theme,
-                            focus,
-                            texts.get("fleet_add_trip"),
-                            ButtonVariant::Primary,
-                        )
-                        .activated
-                        {
-                            add_trip = true;
-                        }
-                    });
-                    for trip in &visible_trips {
-                        card(ui, theme, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.heading(format!(
-                                    "{} · {} → {}",
-                                    trip.date, trip.start_location, trip.end_location
-                                ));
-                                badge(
-                                    ui,
-                                    theme,
-                                    texts.get(purpose_key(&trip.purpose)),
-                                    if trip.purpose == "business" {
-                                        Tone::Success
-                                    } else {
-                                        Tone::Neutral
+        // The lists stay visible behind the dialog, like the reference modal.
+        match state.view {
+            FleetView::Vehicles => {
+                if visible_vehicles.is_empty() {
+                    ui.label(texts.get("fleet_empty_vehicles"));
+                } else {
+                    // The reference shows the fleet as a card grid: three cards on wide windows,
+                    // two at tablet width and one on the phone.
+                    let width = ui.available_width();
+                    let columns = if width >= 900.0 {
+                        3
+                    } else if width >= 620.0 {
+                        2
+                    } else {
+                        1
+                    };
+                    for row in visible_vehicles.chunks(columns) {
+                        ui.horizontal_top(|ui| {
+                            let gap = ui.spacing().item_spacing.x;
+                            let card_width = ((width - gap * (columns as f32 - 1.0))
+                                / columns as f32)
+                                .max(220.0);
+                            for vehicle in row {
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(card_width, 0.0),
+                                    egui::Layout::top_down(egui::Align::Min),
+                                    |ui| {
+                                        ui.set_width(card_width);
+                                        let action = vehicle_card(ui, theme, texts, focus, vehicle);
+                                        if action.edit {
+                                            edit_vehicle = Some(vehicle.id);
+                                        }
+                                        if action.delete {
+                                            request_delete = Some(("vehicle", vehicle.id));
+                                        }
+                                        if action.trips {
+                                            show_vehicle_trips = Some(vehicle.id);
+                                        }
                                     },
                                 );
-                            });
-                            ui.label(format!(
-                                "{} · {} · {}–{}",
-                                trip.vehicle_plate,
-                                trip.driver,
-                                hours_time(&trip.start_time),
-                                hours_time(&trip.end_time)
-                            ));
-                            ui.label(format!(
-                                "{} · {} · {}",
-                                km(trip.distance_km),
-                                trip.reason,
-                                money(trip.allowance_cents(), &currency)
-                            ));
-                            if !trip.customer_name.is_empty() {
-                                ui.label(format!(
-                                    "{}: {}",
-                                    texts.get("fleet_customer"),
-                                    trip.customer_name
-                                ));
                             }
-                            ui.horizontal(|ui| {
-                                if button(
-                                    ui,
-                                    theme,
-                                    focus,
-                                    texts.get("fleet_edit"),
-                                    ButtonVariant::Secondary,
-                                )
-                                .activated
-                                {
-                                    edit_trip = Some(trip.id);
-                                }
-                                if button(
-                                    ui,
-                                    theme,
-                                    focus,
-                                    texts.get("fleet_delete"),
-                                    ButtonVariant::Danger,
-                                )
-                                .activated
-                                {
-                                    request_delete = Some(("trip", trip.id));
-                                }
-                            });
                         });
-                    }
-                    if visible_trips.is_empty() {
-                        ui.label(texts.get("fleet_empty_trips"));
+                        ui.add_space(8.0);
                     }
                 }
-                FleetView::Fuel => {
-                    ui.horizontal(|ui| {
-                        ui.heading(texts.get("fleet_tab_fuel"));
-                        if button(
-                            ui,
-                            theme,
-                            focus,
-                            texts.get("fleet_add_fuel"),
-                            ButtonVariant::Primary,
-                        )
-                        .activated
-                        {
-                            add_fuel = true;
-                        }
+            }
+            FleetView::Logbook => {
+                if visible_trips.is_empty() {
+                    ui.label(texts.get("fleet_empty_trips"));
+                } else {
+                    // The reference logbook is a table: date and time, vehicle and driver, route,
+                    // reason and customer, purpose, odometer, distance and the row actions.
+                    card(ui, theme, |ui| {
+                        // Fill the card width but keep the height tight, otherwise the card
+                        // stretches over the rest of the window below the last row.
+                        egui::ScrollArea::horizontal()
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                egui::Grid::new("fleet-logbook-table")
+                                    .num_columns(8)
+                                    .striped(true)
+                                    .min_col_width(104.0)
+                                    .spacing([16.0, 8.0])
+                                    .show(ui, |ui| {
+                                        for key in [
+                                            "fleet_col_date",
+                                            "fleet_col_vehicle_driver",
+                                            "fleet_col_route",
+                                            "fleet_col_reason",
+                                            "fleet_col_type",
+                                            "fleet_col_km",
+                                            "fleet_distance",
+                                            "fleet_col_actions",
+                                        ] {
+                                            ui.label(
+                                                RichText::new(texts.get(key))
+                                                    .size(FONT_SMALL)
+                                                    .strong()
+                                                    .color(theme.palette.text_muted),
+                                            );
+                                        }
+                                        ui.end_row();
+                                        for trip in &visible_trips {
+                                            ui.vertical(|ui| {
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(&trip.date).strong(),
+                                                    )
+                                                    .wrap(false),
+                                                );
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(format!(
+                                                            "{} – {}",
+                                                            hours_time(&trip.start_time),
+                                                            hours_time(&trip.end_time)
+                                                        ))
+                                                        .size(FONT_SMALL)
+                                                        .color(theme.palette.text_muted),
+                                                    )
+                                                    .wrap(false),
+                                                );
+                                            });
+                                            ui.vertical(|ui| {
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(&trip.vehicle_plate).strong(),
+                                                    )
+                                                    .wrap(false),
+                                                );
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(&trip.driver)
+                                                            .size(FONT_SMALL)
+                                                            .color(theme.palette.text_muted),
+                                                    )
+                                                    .wrap(false),
+                                                );
+                                            });
+                                            ui.add(
+                                                egui::Label::new(format!(
+                                                    "{} → {}",
+                                                    trip.start_location, trip.end_location
+                                                ))
+                                                .wrap(false),
+                                            );
+                                            ui.vertical(|ui| {
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(&trip.reason).strong(),
+                                                    )
+                                                    .wrap(false),
+                                                );
+                                                if !trip.customer_name.is_empty() {
+                                                    ui.add(
+                                                        egui::Label::new(
+                                                            RichText::new(&trip.customer_name)
+                                                                .size(FONT_SMALL)
+                                                                .color(Tone::Accent.color(theme)),
+                                                        )
+                                                        .wrap(false),
+                                                    );
+                                                }
+                                            });
+                                            badge(
+                                                ui,
+                                                theme,
+                                                texts.get(purpose_key(&trip.purpose)),
+                                                // The reference colors the three purposes:
+                                                // green for business, indigo private, amber commute.
+                                                match trip.purpose.as_str() {
+                                                    "business" => Tone::Success,
+                                                    "private" => Tone::Accent,
+                                                    _ => Tone::Warning,
+                                                },
+                                            );
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(format!(
+                                                        "{} → {}",
+                                                        grouped(texts.language(), trip.start_km),
+                                                        grouped(texts.language(), trip.end_km)
+                                                    ))
+                                                    .size(FONT_SMALL)
+                                                    .color(theme.palette.text_muted),
+                                                )
+                                                .wrap(false),
+                                            );
+                                            ui.vertical(|ui| {
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(format!(
+                                                            "+{} km",
+                                                            grouped(
+                                                                texts.language(),
+                                                                trip.distance_km
+                                                            )
+                                                        ))
+                                                        .strong(),
+                                                    )
+                                                    .wrap(false),
+                                                );
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(money(
+                                                            trip.allowance_cents(),
+                                                            &currency,
+                                                        ))
+                                                        .size(FONT_SMALL)
+                                                        .color(theme.palette.text_muted),
+                                                    )
+                                                    .wrap(false),
+                                                );
+                                            });
+                                            ui.horizontal(|ui| {
+                                                if crate::components::icon_button_with_id(
+                                                    ui,
+                                                    theme,
+                                                    focus,
+                                                    control_id(
+                                                        ui,
+                                                        &format!("fleet-edit-trip-{}", trip.id),
+                                                    ),
+                                                    crate::icons::Icon::Edit,
+                                                    texts.get("fleet_edit"),
+                                                )
+                                                .activated
+                                                {
+                                                    edit_trip = Some(trip.id);
+                                                }
+                                                if crate::components::icon_button_with_id(
+                                                    ui,
+                                                    theme,
+                                                    focus,
+                                                    control_id(
+                                                        ui,
+                                                        &format!("fleet-delete-trip-{}", trip.id),
+                                                    ),
+                                                    crate::icons::Icon::Trash,
+                                                    texts.get("fleet_delete"),
+                                                )
+                                                .activated
+                                                {
+                                                    request_delete = Some(("trip", trip.id));
+                                                }
+                                            });
+                                            ui.end_row();
+                                        }
+                                    });
+                            });
                     });
-                    for entry in &visible_fuel {
-                        card(ui, theme, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.heading(format!("{} · {}", entry.date, entry.vehicle_plate));
-                                ui.label(money(entry.total_cost_cents, &currency));
-                            });
-                            ui.label(format!(
-                                "{} · {} · {} km",
-                                entry.fuel_station,
-                                entry.units_milli as f64 / 1000.0,
-                                entry.odometer
-                            ));
-                            ui.label(format!(
-                                "{}: {:.3} {}",
-                                texts.get("fleet_price_per_unit"),
-                                entry.price_per_unit_milli as f64 / 1000.0,
-                                currency
-                            ));
-                            ui.horizontal(|ui| {
-                                if button(
-                                    ui,
-                                    theme,
-                                    focus,
-                                    texts.get("fleet_edit"),
-                                    ButtonVariant::Secondary,
-                                )
-                                .activated
-                                {
-                                    edit_fuel = Some(entry.id);
-                                }
-                                if button(
-                                    ui,
-                                    theme,
-                                    focus,
-                                    texts.get("fleet_delete"),
-                                    ButtonVariant::Danger,
-                                )
-                                .activated
-                                {
-                                    request_delete = Some(("fuel", entry.id));
-                                }
-                            });
-                        });
-                    }
-                    if visible_fuel.is_empty() {
-                        ui.label(texts.get("fleet_empty_fuel"));
-                    }
                 }
-                FleetView::Analytics => {
-                    ui.heading(texts.get("fleet_tab_analytics"));
-                    egui::Grid::new("fleet-analytics")
-                        .num_columns(2)
-                        .striped(true)
-                        .show(ui, |ui| {
-                            ui.label(texts.get("fleet_kpi_vehicles"));
-                            ui.label(stats.active_vehicles.to_string());
-                            ui.end_row();
-                            ui.label(texts.get("fleet_total_distance"));
-                            ui.label(km(stats.total_km));
-                            ui.end_row();
-                            ui.label(texts.get("fleet_business_km"));
-                            ui.label(format!(
-                                "{} ({}%)",
-                                km(stats.business_km),
-                                stats.business_pct
-                            ));
-                            ui.end_row();
-                            ui.label(texts.get("fleet_private_km"));
-                            ui.label(format!("{} ({}%)", km(stats.private_km), stats.private_pct));
-                            ui.end_row();
-                            ui.label(texts.get("fleet_commute_km"));
-                            ui.label(format!("{} ({}%)", km(stats.commute_km), stats.commute_pct));
-                            ui.end_row();
-                            ui.label(texts.get("fleet_kpi_fuel"));
-                            ui.label(money(stats.fuel_cost_cents, &currency));
-                            ui.end_row();
-                            ui.label(texts.get("fleet_kpi_allowance"));
-                            ui.label(money(stats.tax_allowance_cents, &currency));
-                            ui.end_row();
-                            ui.label(texts.get("fleet_allowance_rate"));
-                            ui.label(money(COST_PER_KM_CENTS, &currency));
-                            ui.end_row();
+            }
+            FleetView::Fuel => {
+                for entry in &visible_fuel {
+                    card(ui, theme, |ui| {
+                        ui.horizontal(|ui| {
+                            plate_chip(ui, theme, &entry.vehicle_plate);
+                            ui.label(RichText::new(&entry.date).strong());
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.label(
+                                        RichText::new(money(entry.total_cost_cents, &currency))
+                                            .strong()
+                                            .size(15.0),
+                                    );
+                                },
+                            );
                         });
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(&entry.fuel_station)
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                        );
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(format!(
+                                "{} L  ·  {}",
+                                units(texts, entry.units_milli),
+                                km(texts, entry.odometer)
+                            ));
+                            ui.label(
+                                RichText::new(format!(
+                                    "{}: {}",
+                                    texts.get("fleet_price_per_unit"),
+                                    // The stored value is milli-euro per unit; a tenth of it is
+                                    // the cent amount the money formatter expects.
+                                    money(entry.price_per_unit_milli / 10, &currency)
+                                ))
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            if crate::components::icon_button_with_id(
+                                ui,
+                                theme,
+                                focus,
+                                control_id(ui, &format!("fleet-edit-fuel-{}", entry.id)),
+                                crate::icons::Icon::Edit,
+                                texts.get("fleet_edit"),
+                            )
+                            .activated
+                            {
+                                edit_fuel = Some(entry.id);
+                            }
+                            if crate::components::icon_button_with_id(
+                                ui,
+                                theme,
+                                focus,
+                                control_id(ui, &format!("fleet-delete-fuel-{}", entry.id)),
+                                crate::icons::Icon::Trash,
+                                texts.get("fleet_delete"),
+                            )
+                            .activated
+                            {
+                                request_delete = Some(("fuel", entry.id));
+                            }
+                        });
+                    });
                 }
+                if visible_fuel.is_empty() {
+                    ui.label(texts.get("fleet_empty_fuel"));
+                }
+            }
+            FleetView::Analytics => {
+                ui.heading(texts.get("fleet_tab_analytics"));
+                egui::Grid::new("fleet-analytics")
+                    .num_columns(2)
+                    .striped(true)
+                    .show(ui, |ui| {
+                        ui.label(texts.get("fleet_kpi_vehicles"));
+                        ui.label(stats.active_vehicles.to_string());
+                        ui.end_row();
+                        ui.label(texts.get("fleet_total_distance"));
+                        ui.label(km(texts, stats.total_km));
+                        ui.end_row();
+                        ui.label(texts.get("fleet_business_km"));
+                        ui.label(format!(
+                            "{} ({}%)",
+                            km(texts, stats.business_km),
+                            stats.business_pct
+                        ));
+                        ui.end_row();
+                        ui.label(texts.get("fleet_private_km"));
+                        ui.label(format!(
+                            "{} ({}%)",
+                            km(texts, stats.private_km),
+                            stats.private_pct
+                        ));
+                        ui.end_row();
+                        ui.label(texts.get("fleet_commute_km"));
+                        ui.label(format!(
+                            "{} ({}%)",
+                            km(texts, stats.commute_km),
+                            stats.commute_pct
+                        ));
+                        ui.end_row();
+                        ui.label(texts.get("fleet_kpi_fuel"));
+                        ui.label(money(stats.fuel_cost_cents, &currency));
+                        ui.end_row();
+                        ui.label(texts.get("fleet_kpi_allowance"));
+                        ui.label(money(stats.tax_allowance_cents, &currency));
+                        ui.end_row();
+                        ui.label(texts.get("fleet_allowance_rate"));
+                        ui.label(money(COST_PER_KM_CENTS, &currency));
+                        ui.end_row();
+                    });
             }
         }
 
         if let Some((kind, id)) = state.confirm_delete {
-            card(ui, theme, |ui| {
-                ui.label(texts.get("fleet_delete_confirm"));
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("fleet_delete_yes"),
-                    ButtonVariant::Danger,
-                )
-                .activated
-                {
-                    delete_action = Some((kind, id));
-                }
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("fleet_cancel"),
-                    ButtonVariant::Ghost,
-                )
-                .activated
-                {
-                    cancel_delete = true;
-                }
-            });
+            egui::Window::new(texts.get("fleet_delete"))
+                .collapsible(false)
+                .resizable(false)
+                .default_width(dialog_width.min(360.0))
+                .fixed_pos(dialog_pos)
+                .show(ui.ctx(), |ui| {
+                    prepare_dialog(ui, dialog_width);
+                    ui.label(texts.get("fleet_delete_confirm"));
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if button_with_id(
+                            ui,
+                            theme,
+                            focus,
+                            control_id(ui, "fleet-delete-yes"),
+                            texts.get("fleet_delete_yes"),
+                            ButtonVariant::Danger,
+                        )
+                        .activated
+                        {
+                            delete_action = Some((kind, id));
+                        }
+                        if button_with_id(
+                            ui,
+                            theme,
+                            focus,
+                            control_id(ui, "fleet-delete-cancel"),
+                            texts.get("fleet_cancel"),
+                            ButtonVariant::Ghost,
+                        )
+                        .activated
+                        {
+                            cancel_delete = true;
+                        }
+                    });
+                });
         }
     });
 
+    if let Some(id) = show_vehicle_trips {
+        // "Fahrten anzeigen" filters the logbook instead of opening a separate screen.
+        state.selected_vehicle_filter = Some(id);
+        state.view = FleetView::Logbook;
+    }
     if let Some(pending) = request_delete {
         state.confirm_delete = Some(pending);
     }
@@ -1346,25 +1829,230 @@ pub fn fleet_window(
             state.error = Some(error.to_string());
         }
     }
-    #[cfg(feature = "dialogs")]
     if export_clicked {
         let company = store
             .company_profile()
             .map(|profile| profile.name)
             .unwrap_or_default();
-        let suggested = csv_file_name(&company, now);
-        if let Some(path) = rfd::FileDialog::new().set_file_name(&suggested).save_file() {
-            match state.export_csv(&path) {
-                Ok(_) => state.status = Some("fleet_exported".to_string()),
-                Err(error) => state.error = Some(error.to_string()),
+        let export = state.csv_export(&company, now);
+        // The desktop asks for a target path; the browser has no file dialog, so the same bytes go
+        // through `file_save` as a `Blob` download. Headless hosts (tests, CLI) keep the export in
+        // `last_export` without touching the file system.
+        #[cfg(target_arch = "wasm32")]
+        let result = crate::file_save::save_document(&export.name, export.content.as_bytes());
+        #[cfg(all(not(target_arch = "wasm32"), feature = "dialogs"))]
+        let result = match rfd::FileDialog::new()
+            .set_file_name(&export.name)
+            .save_file()
+        {
+            Some(path) => {
+                crate::file_save::save_document(&path.to_string_lossy(), export.content.as_bytes())
             }
+            None => Ok(String::new()),
+        };
+        #[cfg(all(not(target_arch = "wasm32"), not(feature = "dialogs")))]
+        let result: Result<String, String> = Ok(String::new());
+        state.last_export = Some(export);
+        match result {
+            Ok(_) => state.status = Some("fleet_exported".to_string()),
+            Err(error) => state.error = Some(error),
         }
     }
+}
+
+/// Seeds a small, real fleet for the preview scenes.
+///
+/// The reference opens with example vehicles, trips and fuel receipts; the shipped app keeps demo
+/// records out of the product, so seeding lives here and only runs for the preview scene.
+pub fn seed_fleet(store: &Store, texts: &UiTexts) -> socdof_core::CoreResult<()> {
+    if !store.fleet_vehicles()?.is_empty() {
+        return Ok(());
+    }
+    let now = socdof_core::now_millis();
+    let day = 86_400_000;
+    let date = |offset: i64| socdof_core::domain::project::iso_date(now + offset * day);
+
+    let make_vehicle = |plate: &str,
+                        make: &str,
+                        model: &str,
+                        vehicle_type: &str,
+                        fuel_type: &str,
+                        year: i64,
+                        odometer: i64,
+                        driver: &str,
+                        inspection_in_days: i64,
+                        status: &str| FleetVehicle {
+        id: Uuid::new_v4(),
+        license_plate: plate.to_string(),
+        make: make.to_string(),
+        model: model.to_string(),
+        vehicle_type: vehicle_type.to_string(),
+        fuel_type: fuel_type.to_string(),
+        vin: String::new(),
+        current_odometer: odometer,
+        assigned_driver: driver.to_string(),
+        year: Some(year),
+        next_inspection_due: date(inspection_in_days),
+        notes: String::new(),
+        status: status.to_string(),
+        created_at: now,
+    };
+
+    let van = make_vehicle(
+        "B-SW 4821",
+        "Volkswagen",
+        "Transporter 6.1",
+        "van",
+        "diesel",
+        2021,
+        84_500,
+        "Markus Weber",
+        50,
+        "active",
+    );
+    let car = make_vehicle(
+        "M-AB 2210",
+        "Tesla",
+        "Model 3",
+        "electric",
+        "electric",
+        2023,
+        21_300,
+        "Anna Berger",
+        180,
+        "active",
+    );
+    let workshop = make_vehicle(
+        "HH-CD 9930",
+        "Ford",
+        "Transit Custom",
+        "van",
+        "diesel",
+        2018,
+        132_700,
+        "",
+        -5,
+        "maintenance",
+    );
+    for vehicle in [&van, &car, &workshop] {
+        store.insert_fleet_vehicle(vehicle)?;
+    }
+
+    let make_trip = |vehicle: &FleetVehicle,
+                     offset: i64,
+                     start_time: &str,
+                     end_time: &str,
+                     from: &str,
+                     to: &str,
+                     purpose: &str,
+                     reason: &str,
+                     customer: &str,
+                     start_km: i64,
+                     end_km: i64| FleetTrip {
+        id: Uuid::new_v4(),
+        vehicle_id: vehicle.id,
+        vehicle_plate: vehicle.license_plate.clone(),
+        driver: if vehicle.assigned_driver.is_empty() {
+            "Markus Weber".to_string()
+        } else {
+            vehicle.assigned_driver.clone()
+        },
+        date: date(offset),
+        start_time: start_time.to_string(),
+        end_time: end_time.to_string(),
+        start_location: from.to_string(),
+        end_location: to.to_string(),
+        purpose: purpose.to_string(),
+        reason: reason.to_string(),
+        customer_name: customer.to_string(),
+        start_km,
+        end_km,
+        distance_km: FleetTrip::distance(start_km, end_km),
+        notes: String::new(),
+        created_at: now,
+    };
+    let visit = texts.get("fleet_sample_reason_visit").to_string();
+    let supplier = texts.get("fleet_sample_reason_supplier").to_string();
+    let commute = texts.get("fleet_sample_reason_commute").to_string();
+    let customer = texts.get("fleet_sample_customer").to_string();
+    let trips = [
+        make_trip(
+            &van, -1, "08:15", "09:40", "Berlin", "Potsdam", "business", &visit, &customer, 84_412,
+            84_454,
+        ),
+        make_trip(
+            &car, -2, "13:30", "14:05", "Berlin", "Berlin", "private", &visit, "", 21_282, 21_300,
+        ),
+        make_trip(
+            &van, -3, "07:05", "09:50", "Berlin", "Hamburg", "business", &supplier, "", 84_286,
+            84_412,
+        ),
+        make_trip(
+            &workshop, -5, "16:20", "16:55", "Berlin", "Berlin", "commute", &commute, "", 132_691,
+            132_726,
+        ),
+        make_trip(
+            &van, -7, "09:00", "11:10", "Berlin", "Leipzig", "business", &visit, &customer, 84_222,
+            84_286,
+        ),
+        make_trip(
+            &car, -9, "18:10", "18:41", "Berlin", "Berlin", "commute", &commute, "", 21_251, 21_282,
+        ),
+    ];
+    for trip in &trips {
+        store.insert_fleet_trip(trip)?;
+    }
+
+    let fuel_station = texts.get("fleet_sample_station_fuel").to_string();
+    let charge_station = texts.get("fleet_sample_station_charge").to_string();
+    let make_fuel = |vehicle: &FleetVehicle,
+                     offset: i64,
+                     odometer: i64,
+                     units_milli: i64,
+                     total_cost_cents: i64,
+                     station: &str| FleetFuel {
+        id: Uuid::new_v4(),
+        vehicle_id: vehicle.id,
+        vehicle_plate: vehicle.license_plate.clone(),
+        date: date(offset),
+        odometer,
+        units_milli,
+        total_cost_cents,
+        // Milli-euro per litre or kWh, the unit the price column formats.
+        price_per_unit_milli: if units_milli > 0 {
+            total_cost_cents * 10_000 / units_milli
+        } else {
+            0
+        },
+        fuel_station: station.to_string(),
+        notes: String::new(),
+        created_at: now,
+    };
+    for entry in [
+        make_fuel(&van, -3, 84_300, 68_400, 11_628, &fuel_station),
+        make_fuel(&car, -4, 21_260, 52_000, 2_860, &charge_station),
+        make_fuel(&workshop, -8, 132_650, 61_200, 10_404, &fuel_station),
+    ] {
+        store.insert_fleet_fuel(&entry)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fleet_numbers_follow_the_interface_language() {
+        let de = UiTexts::embedded(Language::De).expect("de");
+        let en = UiTexts::embedded(Language::En).expect("en");
+        assert_eq!(km(&de, 84_500), "84.500 km");
+        assert_eq!(km(&en, 84_500), "84,500 km");
+        assert_eq!(km(&de, 232), "232 km");
+        assert_eq!(units(&de, 68_400), "68,4");
+        assert_eq!(units(&en, 68_400), "68.4");
+        assert_eq!(grouped(Language::De, 132_726), "132.726");
+    }
 
     #[test]
     fn fleet_vehicle_trip_and_fuel_crud_persist() {
@@ -1477,5 +2165,286 @@ mod tests {
         state.start_vehicle(1_800_000_000_000);
         assert!(state.save_vehicle(&store).is_err());
         assert!(store.fleet_vehicles().expect("vehicles").is_empty());
+    }
+
+    /// Drives the fleet screen with synthetic pointer events against a real store.
+    struct FleetHarness {
+        ctx: egui::Context,
+        theme: Theme,
+        texts: UiTexts,
+        focus: FocusState,
+        state: FleetState,
+        store: Store,
+        now: i64,
+        time: f64,
+    }
+
+    impl FleetHarness {
+        fn new(appearance: crate::theme::Appearance) -> Self {
+            let store = Store::open_in_memory().expect("store");
+            let texts = UiTexts::embedded(Language::De).expect("de");
+            seed_fleet(&store, &texts).expect("seed");
+            let mut state = FleetState::new();
+            state.refresh(&store).expect("refresh");
+            let mut harness = Self {
+                ctx: crate::theme::headless_context(),
+                theme: Theme::new(appearance, "indigo"),
+                texts,
+                focus: FocusState::default(),
+                state,
+                store,
+                now: 1_800_000_000_000,
+                time: 1.0,
+            };
+            harness.settle();
+            harness
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            self.time += 1.0 / 60.0;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 860.0),
+                )),
+                events,
+                time: Some(self.time),
+                ..Default::default()
+            };
+            let Self {
+                ctx,
+                theme,
+                texts,
+                focus,
+                state,
+                store,
+                now,
+                ..
+            } = self;
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    fleet_window(ctx, true, ui, theme, texts, focus, state, store, *now);
+                });
+            });
+        }
+
+        fn settle(&mut self) {
+            for _ in 0..4 {
+                self.frame(Vec::new());
+            }
+        }
+
+        fn rect(&self, name: &str) -> egui::Rect {
+            let id = egui::Id::new(("fleet-control", name));
+            self.ctx
+                .read_response(id)
+                .unwrap_or_else(|| panic!("control {name} was not drawn"))
+                .rect
+        }
+
+        /// Presses and releases the primary button on the centre of a named control.
+        fn click(&mut self, name: &str) {
+            let pos = self.rect(name).center();
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            self.frame(vec![egui::Event::PointerMoved(pos)]);
+            self.settle();
+            self.frame(vec![egui::Event::PointerMoved(pos), button(true)]);
+            self.frame(vec![button(false)]);
+            self.settle();
+        }
+
+        fn press_escape(&mut self) {
+            self.frame(vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            self.settle();
+        }
+    }
+
+    #[test]
+    fn pointer_flow_switches_tabs_filters_and_edits_record() {
+        for appearance in [
+            crate::theme::Appearance::Light,
+            crate::theme::Appearance::Dark,
+        ] {
+            let mut harness = FleetHarness::new(appearance);
+            let vehicle = harness.store.fleet_vehicles().expect("vehicles")[0].clone();
+
+            // Tab switch: the vehicles register is one click away.
+            harness.click("fleet-tab-vehicles");
+            assert_eq!(harness.state.view, FleetView::Vehicles);
+
+            // "Fahrten anzeigen" filters the logbook to that vehicle.
+            harness.click(&format!("fleet-show-trips-{}", vehicle.id));
+            assert_eq!(harness.state.view, FleetView::Logbook);
+            assert_eq!(harness.state.selected_vehicle_filter, Some(vehicle.id));
+            harness.state.selected_vehicle_filter = None;
+            harness.settle();
+
+            // Create a trip through the dialog.
+            let before = harness.store.fleet_trips().expect("trips").len();
+            harness.click("fleet-add-trip");
+            assert!(
+                harness.state.trip_draft.is_some(),
+                "the add button opens the trip dialog"
+            );
+            let draft = harness.state.trip_draft.as_mut().expect("draft");
+            draft.vehicle_id = vehicle.id;
+            draft.start_location = "Bozen".to_string();
+            draft.end_location = "Meran".to_string();
+            draft.start_km = vehicle.current_odometer;
+            draft.end_km = vehicle.current_odometer + 32;
+            draft.driver = "Anna Berger".to_string();
+            harness.settle();
+            harness.click("fleet-save-trip");
+            assert!(
+                harness.state.trip_draft.is_none(),
+                "saving closes the dialog"
+            );
+            let created = harness
+                .store
+                .fleet_trips()
+                .expect("trips")
+                .into_iter()
+                .find(|trip| trip.start_location == "Bozen")
+                .expect("the new trip is stored");
+            assert_eq!(
+                harness.store.fleet_trips().expect("trips").len(),
+                before + 1
+            );
+            assert_eq!(created.distance_km, 32);
+
+            // Edit it from its row action.
+            harness.click(&format!("fleet-edit-trip-{}", created.id));
+            assert!(harness.state.trip_draft.is_some());
+            harness
+                .state
+                .trip_draft
+                .as_mut()
+                .expect("draft")
+                .end_location = "Brixen".to_string();
+            harness.settle();
+            harness.click("fleet-save-trip");
+            let edited = harness
+                .store
+                .fleet_trips()
+                .expect("trips")
+                .into_iter()
+                .find(|trip| trip.id == created.id)
+                .expect("trip still there");
+            assert_eq!(edited.end_location, "Brixen");
+            assert_eq!(edited.start_location, "Bozen");
+
+            // Delete it through the confirmation dialog.
+            harness.click(&format!("fleet-delete-trip-{}", created.id));
+            assert_eq!(
+                harness.state.confirm_delete,
+                Some(("trip", created.id)),
+                "the row action asks before deleting"
+            );
+            harness.click("fleet-delete-yes");
+            assert!(harness
+                .store
+                .fleet_trips()
+                .expect("trips")
+                .iter()
+                .all(|trip| trip.id != created.id));
+            assert_eq!(harness.store.fleet_trips().expect("trips").len(), before);
+
+            // The same flow for a fuel receipt.
+            harness.click("fleet-tab-fuel");
+            assert_eq!(harness.state.view, FleetView::Fuel);
+            harness.click("fleet-add-fuel");
+            assert!(harness.state.fuel_draft.is_some());
+            let fuel_draft = harness.state.fuel_draft.as_mut().expect("draft");
+            fuel_draft.vehicle_id = vehicle.id;
+            fuel_draft.units_milli = 41_500;
+            fuel_draft.total_cost_cents = 7_055;
+            fuel_draft.fuel_station = "Bozen Nord".to_string();
+            harness.settle();
+            harness.click("fleet-save-fuel");
+            assert!(harness.state.fuel_draft.is_none());
+            let receipt = harness
+                .store
+                .fleet_fuel()
+                .expect("fuel")
+                .into_iter()
+                .find(|entry| entry.fuel_station == "Bozen Nord")
+                .expect("the new receipt is stored");
+            harness.click(&format!("fleet-edit-fuel-{}", receipt.id));
+            harness
+                .state
+                .fuel_draft
+                .as_mut()
+                .expect("draft")
+                .fuel_station = "Brixen Süd".to_string();
+            harness.settle();
+            harness.click("fleet-save-fuel");
+            assert_eq!(
+                harness
+                    .store
+                    .fleet_fuel()
+                    .expect("fuel")
+                    .into_iter()
+                    .find(|entry| entry.id == receipt.id)
+                    .expect("receipt still there")
+                    .fuel_station,
+                "Brixen Süd"
+            );
+            harness.click(&format!("fleet-delete-fuel-{}", receipt.id));
+            harness.click("fleet-delete-yes");
+            assert!(harness
+                .store
+                .fleet_fuel()
+                .expect("fuel")
+                .iter()
+                .all(|entry| entry.id != receipt.id));
+
+            // The CSV action in the header exports the filtered logbook for real.
+            harness.state.view = FleetView::Logbook;
+            harness.state.selected_vehicle_filter = None;
+            harness.settle();
+            harness.click("fleet-export");
+            let export = harness
+                .state
+                .last_export
+                .clone()
+                .expect("CSV export happened");
+            assert!(
+                export.name.ends_with(".csv"),
+                "the export carries a CSV name: {}",
+                export.name
+            );
+            let lines: Vec<&str> = export.content.lines().collect();
+            assert_eq!(
+                lines.len(),
+                harness.store.fleet_trips().expect("trips").len() + 1,
+                "one header row plus one row per trip"
+            );
+            // The GoBD export starts with the UTF-8 BOM the reference writes.
+            assert!(export.content.starts_with("\u{feff}Datum;Uhrzeit;Fahrzeug"));
+            assert!(
+                export.content.contains(&vehicle.license_plate),
+                "the seeded plate is in the file"
+            );
+
+            // Escape closes the dialog first, and leaves the module on the second press.
+            harness.click("fleet-add-trip");
+            assert!(harness.state.trip_draft.is_some());
+            harness.press_escape();
+            assert!(harness.state.trip_draft.is_none());
+            assert!(!harness.state.back);
+            harness.press_escape();
+            assert!(harness.state.back);
+        }
     }
 }

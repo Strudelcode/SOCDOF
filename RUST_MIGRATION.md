@@ -4759,3 +4759,1206 @@ Checks: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -
 
 Evidence: `docs/artifacts/gui-parity/r104-{products,app-store,app-store-bundles}-{light,dark}.png`.
 The browser bundle stays out of scope (no wasm C compiler for `sqlite-wasm-rs` on this machine).
+
+## Round 105 (2026-12-07) — App Store card actions and a desktop folder per bundle
+
+**App Store** (`crates/ui/src/app_store.rs`, `crates/ui/src/gallery.rs`):
+
+- Every module card now ends with the footer of `AppStoreModule.tsx:1114-1155`: the state on the
+  left (`Betriebsbereit` once active, `Verfügbar` otherwise) and, on the right, `Öffnen` next to the
+  activate/deactivate toggle. Only active modules offer `Öffnen`, and a module the signed-in user
+  may not view reports the store error instead of opening.
+- Each bundle card carries the reference's `Desktop-Ordner` button
+  (`handleCreateDesktopFolderClick`). The folder is named from the bundle's own folder key, exactly
+  as the reference names it apart from the card title (`Schule & Bildung`, `Handel & ERP`,
+  `Gastronomie & Kasse`, `Office & Organisation`), holds every module of the bundle and lands on the
+  next free desktop cell. The desktop layout is persisted through
+  `settings_service::save_desktop_layout`, so the folder survives a restart.
+- The module never reaches into the shell: it records `open_request`/`folder_request` in
+  `AppStoreState` and `GalleryState::serve_app_store_requests` serves them after the desktop frame,
+  next to the storage and window-layout outcomes. The split keeps both actions testable without an
+  egui context: `app_store_requests_open_a_module_and_drop_a_bundle_folder` opens contacts from a
+  card and checks the created folder, its apps and the saved layout.
+- `socdof_core::app_store::StoreBundle` gained `folder_key` so the folder names live in the catalogue
+  like every other visible string.
+- Five card keys plus four folder names in de/en/fr/es, catalogue 3 163 keys.
+
+Checks: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+`cargo test -p socdof-ui --lib` (505 passed) and `cargo test -p socdof-ui --test visual` (2 passed).
+No golden file changed: the App Store is a semantic scene in the visual suite.
+
+Evidence: `docs/artifacts/gui-parity/r105-{app-store,app-store-bundles}-{light,dark}.png`.
+
+## Round 106 (2026-12-08) — App Store filters, card tags and the desktop pin
+
+**App Store** (`crates/ui/src/app_store.rs`, `crates/core/src/app_store.rs`):
+
+- The app grid now opens with the status filter bar of `AppStoreModule.tsx:868-955`: `Alle Module`,
+  `Aktiviert`, `Verfügbar`, `Finanziell aktiv` and `Auf Desktop`, each with the number of cards it
+  shows. The numbers come from the loaded catalogue (`AppStoreFilter`, `filter_count`) and the
+  selected chip really filters the grid (`filtered`, search text still narrows the result).
+  `Finanziell aktiv` follows the reference's `isFinancial` flag (invoices, accounting, purchases,
+  point of sale, support, therapy, quick billing, restaurant) and only counts active modules.
+- The card header mirrors the reference: the status pill `Aktiv`/`Inaktiv` sits on the right, next to
+  the desktop pin (`Pin`/`PinOff`) that only installed modules offer, and four tag pills per card
+  follow the description. The tags are catalogue keys in
+  `socdof_core::app_store::StoreModule::tags`, four per module in the order of the reference.
+- `Auf Desktop` counts only cards whose tile the desktop really draws. The host passes the slugs of
+  its restored desktop grid into the screen, so utilities without a store card (app store,
+  calculator, widgets) never inflate the number.
+
+**Desktop pin** (`crates/ui/src/gallery.rs`, `crates/core/src/settings_service.rs`):
+
+- The pin has the effect of dropping a module on the desktop: `GalleryState::toggle_app_store_pin`
+  appends the module to `pinned_slugs` (which puts it on the next free cell of the reading order) or
+  removes it again, rebuilds the desktop grid from that list and writes the order to the new
+  `DesktopLayout::desktop_pins`. The list is restored on sign-in, so the desktop looks the same after
+  a restart; modules that are no longer active drop out instead of leaving a hole.
+- The request travels as `AppStoreState::pin_request` and is served in
+  `GalleryState::serve_app_store_requests`, next to `open_request` and `folder_request`, so it is
+  testable without an egui context. The web host forwards its tile list for the counter but does not
+  execute the pin yet (recorded as the remaining gap).
+- New tests: `every_filter_shows_exactly_its_cards` (each filter returns exactly its cards and its
+  counter equals that number) and
+  `app_store_filter_counts_follow_the_cards_and_the_pin_toggle_persists` (pinning `projects` puts it
+  on the next free cell, stores it in `desktop_pins` and keeps `Auf Desktop` in step; unpinning
+  removes it again).
+- 78 new keys in de/en/fr/es (seven filter and pin labels, 71 tag words), catalogue 3 242.
+
+Checks: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+`cargo test -p socdof-ui --lib` (507 passed) and `cargo test -p socdof-ui --test visual` (2 passed).
+No golden file changed: the App Store is a semantic scene.
+
+Evidence: `docs/artifacts/gui-parity/r106-app-store-{light,dark}.png`.
+
+## Round 107 (2026-12-08) — Support hours in the UI language, projects rendered with real data
+
+**Support** (`crates/ui/src/support.rs`):
+
+- `hours_label` printed `1.50 h` inside a German screen although the reference formats with
+  `toLocaleString`. It now takes the texts and follows their language like the reports screen:
+  `1,50 h` in de/fr/es and `1.50 h` in en. The draft invoice built from a ticket uses the same
+  formatting, so `create_invoice_from_selected` receives the texts from the host.
+- New test `hours_follow_the_interface_language` covers all four languages.
+
+**Projects** (`crates/ui/src/projects.rs`, preview scene):
+
+- The portfolio had never been rendered with data: every figure and the list were zero. The preview
+  scene now seeds two projects and four tasks through the real store (`projects::seed_projects`,
+  built like `seed_invoices`), so the KPIs, the portfolio list, the Kanban board and the task list can
+  be rendered and compared with `ProjectsModule.tsx`. Nine sample strings in de/en/fr/es.
+- The product keeps demo records out of the shipped app; seeding stays in the preview scene.
+
+Checks: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+`cargo test -p socdof-ui --lib` (508 passed) and `cargo test -p socdof-ui --test visual` (2 passed).
+Six goldens changed on purpose: `light|dark-{de,fr,es}-support.txt` now print `1,50 h`; the English
+files stay unchanged.
+
+Evidence: `docs/artifacts/gui-parity/r107-{projects,support}-{light,dark}.png`.
+
+## Round 108 (2026-12-08) — Portfolio cards match `ProjectsModule.tsx`
+
+**Projects** (`crates/ui/src/projects.rs`):
+
+- The list was a column of `selectable_label` rows (title, code, status). Every entry is now a card
+  built like the reference: a code chip, a status pill in the reference colors, the title, the client,
+  the period, tasks with their percent value above a progress bar, and the budget in the local money
+  format. Clicking the card selects the project.
+- New helpers `status_tone`, `display_iso`, `card_period`, `progress_bar` and `portfolio_card`;
+  `display_iso` writes `08.12.2026` for de/fr/es and `12/08/2026` for en. New key `projects_period`.
+- The list used a fixed 520 px scroll viewport that cut the second card through its budget row; it
+  now uses the height the window offers and only scrolls when the cards need more room.
+
+Checks: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+`cargo test -p socdof-ui --lib` (509 passed) and `cargo test -p socdof-ui --test visual` (2 passed).
+The project scene has no golden file, so no golden changed in this round; the existing goldens stay as
+set in round 107.
+
+Evidence: `docs/artifacts/gui-parity/r108-projects-{light,dark}.png`.
+
+## Round 109 (2026-12-08) — Logged strip and card actions on the portfolio cards
+
+**Projects** (`crates/ui/src/projects.rs`):
+
+- The card now carries the second half of the reference card: the "logged" strip with booked hours and
+  billable value (green, like `ProjectsModule.tsx`) next to the budget, and the four footer actions as
+  tinted chips in the reference colors (Kanban accent, bill success, edit neutral, delete danger).
+- The actions work: Kanban opens the project board, bill creates its invoice, edit opens the form and
+  delete shows the confirmation. `portfolio_card` returns a `CardAction` instead of a bool, and the
+  body hit area is skipped while the pointer is over a chip, so picking an action never also selects
+  the card. New `CardStats`, `CardAction` and `card_action_chip`.
+- Three keys (`projects_card_logged`, `projects_card_bill`, `projects_card_edit`) in de/en/fr/es;
+  catalogue 3.255. The project scene has no golden file, so no golden changed.
+
+Checks: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+`cargo test -p socdof-ui --lib` (509 passed) and `cargo test -p socdof-ui --test visual` (2 passed).
+
+Evidence: `docs/artifacts/gui-parity/r109-projects-{light,dark}.png`.
+
+## Round 113 (2026-12-08) — Fleet actions inside the header card, CSV export wired for the web
+
+**Chrome + Fleet** (`crates/ui/src/chrome.rs`, `crates/ui/src/fleet.rs`):
+
+- `chrome::module_header_with_actions` takes a `HeaderAction` list (stable `Id`, caller key, label
+  key, primary flag) and draws the buttons at the right of the title row, left of the Back button,
+  which is where `FleetModule.tsx` puts `btn-export-logbook-csv`, `btn-add-trip`, `btn-add-vehicle`
+  and `btn-add-fuel`. On narrow windows they stack under the subtitle. The text column reserves the
+  measured label widths, so no header paints past the card.
+- The fleet no longer keeps a separate action row: the tab decides the actions and the header reports
+  the pressed key back to the module.
+- The CSV export was broken in the browser: the button was behind `cfg(feature = "dialogs")` and the
+  handler opened an `rfd` dialog that a browser does not have. `FleetState::csv_export` now builds the
+  name (`csv_file_name`) and the GoBD body (`csv(&filtered_trips())`), and the click hands the bytes to
+  `crate::file_save::save_document`: a `Blob` download in the browser, the save dialog on the desktop,
+  and no file-system access in headless hosts. The export is recorded in `last_export`.
+- The pointer test clicks the CSV button and asserts the exported name ends with `.csv`, the BOM
+  header row, one row per trip plus the header, and the seeded plate. Removing the `last_export`
+  assignment turns it red at "CSV export happened" (checked, then reverted).
+
+Checks: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+`cargo test -p socdof-ui --lib` (515 passed) and `cargo test -p socdof-ui --test visual` (2 passed).
+
+Evidence: `docs/artifacts/gui-parity/r113-fleet-header-{logbook,vehicles}-{light,dark}.png`,
+`docs/artifacts/gui-parity/r113-fleet-trip-dialog-{light,dark}.png`.
+
+## Round 112 (2026-12-08) — Fleet interactions driven by synthetic clicks
+
+**Fleet** (`crates/ui/src/fleet.rs`, `crates/ui/src/components.rs`):
+
+- The vehicle, trip and fuel forms and the delete confirmation are dialogs now (`egui::Window` with a
+  title, a horizontally aligned Save/Cancel row and the list still visible behind), matching the
+  modals of `FleetModule.tsx` instead of growing the page flow.
+- The tab-dependent actions (add trip, add vehicle, add receipt, CSV export) moved from the list area
+  into the header band above the KPI strip, and the tabs became underlined labels instead of pills.
+- `components::button_with_id` and `components::icon_button_with_id` draw a control under a caller
+  chosen `Id`; `fleet_tab` and `text_action` do the same for tabs and link-like actions. Mouse click,
+  keyboard focus and the test harness now address the same widget, and every fleet control has a
+  stable `("fleet-control", name)` id.
+- `pointer_flow_switches_tabs_filters_and_edits_record` renders the real screen headless against an
+  in-memory store seeded by `seed_fleet` and clicks through it: tab switch to the register, "show
+  trips" filtering the logbook, creating a trip in the dialog, saving, editing it from the row icon,
+  saving, deleting it through the confirmation, the same cycle for a fuel receipt, and Escape closing
+  the dialog first and leaving the module second. Both appearances are driven.
+- The test is sensitive: commenting out `store.insert_fleet_trip` makes it fail at "the new trip is
+  stored", so a broken save path cannot pass.
+- New preview scene `fleet-form` (trip dialog over the list) for the evidence screenshots.
+
+Checks: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+`cargo test -p socdof-ui --lib` (515 passed) and `cargo test -p socdof-ui --test visual` (2 passed).
+
+Evidence: `docs/artifacts/gui-parity/r112-fleet-trip-dialog-{light,dark}.png`,
+`docs/artifacts/gui-parity/r112-fleet-logbook-{light,dark}.png`.
+
+## Round 111 (2026-12-08) — Fleet rendered with data and matched to `FleetModule.tsx`
+
+**Fleet** (`crates/ui/src/fleet.rs`, preview scene):
+
+- The fleet had no preview scene and had therefore never been rendered with records. `seed_fleet`
+  creates three vehicles, six trips and three fuel receipts through the real store; the app itself
+  stays free of demo data.
+- Layout follows the reference: the header carries the "GoBD / Finanzamt" chip, the KPI strip shows
+  distance, business kilometres with their share, fuel cost and fleet size, the tabs carry their
+  counts, the logbook is a table (date and time, vehicle and driver, route, reason and customer,
+  purpose, odometer, distance with allowance, row actions), the vehicle register is a responsive
+  card grid with plate chip, status, year and drive, mileage, regular driver, inspection date and the
+  "show trips" link that filters the logbook, and the receipts show plate, quantity and unit price.
+- Fixed on the way: an arrow glyph the bundled font lacks (`➔`), wrapping table cells, a blank tab
+  caused by a right-to-left `with_layout` claiming the remaining height, a duplicated fuel action,
+  a wrong unit price (milli-euro divided by ten is cents) and unformatted quantities.
+- Nineteen keys in de/en/fr/es, catalogue 3.274; test `fleet_numbers_follow_the_interface_language`
+  covers the grouped numbers and the quantity separator.
+
+Checks: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+`cargo test -p socdof-ui --lib` (514 passed) and `cargo test -p socdof-ui --test visual` (2 passed).
+
+Evidence: `docs/artifacts/gui-parity/r111-fleet-{logbook,vehicles,fuel}-{light,dark}.png`.
+
+## Round 110 (2026-12-08) — Card hit areas tested, actions split from selection
+
+**Projects** (`crates/ui/src/projects.rs`):
+
+- Writing the regression tests exposed a real defect: the screen assigned `state.selected` before it
+  evaluated the card action, so "bill" or "edit" additionally selected the project. `portfolio_card`
+  now delegates to `portfolio_card_layout`, which reports the painted hit areas and the registered
+  action as `CardHit`, and `apply_card_action` keeps the two apart: only the body click and the board
+  action select a project; bill, edit and delete hand their work back to the screen.
+- `start_edit_project(id)` opens the form by id and `delete_project(store, id)` removes a project
+  without touching the selection. "Delete" now asks on its own card (`pending_delete`, two chips),
+  matching the reference flow closely enough that the detail pane is no longer involved.
+- Tests with synthetic pointer input (`CardHarness`, `frame`/`settle`/`click` like `controls.rs`):
+  every chip returns its own `CardAction` and never `Select`, the body area still returns `Select`,
+  and the open confirmation only offers cancel and confirm. A mutation check (bill sets `selected`)
+  makes `footer_actions_never_select_the_project_except_the_card_body` fail, so the test guards the
+  behaviour instead of describing it.
+
+Checks: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+`cargo test -p socdof-ui --lib` (513 passed) and `cargo test -p socdof-ui --test visual` (2 passed).
+No keys were added (catalogue stays 3.255), the project screenshots are byte-identical to round 109
+and no golden changed.
+
+## Round 114 (2026-12-09) — Restaurant module rebuilt to `RestaurantModule.tsx` and proven with clicks
+
+Reference: `SOCDOF - TS/src/components/sales/RestaurantModule.tsx`.
+
+Change: `crates/ui/src/restaurant.rs` now follows the reference layout — header card with the
+`GoBD & ERP-Sync` chip, three live counters and the `Z-Bon / Tagesabschluss` and `Neues Gericht`
+actions, four counted tabs (`Tische`, `Küche`, `Speisekarte`, `Verlauf`), area chips over a table
+tile grid, the quick picker with search and category chips, the bill panel with quantity steppers,
+the kitchen monitor, the menu list with availability/edit/delete and the history with receipt links.
+Dialogues: checkout (payment method, tip, split count, cash given/change, hospitality receipt),
+Z report, dish editor and the cancellation confirm. `restaurant::seed_restaurant` feeds five preview
+scenes with eleven dishes, three open tables and two paid bills with receipt numbers.
+
+Five faults were found by looking at the rendered images and are fixed: the header counters, the dish
+tiles (name, ingredients, price and plus overlapped), the kitchen cards (a `Grid` squeezed the item
+names into a column of single letters and the cards overlapped), the tile width (it was read from the
+grid cell, so tables and dishes were only 90–110 px wide) and the too wide field column of the dish
+dialogue. The phone sweep caught a sixth one: the dialogue width came from `available_width` and grew
+past a 360 px sheet.
+
+Verification: `pointer_flow_switches_tabs_filters_and_edits_record` drives the module against a real
+`Store` with synthetic clicks (area filter, four tabs, table choice, send to kitchen, Z report, dish
+create/update/delete, cancellation, checkout, search). Counter-proof: without
+`insert_restaurant_menu_item` the test fails (`left: 11, right: 12`). 36 new keys in de/en/fr/es,
+catalogue 3.310. Evidence `docs/artifacts/gui-parity/r114-*`.
+
+- **Erledigt (2026-12-09, Runde 117)**: Bild-für-Bild-Durchgang der Apps, begonnen mit Handbuch,
+  Einstellungen, Kasse und Schnellkasse. Das **Handbuch** folgt jetzt dem Aufbau von
+  `DocumentationApp.tsx`: links eine Kapitelliste (Suche, Kategorien, gewähltes Kapitel gefüllt),
+  rechts der Lesetext mit Kategorie, Titel, Zusammenfassung und Absätzen; beide Spalten scrollen im
+  Fenster (`crates/ui/src/documentation.rs`, neues Feld `DocumentationState::active_chapter`).
+  Vorher malten die Kapitelkarten unter dem Fensterrand weiter und ein Label lag auf dem Desktop
+  (`Painter::with_clip_rect` ersetzt den Clip, es muss mit `ui.clip_rect()` geschnitten werden). Die
+  Handbuch-Szene fehlte in der Vorschau ganz; `Scene::Documentation` öffnet das Fenster jetzt
+  über `GalleryState::open_desktop_app` (neu `pub`).
+
+  Weitere echte Fehler aus den Bildern und behoben: das Fenster malte seinen Schatten in der
+  Akzentfarbe, im Dunkelmodus zehn gestapelte Ringe als breiter blauer Rahmen (jetzt neutral,
+  `crates/ui/src/desktop.rs`); `Visuals::override_text_color` färbte auch egui's schwache Textfarbe,
+  sodass jeder Beispieltext in Formularen wie ein echter Wert aussah (Einträge setzen die Farbe
+  jetzt selbst, `crates/ui/src/theme.rs`, `controls.rs`, `components.rs`); Kacheln druckten das
+  gespeicherte Emoji, für das die mitgelieferte Schrift kein Zeichen hat, als leeres Kästchen
+  (neues `components::tile_glyph`, angewendet in `pos.rs`, `products.rs`, `quick_billing.rs`); die
+  Statistik der Schnellkasse zeigt sechs Kennzahlen in zwei Reihen zu drei und drei Karten über die
+  volle Breite (neues `components::kpi_cards_columns`).
+
+  Verification: `cargo fmt --all -- --check` (0), Clippy `-p socdof-ui --all-targets -D warnings`
+  (0), `cargo test -p socdof-ui --lib` (517), `--test visual` (Goldens für den neutralen
+  Fensterschatten neu geschrieben, danach grün), Vorschau-Render für `documentation`,
+  `settings-general`, `quick-billing-stats`, `pos`.
+
+- **Erledigt (2026-12-09, Runde 116)**: Der Fokusring zeichnet sich nur noch bei
+  **Tastaturbedienung**. Vorher setzte jeder Mausklick den Fokus und malte `focus_ring` als zweiten
+  Rahmen um einen Knopf, der seinen gewählten Zustand schon selbst zeigt (Akzentrand, Häkchen,
+  gefüllter Tab) — in der Einrichtung (Segmente Hell/Dunkel/System, Farbfelder, Währungschips,
+  Sprachzeilen) und genauso in Tabs, Listen und der Taskleiste. `FocusState` merkt sich jetzt die
+  Herkunft des Fokus (`pointer`): `set_focus` nach einem Klick versteckt den Ring,
+  `set_focus_from_keyboard` (Pfeiltasten im Auswahlmenü) und Tab zeigen ihn. Alle Aufrufstellen
+  malen ihn über `focus.ring(..)` / `focus.ring_round(..)` statt direkt über `focus_ring`. Neuer Test
+  `the_ring_shows_only_after_keyboard_focus`.
+
+  Verification: `cargo fmt --all -- --check` (0), Clippy `-p socdof-ui --all-targets -D warnings`
+  (0), `cargo test -p socdof-ui --lib focus::` (6 passed), Vorschau-Render über alle Szenen.
+
+- **Erledigt (2026-12-09, Runde 115)**: Das Restaurant ist einmal **im laufenden Programm** durch
+  alle Benutzerabläufe gefahren, gegen eine neue, leere Datei-Datenbank statt gegen die
+  Entwicklungsdatenbank. Der neue Bildschirm-Treiber `crates/ui/src/bin/session.rs`
+  (`socdof-ui-session`) zeichnet den echten `restaurant()`-Bildschirm über die neue öffentliche
+  Rasterung `crates/ui/src/offscreen.rs` ohne Fenster und schickt Pointer- und Tastaturereignisse
+  wie ein Benutzer. Belegt sind: Gericht anlegen (zwei), Preis ändern (1250 ct), Gericht löschen,
+  Tisch `Bar Platz 1` setzen, drei Positionen (netto 3400 ct, Steuer 346 ct, brutto 3746 ct),
+  „An Küche senden“ (`preparing`), „Servierbereit“ (`ready`), Zahlung per Karte mit 200 ct
+  Trinkgeld, Beleg `GASTRO/2027/1000`, Tisch wieder frei, Rechnung und POS-Beleg über 3746 ct,
+  Verlauf 39,46 €, Belegdialog mit Nummer, Beschriftungen in de/en/fr/es und hell/dunkel. Danach
+  startet sich das Programm als **zweiter Prozess** (`reopen`) neu, öffnet dieselbe Datei und zeigt
+  dieselben Gerichte, denselben Preis, dieselbe Rechnung und denselben freien Tisch.
+
+  Beim Ansehen der Bilder kamen vier echte Fehler heraus: die Preisspalte einer Gerichtszeile hing
+  mitten in der Zeile statt neben den Aktionen (jetzt feste Spalte), der Verfügbar-Umschalter malte
+  das blasse egui-Blau statt einer Themenfarbe (neues `toggle_pill` in `components.rs`), die dunkle
+  Pille hatte einen Haarstrich durch die Mitte (exakte Stadion-Rundung des Pfads, jetzt zwei Punkte
+  weniger) und die Küchenkarte schrieb `08:00 ·` mit leerem Bediener dahinter.
+
+  Verification: `cargo run -p socdof-ui --bin socdof-ui-session` endet mit `SESSION PASSED (fresh)`
+  und `SESSION PASSED (reopen)`, `EXIT=0`. `cargo fmt --all -- --check`, Clippy
+  `-p socdof-ui --all-targets -D warnings`, `--lib` 516, `--test visual` 2, Vorschau-Render grün.
+  Evidence `docs/artifacts/gui-parity/r115-session-*.png` und
+  `r115-session-state-before-restart.txt`.
+
+## Round 118 (2026-12-10) — Screens reviewed image by image: settings, therapy, quick billing, restaurant, editor, purchases, calendar, setup
+
+Reference: `SettingsModule.tsx` (accent grid "Accent colors grid from ACCENT_LIST", section
+cards), `TherapyModule.tsx` (session table), `QuickBillingModule.tsx` (dish tiles, cart), 
+`RestaurantModule.tsx` (ribbon counters, floor plan + quick picker), `EditorModule.tsx`
+(spell list), `PurchasesModule.tsx` (position row), `CalendarModule.tsx` (filter row),
+`auth` setup wizard (step line next to the required-fields notice).
+
+Change:
+- Settings: `accent_swatch` (72 px dot with a 9 pt label underneath, names overlapping) replaced by
+  `accent_tile`: three-column grid, colour dot, name, tick circle and preset-coloured frame.
+  Policy, sign-in and recovery cards set `min_width` to the card width.
+- Therapy: the sessions grid widened the card content, so `ui.columns(2, …)` split a too-wide
+  rectangle and the time field collapsed onto one character. The card width is measured once, the
+  date/time row is laid out inside it and the note column takes the rest of the row.
+- Quick billing: dish buttons no longer prefix a monogram or an emoji the bundled font cannot draw
+  ("EEspresso", empty box); cart lines set quantity, price and remove at the right edge.
+- Restaurant: the quick picker moved out of the 61 % column into a full-width card under floor plan
+  and bill; the ribbon counters paint with their own clip rect (the row clipped the lower part of
+  the figures) and the revenue figure uses the ribbon text colour instead of `palette.background`.
+- Editor: spell list max height 110 → 150 px plus spacing, so no row is cut in the middle.
+- Purchases: position row uses `horizontal_top` (the centred row stacked quantity, unit cost and tax
+  like stairs); totals card fills the width.
+- Calendar: search field reserves 400 px instead of 210 px, so filter and button stay in the row.
+- Setup wizard: the step line is cut with an ellipsis and clipped before the required-fields notice.
+
+Verification: `cargo fmt --all`, Clippy `-p socdof-ui --all-targets -- -D warnings`, `--lib`,
+preview render; images listed in `docs/feature-status.md` were inspected after the change.
+
+## Round 119 (2026-12-10) — Invoice form inside the page, backup metrics
+
+Reference: `InvoicesModule.tsx` (dialog body padding, Italian e-invoicing block),
+`SettingsModule.tsx` / storage inspector row.
+
+Change:
+- Invoice dialog: the scroll body reserved only the left padding (`width - 40` inside a scroll
+  area that hands out the full window width), so every card ended at the window edge. The body
+  column now measures its own width and reserves both 20 px paddings.
+- Italian e-invoicing card: the green frame grew to its content, and the three-column row added
+  egui's item spacing on top of the explicit 16 px gaps, so the PEC field ran past the card and
+  was cut. The card width is taken from the positions card above, the columns subtract the real
+  gap, and the frame carries an explicit inner width.
+- Settings · Storage & Backup: database size, schema version and total rows printed as one run
+  of text; the three figures now have 22 px between them.
+- Dashboard: the scroll content reported more width than the padded page, so the fifth KPI card,
+  the last launchpad tile, the low-stock band and the invoice amounts ran past the window edge.
+  The content now gets the page width minus the padding, and KPI labels truncate instead of
+  widening their card (4 + 1 cards at this window width, all inside the page).
+
+Verification: `cargo fmt --all`, Clippy `-p socdof-ui --all-targets -- -D warnings`, `--lib`,
+`--test visual` with re-recorded goldens, preview render. Images checked: `light-en-invoices-form`,
+`light-en-settings-backup`, `light-en-dashboard`.
+
+## Round 120
+
+Reason: one pass over all 968 preview images (de/en/fr/es × light/dark), rendered with the release
+preview binary, looking for clipped or squashed layout and controls that only look right.
+
+Changes:
+- `components::kpi_cards_columns`: a long value ("3 Vehicles") widened its card past the slot and
+  pushed the last card over the panel edge on Fleet, Purchases and Reports. Label and value now
+  keep the slot width and elide instead of growing the row.
+- Dashboard: the auto-fit measure counted 210 pt cards, missed the fifth column by four points and
+  left the fifth metric alone on a second row; 200 pt fits five, and long KPI names wrap inside the
+  32 pt label slot instead of ending in an ellipsis.
+- Calendar: the toolbar reserved 400 pt for the status filter and the two actions, four points less
+  than they need, so "All statuses" and "New appointment" wrapped onto their own row; 440 pt keeps
+  them beside the search field.
+- Therapy list: an `egui::Grid` sizes itself to its columns, which left the client table as a small
+  card in the corner; it now spans the card width.
+- Quick billing statistics: the payment rows sat 46 pt apart inside a card whose row spacing is
+  meant for blocks; the three methods are a list again.
+- Invoice form: the e-invoice card takes the width of the customer card above it, so it ends with
+  the rest of the form instead of 16 pt farther right.
+- Fleet: the business-distance KPI built `"{} km ({} %)"` on a value that already ends in km,
+  so the card read "232 km km (73 %)".
+- Text editor ribbon: group captions collided ("Paragraph" printed over "Styles", "Editing" over
+  "Undo") and the Find/Replace labels touched their glyphs; the caption centres follow their groups.
+  The editor also drew into a rect that stopped short of the window, leaving a white strip beside
+  the band and cutting the last caption — it now spans the visible window content.
+
+Verification: `cargo fmt --all`, Clippy `-p socdof-ui --all-targets -- -D warnings`, `--lib`,
+`--test visual` with re-recorded goldens, release preview render. Images checked: dashboard
+(5 cards, wrapped labels), calendar week (one toolbar row), therapy list (full-width table),
+quick billing statistics (compact rows), invoices form (card edges aligned), desktop editor and
+studio data (ribbon captions, no side strip).
+
+## Round 121
+
+Reason: closing the three layout defects the round 120 image pass left open.
+
+Changes:
+- `components::modal_scrim` dims the page behind a modal. The page is painted in the background
+  layer and dialogs are middle-layer windows, so the overlay joins the background layer after the
+  page and stays under every dialog. `components::modal` uses it, and the restaurant screen calls
+  it for its own windows (dish, bill, receipt, Z report, confirmation) — the bill dialog sat on the
+  cart card with the card's text running under its edge.
+- Spreadsheet grid: the columns were fixed at 92 pt, so an eight-column sheet ended half-way across
+  the window with a bare strip to its right. Columns now share the available width (clamped to
+  92–260 pt), and the status bar uses dot separators instead of `ui.separator()`; inside a wrapped
+  row a separator takes the full row height and left two short strokes painted under the grid.
+- Task view rename: no layout change was needed — the label branch already returns before the name
+  is painted — but the claim could not be checked in an image alone. New test
+  `renaming_a_desktop_paints_the_name_once` runs the desktop headless with an active rename and
+  counts the painted "Desktop 2" strings; it fails when the early return is removed (counter-check
+  run and reverted).
+
+- Every module dialog uses the scrim: the fleet forms and delete confirmation, the contacts batch
+  and import preview, and the stock journal form draw their own `egui::Window`, so each calls
+  `modal_scrim` before its window.
+- Contacts batch dialog: the window sizes itself to its content, so the longer German hint was cut
+  at the frame edge. The content now has a width floor and the hint wraps into the dialog.
+- Preview rasterizer: the inside test accepted pixels with a -0.0001 tolerance, so both triangles
+  of a quad painted the pixels on their shared diagonal and the blend happened twice. That left a
+  dashed dark line across every large translucent shape (window shadows, the new scrim). The test
+  is now strict with a top-left tie-break, and the triangles are wound counter-clockwise first.
+
+Fixes found while reviewing the rendered images: the POS cart row no longer wraps (the
+description gets a fixed column instead of every remaining point, which pushed the minus/plus of the
+next position under the quantity), the quick billing journal fills the window and keeps fixed
+columns so the status badge stops jumping to a second line, the purchase and user detail cards fill
+the window, the two built-in role descriptions come from the catalogue instead of English strings
+from the core (two new keys, catalogue 3,612), the editor ribbon is 26 pt taller because
+"find/replace" was painted on top of the "Bearbeiten", "Formularvorlagen" and "Absatz" captions, and
+the drawer close button keeps the panel's inner margin.
+
+Verification: `cargo fmt --all -- --check`, Clippy `-p socdof-ui --all-targets -- -D warnings`,
+`--lib` 518, `--test visual` with re-recorded goldens, release preview render. Images checked:
+restaurant billing (light de, dark es — dimmed page, bright dialog), sheets (light en, dark de —
+grid to the page edge, no strokes below), task view rename (light en/de/es, dark fr — one name).
+## Round 122–123 (2026-12-11) — App Store chips, detail dialog, equal card rows; manual community tab with a real link opener
+
+**Round 122** rebuilt the manual body and the App Store grid: the manual tab now has the chapter rail
+with icons and chevron of `DocumentationApp.tsx`, the article head with tile, category, title,
+summary and hairline, and a 768 pt reading column; the App Store lists its modules as a three-column
+card grid (two from 640 pt, one below) with coloured tile, name, version, status pill, desktop pin,
+tags, hairline and the footer actions; quick billing's menu card fills the cart width. The phone test
+that opened its calendar on the current day and then filtered the seeded November window is fixed.
+
+**Round 123** closed the gaps that round left open:
+
+- `crates/core/src/app_store.rs`: `StoreCategory` (`ALL`, `label_key`, `author`), free function
+  `category(module)`, `StoreModule::category/author/title`, and a test that every module has exactly
+  one category and an author.
+- `crates/ui/src/app_store.rs`: category chips below the search field filter `filtered()` together
+  with the status chip and the search text. A card click opens the detail dialog: the click area is
+  registered before the inner widgets with an absolute id, so the pin and the footer buttons keep
+  their own clicks. The dialog follows `AppStoreModule.tsx:1162-1330` — tinted header band with tile,
+  title, status pill and author line, description, payment options for financial modules only, tags,
+  system notice for required modules, offline/GoBD notice, hairline, and the footer with the status
+  and the open/toggle actions. Escape closes the dialog before it leaves the store. Card rows share
+  one height even when tags wrap: `card_body_height` measures the body with the font metrics,
+  `item_spacing.y` is zero and a filler pushes the footer to the row bottom.
+- i18n: 33 keys in `UI_KEYS` and all four locales; icons `Message` and `Code` (61 total).
+- `crates/ui/src/documentation.rs`: `DocTab::Community` and the tab order of the reference
+  (overview, manual, releases, shortcuts, security, community), plus the project panel and the two
+  link cards (`CommunityLink`).
+- `crates/ui/src/link.rs`: `open` and `is_openable`. Only `http`/`https` reach the platform opener
+  (Windows `rundll32 url.dll,FileProtocolHandler`, macOS `open`, Linux `xdg-open`, wasm
+  `window.open`); other schemes and platforms return `false` without a panic. A failed open shows
+  `docs_community_link_error` instead of pretending the link worked.
+- Preview: scenes `app-store-detail` and `documentation-community`; the rasterizer runs four frames
+  instead of two, because a self-sized dialog learns its height after the first pass and the second
+  pass still clips with the first pass rect, which cut the dialog footer.
+
+Verification: `cargo fmt --all -- --check`, Clippy `-p socdof-ui --all-targets -- -D warnings`,
+`--lib`, `--test phone`, `--test visual`, release preview render of the App Store and manual scenes
+in de/en/fr/es, light and dark. Images checked: app-store grid and detail (light de, dark de),
+manual community tab (light de, dark de). The detail dialog was cut at 340 pt body height and later
+lost its footer to the two-frame clip; both are fixed and re-checked in the rendered image.
+
+## Round 124 (2026-12-11) — Manual, overview and release list carry the reference content; preview scenes reviewed
+
+- Manual: `documentation_content.rs` is generated from `DocumentationApp.tsx` (20 sections, 60
+  blocks: headings, paragraphs with bold runs, bullets, callouts in four tones, two-column cards)
+  with 228 catalogue keys per language. `documentation.rs` renders the blocks, the chapter rail and
+  the article column.
+- Overview: the ten module cards of the reference with tile, title, body and the green check line
+  (32 keys).
+- Releases: `documentation_releases.rs` holds the 277 entries of `version.ts` and
+  `versionArchive.ts`. The reference keeps that list static as well — it does not read Git — so the
+  Rust side uses the same static data. Chips `Recent`/`All`/`Major(25..18)`, 15 visible,
+  "load more" adds 20, count line "15 of 68 releases", full-width release cards.
+- Community: both cards share a measured minimum height; the Discord card is tinted and shows the
+  invite as a badge.
+- Preview: every scene rendered in de/en, light and dark and reviewed. Fixed: dashboard launch tiles
+  wrap their description and keep one height, contact cards of a row end at the same height, POS
+  labels align with their selects and stay inside a 360 px panel, the restaurant menu row no longer
+  overflows its card (the delete button was clipped), the projects empty state is centred, gallery
+  cards fill the width, the calendar "invoices only" control is a real toggle, therapy hours and
+  kilometres use the decimal comma.
+
+Verification: `cargo fmt --all -- --check`, Clippy `-p socdof-ui --all-targets -- -D warnings`,
+`cargo test -p socdof-ui --lib` (525), `--test phone` (17), `--test visual` (2; the expectations were
+rewritten once for the intended layout changes of this round, including `light-de-calendar.txt` for
+the new "invoices only" toggle, and the rerun without `UPDATE_SNAPSHOTS` passed), release preview
+render of all 125 scenes for de and en, light and dark (500 images). Evidence:
+`docs/artifacts/gui-parity/r124-*.png` (36 images).
+
+## Round 125 — Project portfolio as the reference card grid (2026-12-12)
+
+Reference: `SOCDOF - TS/src/components/support/ProjectsModule.tsx` (`grid-cols-1 md:grid-cols-2 lg:grid-cols-3`).
+
+Change: the portfolio view of `crates/ui/src/projects.rs` renders its cards in a full-width grid instead of
+a list column with a detail card beside it. The row count follows the window width (three columns from 960
+points, two from 640, one below), and the last, shorter row keeps its column width like the CSS grid does.
+The detail card is gone because the reference has none; its content is on the card and in the Tasks tab.
+An empty filter shows the reference's empty state with three new keys in de/en/fr/es
+(`projects_empty_title`, `projects_empty_desc`, `projects_empty_action`, catalogue 3,615).
+
+Verification: `cargo fmt --all -- --check` and `cargo clippy -p socdof-ui --all-targets -- -D warnings`
+pass; `cargo test -p socdof-ui --lib projects` 11, `--test phone` 17 and `--test visual` 2 pass with
+unchanged expectations; release preview renders the `projects` scene in four languages and both themes.
+Evidence: `docs/artifacts/gui-parity/r125-projects-{light,dark}.png`.
+
+## Round 126 — task transitions, CSV export and invoice numbers (2026-12-12)
+
+Reference: `SOCDOF - TS/src/components/support/ProjectsModule.tsx` (Kanban quick actions), the GoBD export of
+`FleetModule.tsx` (the reference has no project CSV) and `SOCDOF - TS/src/lib/db.ts::getNextInvoiceNumber`.
+
+Change:
+- `crates/core/src/domain/project.rs`: `TASK_STATUSES`, `task_status_index`, `next_task_status`,
+  `previous_task_status`, `allowed_task_transition` and `ProjectTask::transition_to` allow exactly one Kanban column
+  per move and reject jumps.
+- `crates/core/src/store/projects.rs`: `set_task_status` reads the stored status and refuses a jump with
+  `CoreError::Validation` before writing; the same status is a no-op.
+- `crates/ui/src/projects.rs`: the Kanban cards offer the two reference moves (`projects_task_back`,
+  `projects_task_next`); the window reports the refused transition through the shared message line, which now
+  translates catalogue keys. `export_csv` writes `*.csv.part` and renames, so a failed export keeps the old file;
+  the save dialog reports `projects_export_failed`. `create_invoice` takes its number from
+  `Store::insert_invoice_numbered`.
+- `crates/ui/src/projects.rs`: the Kanban columns carry their count, an empty column draws the dashed
+  "Keine Aufgaben" placeholder of the reference, and a task without an assignee prints no leading separator.
+  The new preview scene `projects-kanban` renders that board.
+- `crates/core/src/store/invoices.rs` and `store/mod.rs`: `next_number` builds `INV/YYYY/NNNN`; 
+  `insert_invoice_numbered` allocates and inserts in one `BEGIN IMMEDIATE` transaction; `migrate` sets a 10 s busy
+  timeout for a second writer.
+
+Verification: `cargo fmt --all -- --check`, Clippy `-p socdof-core -p socdof-ui --all-targets -D warnings`,
+`cargo test -p socdof-core`, `cargo test -p socdof-ui --lib` (projects 14), `--test phone` 17, `--test visual` 2.
+Tests cover the allowed two moves, refused jumps (domain, store and UI), a reload after a move, semicolon, quote,
+line break and umlaut in the CSV, the sequential and cross-year numbering, the rollback without consuming a number
+and 20 parallel allocations on one file database. Catalogue 3,620. Evidence: `docs/artifacts/gui-parity/r126-projects-{light,dark}.png` and
+`r126-projects-kanban-{light,dark}.png`, reviewed in German light and English dark.
+
+Round 127 closes the last gap of this group: the transition runs through the real UI path. The two board
+buttons carry stable ids (`projects-control` / `projects-task-next-<id>`, `projects-task-back-<id>`) and the
+window hands a click to `ProjectsState::apply_task_transition`, which validates, writes and puts the
+translated refusal into the message line. `kanban_buttons_change_the_stored_status_and_report_a_refused_jump`
+renders `projects_window` in a `ProjectsHarness` (four frames, then synthetic pointer events at the centre of
+the painted control via `ctx.read_response`) in light and dark, clicks forward and back, compares the SQLite
+row, reloads the view from a fresh `ProjectsState`, and proves a refused jump leaves the row untouched while
+the sentence appears in the painted output (`snapshot::signature`). Counter-test: short-circuiting
+`apply_task_transition` makes the test fail. No golden file changed.
+
+## Round 129 — Bugs from the first live run
+
+A user ran the native desktop and reported six defects. All six are fixed in `crates/ui`.
+
+- **Console window on launch.** The desktop binary only hid the console in release builds. It now carries
+  `#![cfg_attr(windows, windows_subsystem = "windows")]` as a crate attribute, so the debug build is a window
+  application too. Verified on the built binary: PE optional header subsystem is now 2 (windows) instead of 3
+  (console).
+- **The manual opened by itself.** `restore_native_windows` restored the documentation window from the previous
+  session. The manual is a reference, not a workspace, so it is no longer restored; its window still opens from
+  the desktop icon or F1, and its stored geometry stays. The restore test now asserts it stays closed.
+- **The window X looked dead.** The close and reopen prompts used `components::modal`, which is an
+  `egui::Window` in `Order::Middle`; desktop windows live in `Order::Foreground`, so the prompt and its scrim were
+  painted behind the window that asked. `components::modal_top` draws an interactable foreground scrim and a
+  foreground card; both desktop prompts use it. `the_desktop_prompt_paints_above_the_window_layer` measures the
+  layer under the prompt button with `ctx.layer_id_at` and fails with `left: Middle` when the order is reverted.
+- **Double click to open an app.** A single click on a desktop icon now opens or raises the app
+  (`response.clicked()`); dragging still files icons into folders.
+- **Escape dropped the user onto the module launcher.** The desktop's Escape branch that set `outcome.back` is
+  removed; Escape closes overlays, dialogs and the active window only. The start menu still leaves the desktop.
+- **Closing SOCDOF with the native X did not ask.** The window host cancels the close request
+  (`ViewportCommand::CancelClose`) and opens the existing translated quit confirmation; its confirm path sets
+  `CLOSE_REQUESTED`, so the next request closes the app.
+
+Still open from the report: desktop icon grid and spacing, a short gap without a loading indicator after sign-in,
+the wording around skipping the setup wizard, and why a closed window keeps the app alive.
+
+Verified: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui --all-targets -- -D warnings`,
+`cargo test -p socdof-ui --lib` 530, `--test phone` 17, `--test visual` 2, plus `cargo build -p socdof-ui --bin
+socdof-ui-desktop --features window`.
+
+## Round 130 — Last four items from the live report
+
+- **Closing really quits.** The window host cancels every native close request and opens the translated quit
+  confirmation; Enter confirms it (`auth_screens::quit_gate_modal`). Measured on the running build: after
+  `CloseMainWindow` the process was still alive (the prompt was up); an Enter key sent to the window ended it and
+  `Get-Process socdof-ui-desktop` returned nothing.
+- **Visible loading card after the password.** `GalleryState::desktop_loading_until` arms on the sign-in hand-over,
+  and `auth::desktop_loading` paints the card with `ctx.layer_painter` in `Order::Foreground` — a fresh
+  `egui::Area` culls its own shapes on the frame that creates it. New key `auth_loading_desktop` in de/en/fr/es,
+  catalogue 3,621. `a_finished_sign_in_shows_a_loading_card_until_the_desktop_is_ready` checks the card in the first
+  desktop frame and its disappearance afterwards; `the_loading_card_names_the_hand_over` checks the painting alone.
+- **Skip notice rewrite.** `setup_skip_notice`, `setup_skip_extras` and `setup_enable_extras` now say what is
+  skipped, what starts instead and where to change it, in all four languages. The `auth-finish-skipped` scene was
+  rendered and reviewed.
+- **Desktop grid.** `apply_setup_template` dropped the desktop utilities through `retain_apps`, so the App Store tile
+  disappeared and the rest slid into its slot. The utilities stay now. Measured grid: cell 96 x 108, pitch 104 x 116,
+  so 8 points in both directions; App Store on cell (0, 1).
+  `the_setup_template_keeps_the_app_store_and_an_even_icon_grid` asserts size, column pitch, row pitch and the App
+  Store slot.
+
+Verified: fmt, Clippy `-D warnings`, `--lib` 532, `--test phone` 17, `--test visual` 2.
+
+## Round 131 — Dashboard stock-move column (2026-12-12)
+
+Reference: `SOCDOF - TS/src/components/shell/Dashboard.tsx`, card 2 (`dashboard.recent_moves`).
+
+- `DashboardData` now carries `recent_moves: Vec<StockMoveRow>` (product name, quantity, inbound flag, source and
+  destination `StockLocation`, booking time) with `with_moves` and `moves(limit)`. `gallery.rs` and
+  `crates/web/src/lib.rs` fill it from `Store::list_stock_journal_entries()`, newest first, four rows.
+- `stock_moves_card` draws the reference card: header with icon, title, subtitle, "Booking journal" link, one row
+  per booking (product, `source → destination`, signed quantity in the accent/warning colour, date), an empty state
+  with its call to action and the footer button. All four actions open the real stock journal.
+- Layout: above 760 points both cards share one row (`ui.columns(2)`), each list padded to the height of the longer
+  one (measured: invoice row 86 points, move row 48 points), so the footers line up; below that the cards stack like
+  the reference under its `md` breakpoint.
+- Seven keys in de/en/fr/es (`dashboard_recent_moves*`, `dashboard_empty_moves*`, `dashboard_unit_pieces`),
+  catalogue 3,628. Tests `stock_moves_card_lists_the_latest_bookings`,
+  `stock_moves_card_shows_its_empty_state`, `moves_are_limited_to_the_newest_rows`.
+
+Verified: fmt, Clippy `-D warnings`, `--lib` 536, `--test phone` 17, `--test visual` 2 (dashboard goldens
+regenerated), catalogue, `cargo check -p socdof-web`.
+
+## Round 132 — KPI footer status marks (2026-12-12)
+
+Reference: the five KPI cards of `Dashboard.tsx` (`CheckCircle2`, `Receipt`, pulsing rose dot).
+
+- `hint_icon: Option<Icon>` became `mark: Option<HintMark>` with `Checked`, `Receipt` and `Alert`. The low-stock
+  footer of the products card had no mark at all; it now draws the rose dot of the reference (filled circle plus a
+  soft ring, static instead of `animate-ping`). Above the minimum the card keeps the checked circle. The receipt
+  mark of the POS footer and the checked circle of the revenue footer stay as they were.
+- Geometry unchanged: 14-point mark box, 4-point gap, 16-point footer row, so no card changes height or width.
+  Marks are decorative, so no catalogue keys were added.
+- Both cards record their mark and hint rectangles in `parity::record`; the tests read them back through
+  `parity::snapshot()`. `the_kpi_footers_show_their_status_marks` asserts exactly the three marks and fails when one
+  disappears; `the_kpi_footer_marks_are_aligned_and_keep_the_row_single_line` asserts the shared centre line
+  (±1 point), the identical gap (±0.5 points), the 14-point height and single-line footers in both card rows.
+
+Verified: fmt, Clippy `-D warnings`, `--lib` 538, `--test phone` 17, `--test visual` 2 (dashboard goldens
+regenerated), catalogue 3,628, `cargo check -p socdof-web`; scene `dashboard` re-rendered in light/dark and four
+languages and reviewed (`docs/artifacts/gui-parity/r132-dashboard-*.png`).
+
+## Round 133 — Spotlight group headings and match highlight (2026-12-12)
+
+Reference: the grouped result list of `CommandPalette.tsx` (uppercase section label above each block).
+
+- The palette list has three headed blocks: `Apps` (launcher apps, plus every command that opens an app), `Actions`
+  (create actions, then the shell commands) and `Data` (contacts, products and invoices, from two characters on).
+  Empty blocks draw no heading. Three catalogue keys were added: `palette_group_apps`, `palette_group_actions`,
+  `palette_group_data` (catalogue 3,631).
+- The title of a row marks the matched part of the query in the accent colour; the selected row keeps the match in
+  white and dims the rest of the title. Only a contiguous, case-insensitive match is marked. A title that no longer
+  fits falls back to the truncated plain title, so the highlight cannot widen a row.
+- The keyboard selection still walks one flat list; a heading never takes a selection index.
+- New test `palette_titles_mark_the_matched_part_of_the_query` checks the three colour sections, the plain title
+  without a match and the truncated fallback on a narrow row.
+
+Verified: fmt, Clippy `-D warnings`, `--lib` 539, `--test phone` 17, `--test visual` 2 (palette goldens
+regenerated), catalogue 3,631, `cargo check -p socdof-web`; scene `palette` re-rendered in light/dark and four
+languages, with a query variant for the highlight (`docs/artifacts/gui-parity/r133-palette-*.png`).
+
+## Round 134 — 150 percent text size in the save path (2026-12-12)
+
+The font slider stops at 130 percent; 150 percent comes from an outer zoom of the host. The preview harness now
+reproduces it: `SOCDOF_PREVIEW_TEXT_SCALE=1.5` sets `GalleryState::text_scale_override`, and `theme::text_scale`
+reports the size in force, so rows with fixed cells can grow with their text.
+
+- Settings header: the search field grew from a fixed 220 points and cut its placeholder. It now takes its width
+  from the measured hint (plus the field padding and one gap) and stays inside the card. At 100 percent the
+  reference width still wins, so nothing moves.
+- `field_row`: when the hint of a column does not fit the column at the current text size, the fields stack. At the
+  default size every hint fits, so the reference columns stay exactly as they were.
+- Support callout: the description reserved a fixed 224 points for the two choices and ran under them — also at 100
+  percent, where the button covered the end of the sentence. The reserve is now measured from the two labels.
+- Invoice position table: `position_table(available, scale)` grows the numeric columns with the text size, so the
+  price placeholder stays whole at 150 percent. At scale 1 it returns the reference widths unchanged. A card too
+  narrow for the description stacks the rows instead of squeezing the column away.
+- New tests: `the_search_field_grows_with_its_hint_above_the_default_size` (reads the recorded search rectangle at
+  100 and 150 percent), `the_position_columns_grow_with_the_text_size`, `the_text_scale_reports_the_size_in_force`.
+
+Verified: fmt, Clippy `-D warnings`, `--lib` 542, `--test phone` 17, `--test visual` 2 (settings goldens
+regenerated for the callout wrap), catalogue 3,631, `cargo check -p socdof-web`; scenes `settings-general` and
+`invoices-form` rendered at 100, 130 and 150 percent in light and dark and reviewed
+(`docs/artifacts/gui-parity/r134-*.png`).
+
+## Round 135 (2026-12-13) — the App Store's desktop pin runs in the web host
+
+The pin of the App Store was the last open gap of Round 106. The web host built its desktop grid from the
+per-account start table only (`desktop_icons`) and dropped `AppStoreState::pin_request`, so a click on the pin
+changed nothing and `DesktopLayout::desktop_pins` was never written.
+
+- `crates/ui/src/desktop.rs`: `IconGrid::push` appends a tile on the next free cell without re-sorting the
+  tiles already there, and `IconGrid::remove` drops a tile together with its hidden mark, so a later pin
+  starts from a clean tile.
+- `crates/web/src/lib.rs`: `WebApp::toggle_desktop_pin` runs the request in the same frame. Pinning appends the
+  slug to `desktop_pins` and puts the tile on the next free cell, unpinning removes slug and tile. The list is
+  stored through `save_desktop_state` (new `desktop` flag) and restored on sign-in: the grid is then built from
+  the stored slugs in their order, otherwise from the start table. Hidden tiles and dragged cells survive,
+  because the new grid is built first and the hidden marks and stored cells are applied on top of it.
+- `desktop_icons` now delegates to `desktop_icons_for_slugs`, so the start table and a stored pin list share one
+  builder.
+- New test in `crates/ui`: `a_pinned_tile_lands_on_the_next_free_cell_and_leaves_cleanly`.
+
+### Browser check: not possible here, covered by a host test instead
+
+`rustup target add wasm32-unknown-unknown` succeeds and Trunk 0.22.2 is installed, but
+`cargo check -p socdof-web --target wasm32-unknown-unknown` stops in `sqlite-wasm-rs`: its build script
+needs `clang` for a C file, and this machine has no Clang (checked `PATH`, `C:\msys64\clang64\bin` and
+`C:\Program Files\LLVM`). Without a C compiler the browser bundle cannot be built, so the pin flow cannot be
+clicked in a browser from here.
+
+The flow itself is therefore proven by a test that runs the host path without the browser. The pin logic moved
+into `crates/web/src/desktop_pins.rs`, which needs no browser API:
+
+- `slugs` reads the visible order, `toggled` appends or removes a module, `grid`/`grid_for` build the grid from a
+  slug list (unknown slugs and disabled modules drop out), `apply` rebuilds a grid and puts hidden marks and
+  stored cells back, `store` writes the order into `DesktopLayout::desktop_pins`.
+- `crates/web/tests/desktop_pins.rs` includes the module with `#[path = "../src/desktop_pins.rs"]` and drives it
+  against a real SQLite store: pin a module that is not on the start table, save the layout the way
+  `save_desktop_state` does (pin list, hidden tiles, cells), reload and rebuild — the tile is back on the same
+  cell, the hidden tile is still hidden, the dragged tile keeps its cell, the order is unchanged. Unpinning
+  restores the start order, and an empty stored list stays empty. A second test covers the empty desktop and a
+  slug that names no module.
+- Counter-check: with `store` changed to write `None`, both tests fail; the mutation was reverted.
+
+Verified: `cargo fmt --all -- --check`, Clippy `-D warnings` for `socdof-ui --all-targets` and
+`socdof-web --all-targets`, `--lib` 543, `cargo test -p socdof-web --test desktop_pins` (2 passed). No new keys,
+catalogue stays 3 631. No golden file changed (the desktop grid has no snapshot scene).
+
+Remaining risk: the browser build and a real click on the pin were not run here. The test covers the host logic
+and the storage round trip, but not the wasm build, the pointer hit of the pin, or the browser reload itself.
+
+## Round 136 — FatturaPA 1.2 import parser (2026-12-13)
+
+`crates/core/src/domain/fattura_import.rs` is the counterpart of `domain::fattura::generate`: it reads a
+received SdI document back into the values the invoice form needs, offline and without a new dependency
+(it reuses the namespace-agnostic reader of `docx::xml`, now `pub(crate)`).
+
+- `ImportedFattura` carries document type, currency, number, issue date, due date, supplier (name, VAT
+  number, tax code, street, ZIP, city, country), customer name, positions, tax summaries, document total
+  and the stamp-duty mark. `ImportedLine` keeps the position number, description, quantity in thousandths,
+  unit price, stated line total, tax rate in basis points and a `SC` discount in basis points.
+- Money never touches floating point: `scaled` parses the decimal text at the precision the document
+  carries and rounds half away from zero to the target scale (cents, thousandths or basis points). A comma
+  separator is accepted the way the generator may emit it.
+- `ImportError` separates malformed XML, a foreign root element, a missing required section (named) and a
+  non-numeric amount (named), with a German `Display` text.
+- Five unit tests: generated document → parse round trip (two tax rates, escaped `&`/`<`/`>`, quantity,
+  unit price, both summaries, total equal to `Invoice::total_gross`), missing header, malformed XML and a
+  text in an amount field, rounding, and a credit note with stamp duty.
+
+Verified: `cargo test -p socdof-core --lib fattura` (8 passed), `cargo fmt --all -- --check`, Clippy
+`-p socdof-core --all-targets -D warnings`. No new catalogue key, no golden file changed.
+
+## Round 137 — FatturaPA import in the invoice window (2026-12-13)
+
+The parser of round 136 now has the action the user needed, in `crates/ui/src/invoices.rs`:
+
+- `ImportFeedback { key, detail }` on `InvoicesState` carries the catalogue key of the sentence and the
+  detail it names (missing section, rejected value, document number). `is_error()` decides the badge tone.
+- `request_import` only sets `import_request`; the screen never opens a file itself. `invoices_window`
+  serves the request through `rfd` (`dialogs` feature via `FileDialog`, `.xml` filter), reads the bytes,
+  decodes UTF-8 and calls `import_document`. A dismissed picker calls `cancel_import`, an unreadable file
+  `import_failed`. Without the `dialogs` feature the screen answers `invoices_import_error_unavailable`
+  instead of doing nothing.
+- `import_document` parses with `domain::fattura_import::parse`, maps `ImportError` to
+  `invoices_import_error_{xml,not_fattura,missing,amount}`, converts the ISO day to `TT.MM.JJJJ`
+  (`form_day`, impossible dates rejected with `invoices_import_error_date`), takes the due date or adds
+  the 14-day term, matches the customer name against the stored contacts (`contact_index`, fallback index
+  0), fills number, lines (description, quantity, unit price, tax rate, discount), the stamp-duty flag and
+  shows `Lieferant → Kunde` above the form. A rejected document leaves the previous draft and view
+  untouched, so no half-built invoice can appear; nothing is written until the normal save runs.
+- Toolbar: third button `XML / FatturaPA importieren` (`invoices_import`, `Icon::Upload`, id `import`).
+- Browser: `crates/web/src/upload.rs` gained `TextPicker` (hidden `<input type="file"
+  accept=".xml,application/xml,text/xml">`, `array_buffer()` → bytes, empty selection = cancel).
+  `crates/web/src/lib.rs` opens it while `invoices.import_request` is set, then decodes UTF-8 and calls
+  `import_document`, `cancel_import` or `import_failed`.
+- 11 new keys in de/en/fr/es (`invoices_import*`), catalogue 3 642; `catalogue-keys.json` regenerated.
+
+Verified: `cargo test -p socdof-ui --lib invoices` (24 passed, 6 new import tests), i18n suite (12 passed,
+key inventory and the source-key check), `cargo fmt --all -- --check`, Clippy `-p socdof-ui --all-targets
+--features dialogs -D warnings`, Clippy `-p socdof-web --target wasm32-unknown-unknown -D warnings`.
+
+### The wasm blocker is gone
+
+`sqlite-wasm-rs` needs `clang` for its C file. `winget install LLVM` produced nothing here, so the MSYS2
+packages `mingw-w64-clang-x86_64-clang` and `mingw-w64-clang-x86_64-lld` were installed with `pacman`
+(`/c/msys64/clang64/bin`); `clang.exe` and `wasm-ld.exe` are there now. `cargo check -p socdof-web
+--target wasm32-unknown-unknown` and the wasm Clippy run both pass, so a browser bundle can be built again.
+
+Not done: creating or reusing the supplier contact from the imported document (the TypeScript
+`fattura_import.ts` does that); the import fills the form only.
+
+Browser evidence: `trunk build --release` in `crates/web` succeeds (8m 25s), `dist/` holds the 8.9 MB wasm and
+the loader, the German label `FatturaPA importieren` is present in the built wasm, and the served page reports
+no console error (only the Chromium preload-integrity warning). The browser file picker itself was not
+clicked: it opens a native OS dialog, which this session cannot drive. That last step needs one click by the
+user.
+
+## Round 138 — invoice positions carry their product (2026-12-13)
+
+`An Kunden vergeben` counted only the till orders because the invoice position had no product link. The
+link now exists end to end:
+
+- `InvoiceLine.product_id: Option<Uuid>` (`#[serde(default)]`), stored in `invoice_lines.product_id`
+  (`ALTER TABLE ... ADD COLUMN`, so existing databases and legacy JSON keep working).
+- `crates/core/src/store/invoices.rs` writes and reads the column; a value that is not a UUID is dropped
+  instead of failing the load.
+- The point of sale already knows the product of every cart line: `pos.rs` now passes `line.product_id`
+  into the invoice position instead of `None`.
+- The invoice form gained a position source: a `product_picker` combo next to „Position hinzufügen“ adds a
+  position filled from the catalogue (name, net price, tax rate) and keeps the link. `InvoiceLineDraft`
+  carries `product`, `from_line`/`to_line` map it, and the FatturaPA import leaves it empty because a
+  received XML has no local product id.
+- `ProductsState::refresh` counts the units of the non-cancelled invoices and drops the separate till-order
+  loop, which would now count a counter sale twice (the checkout writes its own invoice). The reload guard
+  uses a new `Store::invoice_journal_signature()` (count + cancelled count), so cancelling an invoice
+  updates the figure without loading the whole journal per frame.
+- One new key `invoices_line_product` in de/en/fr/es, catalogue 3 643.
+
+Verified: `cargo test -p socdof-ui --lib invoices` (25, one new: position from the catalogue keeps its
+link, the unit counts, and a cancelled invoice removes it), `--lib products` (16, the counter-sale test now
+hands over its invoice), `cargo test -p socdof-core --lib` (467), `cargo fmt --all -- --check`, Clippy
+`-p socdof-ui --all-targets --features dialogs -D warnings`.
+
+Note: `crates/app` (the legacy Tauri crate) does not compile in this tree for reasons that predate this
+round (for example `PurchaseOrderLine` has no `discount_bp` field in `demo_seed.rs`); the documented gates
+are `socdof-ui` and `socdof-web`. The mechanical field addition touched four files of that crate and
+does not change its state.
+
+## Round 139 — Release & post, sales channel, document values (2026-12-13)
+
+Four open code points from the task list, all verified:
+
+### 1. The fourth footer button books the stock
+
+`Store::post_invoice(id, now)` (`store/invoices.rs::post`) walks the positions that carry a
+`product_id`, books each one out of the warehouse as a stock journal row (`Rechnung <number> Pos <n>`,
+Warehouse → Customers, which also lowers `products.stock`) and sets the invoice to `Sent`. The booking
+is idempotent per position: an existing journal row with that reference is skipped, so a second click
+books nothing, while a position that was missed (interrupted run) is still picked up.
+`Store::cancel_invoice` returns exactly the booked positions (Customers → Warehouse, `Storno Rechnung …`)
+and cancels; a draft that was never posted has no booking, so cancelling it moves no stock. Paid and
+cancelled invoices refuse to be posted (`invoice_not_postable`).
+
+The form's footer gets a primary `invoices_post` button for drafts; the existing cancel button and the
+status dialog now go through `cancel_selected`, so a cancellation always returns the stock. Errors map to
+`invoices_error_booking_stock` / `invoices_error_booking_state`.
+
+### 2. Letterhead values in PDF, DOCX and print
+
+The PDF footer already printed name, street, zip/city, tax id, VAT id and the bank line; it now also
+prints e-mail and phone from `CompanyProfile`. The DOCX body gets the bank line and the contact line after
+the tax line. Empty fields drop out, no placeholder text is printed. Print writes the same PDF through
+`write_invoice_pdf_with_layout_and_template`, so it shows the same values.
+
+### 3. Amazon and other sales channels
+
+`InvoiceChannel { Own, Amazon, Ebay, Shop }` (`#[serde(default)]`, storage `own|amazon|ebay|shop`) with
+`Invoice.channel`; schema v26 adds `invoices.channel TEXT NOT NULL DEFAULT 'own'` (old databases and old
+JSON load as a direct sale). The invoice form has a channel select (`invoices_channel*`, catalogue 3 653),
+the value is stored and loaded, and the PDF prints `Kanal: Amazon` in the information block for every
+channel except a direct sale.
+
+### 4. Form fields date, subject, discount and SdI
+
+These existed already (test `stores_dates_subject_discount_and_the_sdi_block`); the same test now also
+proves the channel round-trip. Nothing was missing, so nothing was rebuilt.
+
+Verified: `cargo test -p socdof-core --test data_layer` (15, three new: posting, posting without stock,
+channel), `--test docx_invoice` (7), `crate::pdf::din5008::tests` (channel line + footer contact),
+`cargo test -p socdof-ui --lib invoices` (26, one new booking test), `cargo fmt --all -- --check`,
+Clippy `-p socdof-core -p socdof-ui --all-targets --features socdof-ui/dialogs -D warnings`.
+
+## Round 140 — letterhead in the documents, roles table inside the card (2026-12-13)
+
+### The letterhead section reaches PDF and DOCX
+
+The settings window stores managing director, commercial register and up to four own footer lines
+under `native_letterhead_settings_v1`; nothing printed them. `crates/core/src/letterhead.rs` now owns
+that JSON:
+
+- `Letterhead` (`#[serde(default)]`, all fields optional) with `managing_director`,
+  `commercial_register`, the new `chamber` and `profession`, `footer_lines: [String; 4]`, plus the
+  existing logo/subject/background flags. Old blobs, missing keys and "no setting" give empty values,
+  so old databases load without a migration.
+- `document_lines()` returns the printer-ready lines in order (`Geschäftsführer: …`,
+  `Handelsregister: …`, `Kammer: …`, `Berufsbezeichnung: …`, then the free lines) and drops empty ones.
+- `store::settings::load_company_profile` fills `CompanyProfile.letterhead_lines` from that setting, so
+  every renderer that already receives the profile prints the same values. `save_company_profile`
+  clears the field before writing, so the profile never freezes a stale copy.
+- PDF: `draw_first_page_header` prints up to five of those lines right aligned in the free strip above
+  the address field (7 pt, starting at 42 mm, 3.6 mm apart). DOCX: the lines follow the contact line as
+  paragraphs.
+- Settings UI: the letterhead section gained "Kammer" and "Berufsbezeichnung" text fields
+  (`settings_letterhead_chamber`, `settings_letterhead_profession`, four languages, catalogue 3 655).
+
+Tests: `the_letterhead_lines_of_the_settings_reach_the_first_page` (PDF positions 42.0 / 38.4 / 27.6 mm
+and nothing when empty), `the_letterhead_lines_of_the_settings_reach_the_document` (DOCX text and
+nothing when empty), `the_company_profile_carries_the_lines_of_the_letterhead_setting` (store
+enrichment and the save round trip), `old_json_and_empty_fields_are_handled`.
+
+### The roles table stays inside its card
+
+`settings_parity::every_section_prints_the_reference_fields_in_order` failed: `egui::Grid` sizes every
+column to its widest text, so the long role description pushed "Typ", "Aktion" and "Löschen" past the
+card (values at x≈1173 in a 1100 pt frame) and the header lines were not painted at all. The grid is
+gone; the table is now built from fixed column shares (20 / 38 / 13 / 15 / 14 %) with the description
+wrapped, so all five headers and every value stay inside the panel at any width above the phone
+breakpoint. The test passes unchanged.
+
+## Round 141 — proof from real files and one real render (2026-12-13)
+
+Round 140 claimed the letterhead and the roles table from in-memory tests only. This round adds the
+evidence the claim was missing.
+
+### Files on disk, read back
+
+`crates/core/tests/letterhead_artifacts.rs` writes four real files into
+`docs/artifacts/letterhead/` and proves the letterhead from the stored bytes, not from a renderer
+helper:
+
+- `invoice-letterhead-de.pdf` — the test reads the file, parses the `BT … Tm (…) Tj ET` lines of the
+  content stream and checks that all five lines appear at 42.0 / 38.4 / 34.8 / 31.2 / 27.6 mm from
+  the top edge. It also checks that the recipient address starts below 45 mm, so no line of the
+  header reaches the address field.
+- `invoice-letterhead-de.docx` — the test reads the package with `docx::read_docx` and checks the
+  five lines in order directly after the company contact line.
+- `invoice-without-letterhead.{pdf,docx}` — the same documents without settings print no letterhead
+  line at all.
+- The values come from `native_letterhead_settings_v1` through the store, so the whole path
+  settings → company profile → document is covered.
+
+### Geometry of the roles table from a real frame
+
+`crates/ui/tests/settings_roles_geometry.rs` paints the settings screen headless at 1100 × 1500 and
+reads the glyph boxes of the frame: every header and the type values must lie inside the clip
+rectangle of the card, may not touch its right edge, keep the column order and share one header row.
+The first run failed: the four headers sat on four different baselines (306.0 / 309.0 / 310.5 /
+311.2 pt) because `ui.horizontal` centres each cell by its own height. The header row now uses
+`ui.horizontal_top`, so all headers start on one line; the test passes with the same limits.
+
+Renders for the eye: `docs/artifacts/gui-parity/r140-light-de-settings-roles.png` and
+`r140-dark-de-settings-roles.png` come from the preview binary
+(`SOCDOF_PREVIEW_OUT=… cargo run -p socdof-ui --bin socdof-ui-preview settings-roles`), the same
+screen function the desktop window calls.
+
+## Round 142 — the letterhead sits above the address in both documents (2026-12-13)
+
+Round 141 accepted a difference in silence: the PDF prints the letterhead lines in its header strip
+above the address field, the Word package printed them in the letter foot after the contact line.
+That was not intended; it was the order in which round 140 appended the block. The evidence for the
+right place:
+
+- DIN 5008 puts the letterhead above the address field; that is what `draw_first_page_header` in
+  `crates/core/src/pdf/din5008.rs` does (seven printed points of 42.0 mm downward, right of the
+  address field).
+- The reference puts the same setting (`letterhead_managing_director`) into the letterhead block of
+  its invoice template (`{Firma_Inhaber}` at the top, `invoiceTemplateManager.ts`), not into the
+  closing block.
+- Both documents are the same letter, so the same lines have to stand at the same logical place.
+
+`crates/core/src/docx/mod.rs` now pushes the letterhead paragraphs right after the document heading
+and before the recipient block; the company contact, bank and tax lines stay in the foot. A custom
+body template (`use_custom_layout`) opens with the same lines before its own blocks, so a template
+cannot push the letterhead down either.
+
+The regression test lives in `crates/core/tests/letterhead_artifacts.rs`: it reads the stored
+`docs/artifacts/letterhead/invoice-letterhead-de.docx`, finds the first letterhead line and the
+recipient block and requires all five lines to end before the address. With the old order the first
+letterhead line came after the address, so the test fails. The PDF check (five lines at
+42.0 / 38.4 / 34.8 / 31.2 / 27.6 mm, address below 45 mm) is unchanged and still green.
+
+The green run of round 142 surfaced a flaky test, not a code defect:
+`crates/core/tests/mobile_sync.rs::accepts_form_encoded_and_base64_documents` failed once with
+`Os { code: 10054, kind: ConnectionReset }`. Windows reports a reset when the gateway answers and
+closes while the request bytes are still in flight; the reply is complete at that point. The raw
+client now ends the read on `ConnectionReset`/`ConnectionAborted` (every other error still fails),
+and the status/body assertions are unchanged. Three reruns and the full suite pass.
+
+Clippy is now also run for `socdof-core` on its own (`cargo clippy -p socdof-core --all-targets -- -D warnings`, exit 0, no warnings); the earlier reports only showed the combined core+ui run.
+
+## Round 144 — placeholders look like placeholders again (2026-12-14)
+
+The sign-in and setup fields showed their hint text in the value colour, so an empty field looked
+filled in. Root cause was one line in `crates/ui/src/theme.rs`: `Theme::apply` sets
+`visuals.override_text_color = None` on purpose (with a comment saying that an override flattens
+egui's weak text colour), but the following `ctx.style_mut` set
+`style.visuals.override_text_color = Some(self.palette.text)` again. That override is what egui uses
+for every `hint_text` that is a plain string, so "Benutzername" and "Passwort eingeben" were painted
+white.
+
+The second assignment is gone; labels and controls still read the palette from the widget
+foreground colours (`widgets.*.fg_stroke = palette.text`), and fields that want another colour set
+it on the `TextEdit` (as `controls.rs` already did with `RichText::new(hint).color(text_muted)`).
+`theme::tests::applies_palette_and_accent_to_the_context` now asserts `override_text_color == None`,
+so a reintroduced override fails the test.
+
+Checked on the real renderer: `docs/artifacts/gui-parity/r144-dark-de-auth-setup.png`,
+`r144-light-de-auth-setup.png` and `r144-dark-de-auth-login.png` come from the preview binary. The
+hints are muted grey, the labels stay white. All 88 goldens of `--test visual` still pass without a
+rewrite, so no other screen changed.
+
+## Round 145 — the sign-in path driven with real input (2026-12-14)
+
+Round 144 proved the hint colour on rendered images. This round drives the running authentication
+screen with real pointer and keyboard events and reads the state machine back.
+
+`crates/ui/tests/auth_flow.rs` calls `socdof_ui::auth::auth` — the function the desktop window calls
+— inside an `egui::Context`, wraps every frame in `FocusState::begin_frame`/`finish_frame` like the
+host does, and sends `PointerMoved`, `PointerButton`, `Text`, `Tab`, `Enter`, `End` and `Backspace`
+events at the coordinates of the painted labels. Nothing calls a state helper to fake a step; the
+assertions read the same `AuthState` and the same paint output the window shows. Every settled frame
+is written to `docs/artifacts/auth-flow/*.txt` (paint commands with positions and colours).
+
+Two defects came out of the first runs:
+
+1. **The account step printed its field label where the placeholder belongs.** `account_step` passed
+   `texts.get("auth_display_name")` as the hint and `texts.get("auth_display_name_hint")` as the
+   label of `kit::input`, so the fields showed "Anzeigename"/"Benutzername" instead of the intended
+   placeholders "Vor- und Nachname"/"z. B. admin" (the hint keys were unused). The arguments are
+   swapped back; the test now requires the real placeholder text.
+2. **Tab did not move between the account fields.** The screen's keyboard focus lives in
+   `FocusState`, not in egui's memory; the test only saw that once it ran the host's
+   `begin_frame`/`finish_frame` around the screen. With the host loop the test proves that Tab moves
+   the focus from the display name to the user name field and that typing lands there.
+
+Covered by the four tests, at 1200 × 1600 and at 940 × 700 / 640 × 560 / 480 × 520:
+
+- the first-run form types into the display name field, the placeholder disappears and comes back
+  after Backspace, in light and dark, in the muted colour;
+- the whole flow: type display name, user name, password, confirmation and recovery answer, click
+  "Weiter" twice and "Konto erstellen" with real clicks, the account exists in the store and the
+  screen returns to the sign-in with the error path next;
+- a wrong password paints `auth_error_invalid` and stays on the sign-in, the right password ends on
+  the unlocked screen, "Abmelden" returns to the sign-in with no session;
+- the sign-in placeholder is dimmer than a typed value;
+- at every window size above the phone breakpoint the form stays inside the window (no painted text
+  outside the screen rectangle) and the title keeps its place.
+
+**What still needs a real screen:** this environment has no window and no display server. The app
+crate (`crates/app`) does not build in this tree, and nothing here can open a winit window, so there
+is no screenshot of a real window and no OS-level mouse or keyboard. The strongest available path is
+the one used here: the real screen function, the real focus and state machine, real egui events. What
+that cannot prove is the platform layer: window minimum size enforced by the OS window manager,
+resizing by dragging the frame, DPI changes and the real text-input method. Those stay on the manual
+list.
+
+## Round 146 — the sign-in flow through the real application entry (2026-12-15)
+
+The sign-in flow now runs through the real application entry (`GalleryState::from_store` plus
+`gallery(ctx, &mut state)`) instead of a host frame rebuilt inside the test.
+
+**`crates/app` builds and passes its tests again.** The crate was stale against the current core:
+
+- `PosOrder` has no `subject`, `sdi` or `channel` field; the two initialisations in `desktop.rs`
+  no longer set them.
+- `PosOrderLine`, `PosLineView` and `PurchaseOrderLine` have no line discount; the `discount_bp`
+  initialisers are gone from `desktop.rs` and `demo_seed.rs`.
+- Invoices do carry a line discount (core `InvoiceLine::discount_bp`), so the partly present
+  support is completed instead of removed: `InvoiceItemView` and `InvoiceItemInput` in
+  `invoice_bridge.rs` declare `discount_bp` and map it in `from_line` / `to_line`.
+- The test inputs `JournalInput` and `PurchaseLineInput` (`crates/app/tests/backoffice.rs`) and
+  `PosLineInput` (`desktop_commands.rs`) no longer set a field the structs do not have.
+- `projects_roundtrip_persist_bill_and_export` jumped from `in_progress` to `done` in one call,
+  which the core task board rejects by design (one column at a time); the test moves the task to
+  `review` first and then to `done`.
+
+`cargo build -p socdof-app` and `cargo test -p socdof-app` exit 0 (84 tests).
+
+**The auth flow test uses the real entry.** `crates/ui/tests/auth_flow.rs` starts the application
+with `GalleryState::from_store` on a fresh in-memory database and paints every frame with
+`gallery(ctx, &mut state)` — the same function the desktop window calls, which runs
+`FocusState::begin_frame`/`finish_frame` itself and hands the screen to the desktop after the
+sign-in. The test builds no host frame, no theme and no focus loop of its own. Consequences covered
+by the run:
+
+- the setup starts on the language card; "Weiter" clicks walk through the welcome step to the
+  account step,
+- the sign-in loading card and the desktop loading card run on the wall clock, so the test waits in
+  real time between frames,
+- after the sign-in the real desktop paints with the first-run tour; the test skips it with its own
+  button,
+- sign-out goes through the real shell: start button, power button in the start menu footer,
+  "Abmelden" in the power flyout. The rectangles come from the parity hook the desktop records.
+
+All four tests pass (hints in light and dark, whole flow with wrong password and sign-out, window
+sizes 940×700 / 640×560 / 480×520 with Tab order, dim sign-in placeholder). The artifacts under
+`docs/artifacts/auth-flow/` are rewritten by this run; `unlocked.txt` now shows the real desktop and
+`signed-out.txt` the sign-in screen after the shell sign-out.
+
+Full run: `cargo fmt --all` 0, clippy core 0, core 529 ok, clippy core+ui (`dialogs`) 0, ui 640 ok,
+clippy web wasm32 0, app build 0, app tests 84 ok.
+
+**Still only checkable on a real screen:** window minimum size enforced by the OS window manager,
+resizing by dragging the frame edge, DPI changes and text input through the real input method (IME).
+The test owns the frames, the input events and the screen rectangle; the window manager, the pointer
+drag on the frame, the display scale and the OS input method live outside the process and need a
+real window on a real display.
+
+## Round 147 — acceptance in the ticket PDF, multi-display settings, pulsing low-stock dot (2026-12-15)
+
+Three open gaps from the module table are closed and the stale gap lists are corrected.
+
+**Support ticket PDF (`crates/ui/src/support.rs`).** `ticket_pdf` now carries the whole acceptance
+part of the reference print modal (`SupportTicketPrintModal.tsx`):
+- a company header with name (or the localized default service name), street and postal city,
+  phone and email, closed by a rule above the ticket title;
+- DIN 5008 fold marks at 105 / 148.5 / 210 mm, drawn only when `letterhead.show_fold_marks` is on
+  (`native_letterhead_settings_v1`);
+- the disclaimer line, two signature lines ("Datum & Unterschrift Kunde / Auftraggeber" and
+  "Datum & Unterschrift Servicetechniker") and the company footer with name · city, IBAN/BIC and
+  tax number;
+- when the tracked time fills the page, the acceptance block starts a second page.
+Five new catalogue keys in all four languages. New test
+`ticket_pdf_carries_the_acceptance_and_the_company_footer` checks the header, the fold marks
+(toggle on and off), the acceptance texts, the footer and the page break with 40 time entries.
+
+**Settings — multi-display behaviour (`crates/ui/src/settings.rs`).** The `Bildschirme & Skalierung`
+section now has the `Mehrere Bildschirme` block of `DisplaySettingsSection.tsx`: display mode
+(extend, duplicate, primary only, secondary only), orientation (horizontal side by side, vertical
+stacked; the monitor preview stacks the detected screens when vertical is chosen) and the
+per-monitor window position memory switch. The values (`multi_monitor_mode`,
+`multi_monitor_layout`, `per_monitor_position_memory`) live in `DisplayDraft` and are written to
+`native_display_settings_v1` by the existing Save button. Nine new catalogue keys in all four
+languages; `persists_native_display_and_letterhead_settings` checks the round trip.
+
+**Dashboard — pulsing low-stock dot (`crates/ui/src/dashboard.rs`).** The rose dot of the
+"below minimum" KPI footer pulses like `animate-ping`: the solid dot stays and a ring grows out of
+it while it fades, one cycle per second, with a follow-up repaint every 40 ms. At the whole-second
+snapshot time the first phase equals the old static ring, so the goldens stay unchanged. Test
+`the_low_stock_dot_pulses_with_the_frame_clock` checks the solid dot and the moving, fading ring.
+
+**Stale gaps corrected.** The module table in `docs/feature-status.md` listed work as missing that
+the code already has: palette group headings (round 133), App Store category chips / detail window /
+equal card heights, "An Kunden vergeben" from invoice positions (round 138), and the monitor layout.
+Restaurant split: `RestaurantModule.tsx:1234-1236` shows only the amount per person for N people,
+not per-person line items; the Rust till computes the same, so `TODO.md` now records that and keeps
+only the printer/TSE hardware gap.
+
+Full run: `cargo fmt --all` 0, clippy core 0, core 529 ok, clippy core+ui (`dialogs`) 0, ui 642 ok,
+clippy web wasm32 0, app tests 84 ok.
+
+## Round 148 — service positions, letterhead in every invoice renderer, therapy collective invoice (2026-12-15)
+
+**Support work items.** A ticket now carries service positions like the reference
+`SupportServicesModule.tsx`: title, note, flat-rate amount, completed flag with completion time,
+document-only mode and attachments. The store keeps them in `support_work_items` and
+`support_work_attachments` (schema v27, both cascade with the ticket); attachments keep the file
+bytes as a BLOB and the category (`pdf`, `image`, `document`, `other`) from the extension. The
+detail view shows a card with the progress badge, the flat-rate total, filter chips
+(all/open/completed), a checkbox per position, edit and delete actions, the attachment names and an
+editor dialog with a native file picker. The ticket PDF prints the positions with `[x]`/`[ ]`, the
+notes, the attachment names and the total. Tests:
+`work_items_round_trip_with_their_attachments_and_totals`,
+`completing_a_work_item_sets_and_clears_the_completion_time`,
+`deleting_a_ticket_removes_its_work_items_and_attachments`,
+`a_work_item_needs_a_title_or_an_attachment_and_no_negative_price`,
+`work_items_are_added_completed_edited_and_deleted`.
+
+**Letterhead in every invoice renderer.** PDF and DOCX already printed the legal lines from
+`native_letterhead_settings_v1`. The HTML print view now prints the same lines in the legal footer
+instead of only the register entry, and the support ticket PDF prints them above the company footer.
+Test `builtin_din5008_html_matches_ts_structure_and_recipient_fields` checks the HTML output.
+
+**Therapy collective invoice.** `TherapieState::create_collective_invoice` writes one draft invoice
+with one line per open session, resolves the contact by name or email (and creates it from the client
+data when missing), links every session to the invoice and reports `therapie_error_nothing_open` when
+nothing is left. Test `creates_one_collective_invoice_for_all_open_sessions`.
+
+Full run: `cargo fmt --all` 0, clippy core 0, core 533 ok, clippy core+ui (`dialogs`) 0, ui 645 ok,
+clippy web wasm32 0, app tests 84 ok.

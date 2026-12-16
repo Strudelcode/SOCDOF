@@ -870,6 +870,13 @@ fn draw_first_page_header(
         page.line(left, geometry.y(geometry.return_line_top + 1.0), right, 0.4);
     }
 
+    // Letterhead footer: managing director, register, chamber, profession and the own footer lines
+    // from the settings. It sits in the free strip above the address field, right aligned, and only
+    // lines that hold a value are printed.
+    for (index, line) in company.letterhead_lines.iter().take(5).enumerate() {
+        page.text_right(right, geometry.y(42.0 - index as f64 * 3.6), 7.0, line);
+    }
+
     // Address field.
     let mut address_lines: Vec<String> = vec![recipient.display_name()];
     if let Some(street) = recipient
@@ -903,11 +910,15 @@ fn draw_first_page_header(
     }
 
     // Information block: date and reference numbers on the right.
-    let info_lines = [
+    let mut info_lines = vec![
         format!("Rechnungsnummer: {}", invoice.number),
         format!("Rechnungsdatum: {}", format_date(invoice.issued_at)),
         format!("Fällig am: {}", format_date(invoice.due_at)),
     ];
+    // A marketplace order says so on the document; a direct sale needs no extra line.
+    if let Some(label) = channel_label(invoice.channel) {
+        info_lines.push(format!("Kanal: {label}"));
+    }
     let mut info_y = geometry.info_top;
     for line in info_lines {
         page.text_right(right, geometry.y(info_y), 9.0, &line);
@@ -941,6 +952,16 @@ fn draw_first_page_header(
             10.0,
             line,
         );
+    }
+}
+
+/// German label of a non-direct sales channel, `None` for a direct sale.
+fn channel_label(channel: crate::domain::invoice::InvoiceChannel) -> Option<&'static str> {
+    match channel {
+        crate::domain::invoice::InvoiceChannel::Own => None,
+        crate::domain::invoice::InvoiceChannel::Amazon => Some("Amazon"),
+        crate::domain::invoice::InvoiceChannel::Ebay => Some("eBay"),
+        crate::domain::invoice::InvoiceChannel::Shop => Some("Webshop"),
     }
 }
 
@@ -1071,10 +1092,13 @@ fn draw_footer(
     let left = geometry.text_left();
     let right = geometry.text_right();
     let footer_top = geometry.footer_top();
+    // Same values as the settings: name, address and contact from the company profile.
     let footer = [
         company.name.clone(),
         company.street.clone(),
         company.zip_city.clone(),
+        company.email.clone(),
+        company.phone.clone(),
     ]
     .into_iter()
     .filter(|part| !part.trim().is_empty())
@@ -1415,6 +1439,7 @@ mod tests {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: vec![
                 InvoiceLine {
                     description: "Beratung".to_string(),
@@ -1422,6 +1447,7 @@ mod tests {
                     unit_price: Money::from_cents(8_000),
                     tax_rate_bp: 1900,
                     discount_bp: 0,
+                    product_id: None,
                 },
                 InvoiceLine {
                     description: "Material".to_string(),
@@ -1429,6 +1455,7 @@ mod tests {
                     unit_price: Money::from_cents(1_250),
                     tax_rate_bp: 1900,
                     discount_bp: 0,
+                    product_id: None,
                 },
             ],
         }
@@ -1443,6 +1470,7 @@ mod tests {
                 unit_price: Money::from_cents(1_000),
                 tax_rate_bp: 1900,
                 discount_bp: 0,
+                product_id: None,
             })
             .collect();
         invoice
@@ -1527,6 +1555,69 @@ mod tests {
         assert_eq!(geometry.paginate(60).len(), 3);
         let total: usize = geometry.paginate(60).iter().map(|(s, e)| e - s).sum();
         assert_eq!(total, 60, "no row is lost or duplicated");
+    }
+
+    #[test]
+    fn the_letterhead_lines_of_the_settings_reach_the_first_page() {
+        let mut company = sample_company();
+        company.letterhead_lines = vec![
+            "Geschäftsführer: Anna Muster".to_string(),
+            "Handelsregister: HRB 4711".to_string(),
+            "Kammer: Handelskammer Bozen".to_string(),
+            "Berufsbezeichnung: Steuerberaterin".to_string(),
+            "Amtsgericht Bozen · USt 123".to_string(),
+        ];
+        let bytes = render_invoice_pdf(&sample_invoice(), &sample_recipient(), &company);
+        let placed = placed_text(&bytes);
+
+        let first = find(&placed, "Geschäftsführer: Anna Muster");
+        assert!(close(first.y, 42.0), "{}", first.y);
+        let second = find(&placed, "Handelsregister: HRB 4711");
+        assert!(close(second.y, 38.4), "{}", second.y);
+        let fifth = find(&placed, "Amtsgericht Bozen");
+        assert!(close(fifth.y, 27.6), "{}", fifth.y);
+
+        // An empty letterhead prints nothing extra.
+        let plain = placed_text(&render_invoice_pdf(
+            &sample_invoice(),
+            &sample_recipient(),
+            &sample_company(),
+        ));
+        assert!(plain
+            .iter()
+            .all(|entry| !entry.text.contains("Geschäftsführer")));
+    }
+
+    #[test]
+    fn a_marketplace_order_names_its_channel_and_the_footer_holds_the_contact() {
+        let geometry = LetterGeometry::form_b();
+        let mut invoice = sample_invoice();
+        invoice.channel = crate::domain::invoice::InvoiceChannel::Amazon;
+        let bytes = render_invoice_pdf(&invoice, &sample_recipient(), &sample_company());
+        let placed = placed_text(&bytes);
+
+        let channel = find(&placed, "Kanal: Amazon");
+        assert!(close(channel.y, geometry.info_top + 13.2), "{}", channel.y);
+
+        // Name, address, mail and phone come from the company profile, not from a placeholder.
+        let footer = placed
+            .iter()
+            .find(|entry| entry.text.contains("rechnung@example.com"))
+            .expect("contact in the footer");
+        assert!(
+            footer.text.contains("Müller & Söhne GmbH"),
+            "{}",
+            footer.text
+        );
+        assert!(footer.text.contains("+39 0471 123456"), "{}", footer.text);
+
+        // A direct sale stays silent about the channel.
+        let direct = placed_text(&render_invoice_pdf(
+            &sample_invoice(),
+            &sample_recipient(),
+            &sample_company(),
+        ));
+        assert!(direct.iter().all(|entry| !entry.text.contains("Kanal:")));
     }
 
     #[test]

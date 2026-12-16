@@ -9,9 +9,10 @@
 //! key figures of the client, the session history with the amount of every session, and books new
 //! sessions. Linking puts every still open session of the client on one invoice by number.
 
-use egui::{Context, RichText};
+use egui::{Context, RichText, Vec2};
 use socdof_core::document_layout;
-use socdof_core::domain::invoice::Invoice;
+use socdof_core::domain::contact::{Contact, ContactKind};
+use socdof_core::domain::invoice::{Invoice, InvoiceLine, InvoiceStatus};
 use socdof_core::domain::therapy::{
     self, TherapyClient, TherapySession, TherapySummary, TherapyTrip,
 };
@@ -704,6 +705,96 @@ impl TherapieState {
         Ok(())
     }
 
+    /// Creates one draft invoice for every open session of the client and links them to it.
+    ///
+    /// The reference billing tab calls this the collective invoice: one document with one line per
+    /// open session, so a month of treatment is billed in one step instead of one invoice per
+    /// session. A missing contact is created from the client data, because an invoice needs one.
+    pub fn create_collective_invoice(
+        &mut self,
+        store: &Store,
+        now: i64,
+    ) -> socdof_core::CoreResult<Option<Uuid>> {
+        let Some(client) = self.current().cloned() else {
+            return Ok(None);
+        };
+        let open: Vec<TherapySession> = self
+            .sessions
+            .iter()
+            .filter(|session| !session.is_billed())
+            .cloned()
+            .collect();
+        if open.is_empty() {
+            self.error = Some("therapie_error_nothing_open");
+            self.status = None;
+            return Ok(None);
+        }
+
+        let contacts = store.list_contacts()?;
+        let contact = contacts
+            .iter()
+            .find(|contact| {
+                contact.display_name() == client.name
+                    || (!client.email.trim().is_empty()
+                        && contact.email.as_deref() == Some(client.email.trim()))
+            })
+            .cloned();
+        let contact = match contact {
+            Some(contact) => contact,
+            None => {
+                let mut contact = Contact::new(ContactKind::Person, now);
+                contact.name = Some(client.name.clone());
+                contact.email = (!client.email.trim().is_empty()).then(|| client.email.clone());
+                contact.phone = (!client.phone.trim().is_empty()).then(|| client.phone.clone());
+                store.insert_contact(&contact)?;
+                contact
+            }
+        };
+
+        let count = store.invoice_count().unwrap_or(0) + 1;
+        let invoice_id = Uuid::new_v4();
+        let lines = open
+            .iter()
+            .map(|session| InvoiceLine {
+                description: format!(
+                    "{} · {}",
+                    format_date(session.started_at),
+                    if session.notes.trim().is_empty() {
+                        client.name.as_str()
+                    } else {
+                        session.notes.trim()
+                    }
+                ),
+                quantity_milli: 1_000,
+                unit_price: therapy::session_amount(session, &client),
+                tax_rate_bp: 0,
+                discount_bp: 0,
+                product_id: None,
+            })
+            .collect();
+        let invoice = Invoice {
+            id: invoice_id,
+            number: format!("PRAXIS-{count:04}"),
+            contact_id: contact.id,
+            status: InvoiceStatus::Draft,
+            issued_at: now,
+            due_at: now + 14 * DAY_MS,
+            currency_symbol: CURRENCY.to_string(),
+            note: Some(client.name.clone()),
+            tax_total_override_cents: None,
+            subject: Some(client.name.clone()),
+            sdi: Default::default(),
+            channel: Default::default(),
+            lines,
+        };
+        store.insert_invoice(&invoice)?;
+        store.link_therapy_sessions(client.id, invoice.id, now)?;
+        self.load_sessions(store)?;
+        self.error = None;
+        self.status = Some("therapie_collective_created");
+        Ok(Some(invoice_id))
+    }
+
     /// Reloads the module state before it is shown, as the desktop does when an app is launched.
     pub fn reset_for_open(&mut self, store: &Store) -> socdof_core::CoreResult<()> {
         self.back = false;
@@ -750,6 +841,11 @@ fn validation_key(code: &str) -> &'static str {
 
 fn money(value: Money) -> String {
     value.format_localized(CURRENCY)
+}
+
+/// Read-only decimal with the German comma, like the money formatter.
+fn decimal(value: f64, digits: usize) -> String {
+    format!("{value:.digits$}").replace('.', ",")
 }
 
 /// Seeds two clients and four sessions for the gallery and the golden snapshots.
@@ -880,7 +976,7 @@ fn mileage_view(
             &mut columns[0],
             theme,
             texts.get("therapie_mileage_total_distance"),
-            &format!("{:.1} km", total_km_milli as f64 / 1000.0),
+            &format!("{} km", decimal(total_km_milli as f64 / 1000.0, 1)),
         );
         kpi(
             &mut columns[1],
@@ -1074,15 +1170,15 @@ fn mileage_view(
                         ui.label(format!("{} → {}", trip.departure, trip.destination));
                         ui.label(&trip.purpose);
                         ui.label(format!(
-                            "{:.1} → {:.1}",
-                            trip.start_km_milli as f64 / 1000.0,
-                            trip.end_km_milli as f64 / 1000.0
+                            "{} → {}",
+                            decimal(trip.start_km_milli as f64 / 1000.0, 1),
+                            decimal(trip.end_km_milli as f64 / 1000.0, 1)
                         ));
                         ui.label(format!(
-                            "{:.1} km",
-                            trip.distance_km_milli() as f64 / 1000.0
+                            "{} km",
+                            decimal(trip.distance_km_milli() as f64 / 1000.0, 1)
                         ));
-                        ui.label(format!("{:.2}", trip.rate_cents_per_km as f64 / 100.0));
+                        ui.label(decimal(trip.rate_cents_per_km as f64 / 100.0, 2));
                         ui.label(money(trip.reimbursement()));
                         ui.horizontal(|ui| {
                             if button(
@@ -1535,6 +1631,9 @@ fn list_view(
                 ui.add_space(4.0);
             }
         } else {
+            // A grid sizes itself to its columns, which left the client table as a small card in
+            // the corner of the page; the table spans the panel like every other list.
+            ui.set_min_width(ui.available_width());
             egui::Grid::new("socdof-therapie-table")
                 .num_columns(4)
                 .spacing(egui::vec2(16.0, 8.0))
@@ -1626,11 +1725,14 @@ fn detail_view(
         ("therapie_kpi_sessions", summary.sessions.to_string()),
         (
             "therapie_kpi_hours",
-            format!("{:.2} h", summary.minutes as f64 / 60.0),
+            format!("{} h", decimal(summary.minutes as f64 / 60.0, 2)),
         ),
         (
             "therapie_kpi_kilometers",
-            format!("{:.1} km", summary.kilometers_milli as f64 / 1000.0),
+            format!(
+                "{} km",
+                decimal(summary.kilometers_milli as f64 / 1000.0, 1)
+            ),
         ),
         ("therapie_kpi_open", money(summary.open)),
     ];
@@ -1651,13 +1753,16 @@ fn detail_view(
                 &mut columns[1],
                 theme,
                 texts.get("therapie_kpi_hours"),
-                &format!("{:.2} h", summary.minutes as f64 / 60.0),
+                &format!("{} h", decimal(summary.minutes as f64 / 60.0, 2)),
             );
             kpi(
                 &mut columns[2],
                 theme,
                 texts.get("therapie_kpi_kilometers"),
-                &format!("{:.1} km", summary.kilometers_milli as f64 / 1000.0),
+                &format!(
+                    "{} km",
+                    decimal(summary.kilometers_milli as f64 / 1000.0, 1)
+                ),
             );
             kpi(
                 &mut columns[3],
@@ -1718,6 +1823,9 @@ fn detail_view(
 
     ui.add_space(12.0);
     card(ui, theme, |ui| {
+        // The sessions grid widens the content of this card past the card edge, so the card width is
+        // measured once here and every field row below is laid out inside that width.
+        let form_width = ui.available_width();
         ui.label(
             RichText::new(texts.get("therapie_sessions_title"))
                 .size(FONT_TITLE)
@@ -1739,7 +1847,7 @@ fn detail_view(
                     ui.label(RichText::new(format_date(session.started_at)).strong());
                     ui.horizontal_wrapped(|ui| {
                         ui.label(format!("{} min", session.minutes));
-                        ui.label(format!("{:.1} km", session.kilometers()));
+                        ui.label(format!("{} km", decimal(session.kilometers(), 1)));
                         ui.label(money(therapy::session_amount(session, &client)));
                         if session.is_billed() {
                             badge(ui, theme, texts.get("therapie_billed_badge"), Tone::Success);
@@ -1790,10 +1898,13 @@ fn detail_view(
                             );
                         }
                         ui.end_row();
+                        // The note column takes the rest of the card width, so the action buttons of
+                        // the row stay inside the card.
+                        let note_width = (form_width - 430.0).max(120.0);
                         for session in &sessions {
                             ui.label(format_date(session.started_at));
                             ui.label(session.minutes.to_string());
-                            ui.label(format!("{:.1}", session.kilometers()));
+                            ui.label(decimal(session.kilometers(), 1));
                             ui.horizontal(|ui| {
                                 ui.label(money(therapy::session_amount(session, &client)));
                                 if session.is_billed() {
@@ -1816,7 +1927,13 @@ fn detail_view(
                                 }
                             });
                             ui.horizontal(|ui| {
-                                ui.label(&session.notes);
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(note_width, 18.0),
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.add(egui::Label::new(&session.notes).wrap(true));
+                                    },
+                                );
                                 if !session.is_billed()
                                     && button(
                                         ui,
@@ -1902,26 +2019,35 @@ fn detail_view(
                 None,
             );
         } else {
-            ui.horizontal(|ui| {
-                text_field(
-                    ui,
-                    theme,
-                    focus,
-                    &mut state.session_date,
-                    texts.get("therapie_session_date"),
-                    "YYYY-MM-DD",
-                    None,
-                );
-                text_field(
-                    ui,
-                    theme,
-                    focus,
-                    &mut state.session_time,
-                    texts.get("therapie_session_time"),
-                    "HH:MM",
-                    None,
-                );
-            });
+            // Two equal columns: a `text_field` fills the width it is given, so the first field
+            // in a plain row left the time field one character wide. The row is bound to the card
+            // width measured above, because the session grid widens the available width.
+            ui.allocate_ui_with_layout(
+                Vec2::new(form_width, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.columns(2, |columns| {
+                        text_field(
+                            &mut columns[0],
+                            theme,
+                            focus,
+                            &mut state.session_date,
+                            texts.get("therapie_session_date"),
+                            "YYYY-MM-DD",
+                            None,
+                        );
+                        text_field(
+                            &mut columns[1],
+                            theme,
+                            focus,
+                            &mut state.session_time,
+                            texts.get("therapie_session_time"),
+                            "HH:MM",
+                            None,
+                        );
+                    })
+                },
+            );
         }
         text_field(
             ui,
@@ -2024,6 +2150,19 @@ fn detail_view(
             link = true;
         }
         if link && state.link_invoice(store, now).is_err() {
+            state.error = Some("therapie_error_invoice");
+        }
+        ui.add_space(8.0);
+        if button(
+            ui,
+            theme,
+            focus,
+            texts.get("therapie_collective_invoice"),
+            ButtonVariant::Primary,
+        )
+        .activated
+            && state.create_collective_invoice(store, now).is_err()
+        {
             state.error = Some("therapie_error_invoice");
         }
     });
@@ -2390,6 +2529,45 @@ mod tests {
     }
 
     #[test]
+    fn creates_one_collective_invoice_for_all_open_sessions() {
+        let (store, mut state, _texts) = seeded();
+        let client_id = state.clients[0].id;
+        state.select(&store, client_id).expect("select");
+        let open_count = state
+            .sessions
+            .iter()
+            .filter(|session| !session.is_billed())
+            .count();
+        assert!(open_count > 0);
+
+        let invoice_id = state
+            .create_collective_invoice(&store, SAMPLE_NOW_MS)
+            .expect("invoice")
+            .expect("created");
+        let invoice = store
+            .list_invoices()
+            .expect("invoices")
+            .into_iter()
+            .find(|invoice| invoice.id == invoice_id)
+            .expect("stored invoice");
+        assert_eq!(invoice.lines.len(), open_count);
+        assert!(invoice.number.starts_with("PRAXIS-"));
+        assert_eq!(state.status, Some("therapie_collective_created"));
+        assert!(state.sessions.iter().all(|session| session.is_billed()));
+        assert!(state
+            .linked_invoices
+            .iter()
+            .any(|linked| linked.id == invoice_id));
+
+        // A second click has nothing left to bill and reports it instead of writing an empty invoice.
+        assert!(state
+            .create_collective_invoice(&store, SAMPLE_NOW_MS)
+            .expect("lookup")
+            .is_none());
+        assert_eq!(state.error, Some("therapie_error_nothing_open"));
+    }
+
+    #[test]
     fn links_the_open_sessions_to_an_invoice() {
         let (store, mut state, _texts) = seeded();
         let id = state.clients[0].id;
@@ -2439,12 +2617,14 @@ mod tests {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Therapiesitzung".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(8_000),
                 tax_rate_bp: 0,
                 discount_bp: 0,
+                product_id: None,
             }],
         };
         store.insert_invoice(&invoice).expect("insert invoice");

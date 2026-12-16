@@ -35,6 +35,9 @@ pub struct FocusState {
     overlay: Option<Overlay>,
     collecting_overlay: bool,
     measuring: bool,
+    /// Whether the focus came from a mouse click. A clicked control already shows its selected
+    /// state (accent border, check mark, filled tab), so the ring around it read as a second frame.
+    pointer: bool,
     press: bool,
     enter: bool,
     escape: bool,
@@ -92,6 +95,7 @@ impl FocusState {
             });
         });
         if let Some(backwards) = shift {
+            self.pointer = false;
             self.move_focus(backwards);
             ctx.request_repaint();
         }
@@ -140,12 +144,45 @@ impl FocusState {
     }
 
     /// Moves the focus, for example after a click on a control.
+    ///
+    /// The ring stays hidden: a click is not keyboard navigation, and the control it lands on
+    /// shows its own hover and selected styling.
     pub fn set_focus(&mut self, id: Option<Id>) {
+        self.pointer = true;
         self.focused = id;
+    }
+
+    /// Moves the focus from the keyboard and keeps the ring visible.
+    pub fn set_focus_from_keyboard(&mut self, id: Option<Id>) {
+        self.pointer = false;
+        self.focused = id;
+    }
+
+    /// Whether the focus ring may be painted for the current focus.
+    ///
+    /// Only keyboard focus draws it. Mouse users get the hover and selected styling of the control
+    /// instead of a second outline around an already highlighted button.
+    pub fn ring_visible(&self) -> bool {
+        !self.pointer
+    }
+
+    /// Paints the focus ring, but only for keyboard focus.
+    pub fn ring(&self, ui: &Ui, theme: &Theme, rect: Rect) {
+        if self.ring_visible() {
+            focus_ring(ui, theme, rect);
+        }
+    }
+
+    /// Paints the focus ring with the control's own corner radius, but only for keyboard focus.
+    pub fn ring_round(&self, ui: &Ui, theme: &Theme, rect: Rect, radius: f32) {
+        if self.ring_visible() {
+            focus_ring_round(ui, theme, rect, radius);
+        }
     }
 
     /// Focuses the first control of the last frame, used by the snapshot capture.
     pub fn focus_first(&mut self) {
+        self.pointer = false;
         let list = if self.previous.is_empty() {
             self.order.clone()
         } else {
@@ -374,6 +411,32 @@ mod tests {
         focus.close_overlay();
         assert_eq!(focus.focused(), Some(trigger));
         assert!(!focus.is_overlay_open());
+    }
+
+    #[test]
+    fn the_ring_shows_only_after_keyboard_focus() {
+        let ctx = crate::theme::headless_context();
+        let mut focus = FocusState::default();
+        let ids = [Id::new("a"), Id::new("b")];
+        frame(&ctx, &mut focus, Vec::new(), &ids);
+
+        // A click lands on a control that already shows its selected state; a ring around it read
+        // as a second frame, so the pointer focus keeps it hidden.
+        focus.set_focus(Some(ids[0]));
+        assert!(!focus.ring_visible());
+
+        // Tab is keyboard navigation and shows the ring again.
+        frame(
+            &ctx,
+            &mut focus,
+            vec![key_event(Key::Tab, Modifiers::NONE)],
+            &ids,
+        );
+        assert!(focus.ring_visible());
+
+        // The next click hides it again.
+        focus.set_focus(Some(ids[1]));
+        assert!(!focus.ring_visible());
     }
 
     #[test]

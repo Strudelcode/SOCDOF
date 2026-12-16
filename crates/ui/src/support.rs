@@ -14,10 +14,14 @@ use socdof_core::csv::write_csv;
 use socdof_core::date::format_iso8601;
 use socdof_core::domain::contact::Contact;
 use socdof_core::domain::invoice::{Invoice, InvoiceLine, InvoiceStatus};
-use socdof_core::domain::support::{SupportTicket, TicketPriority, TicketStatus, TimeEntry};
+use socdof_core::domain::settings::{CompanyProfile, Language};
+use socdof_core::domain::support::{
+    SupportTicket, SupportWorkAttachment, SupportWorkItem, TicketPriority, TicketStatus, TimeEntry,
+};
+use socdof_core::letterhead::Letterhead;
 use socdof_core::mobile_sync::{self, DEFAULT_HOURLY_RATE_CENTS};
 use socdof_core::money::Money;
-use socdof_core::pdf::writer::{mm, Document, PAGE_HEIGHT_MM};
+use socdof_core::pdf::writer::{mm, text_width, Document, Page, PAGE_HEIGHT_MM};
 use socdof_core::store::Store;
 use uuid::Uuid;
 
@@ -77,6 +81,29 @@ impl SupportView {
             SupportView::List => "support_title",
             SupportView::Detail => "support_detail_title",
             SupportView::Form => "support_form_title",
+        }
+    }
+}
+
+/// Filter chips above the service positions of a ticket.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WorkItemFilter {
+    /// Every position.
+    #[default]
+    All,
+    /// Positions that are not done yet.
+    Open,
+    /// Completed positions.
+    Completed,
+}
+
+impl WorkItemFilter {
+    /// Catalogue key of the chip label.
+    pub fn label_key(self) -> &'static str {
+        match self {
+            WorkItemFilter::All => "support_work_items_filter_all",
+            WorkItemFilter::Open => "support_work_items_filter_open",
+            WorkItemFilter::Completed => "support_work_items_filter_completed",
         }
     }
 }
@@ -236,6 +263,26 @@ pub struct SupportState {
     pub back: bool,
     /// Time entries of the selected ticket.
     pub entries: Vec<TimeEntry>,
+    /// Service positions of the selected ticket.
+    pub work_items: Vec<SupportWorkItem>,
+    /// Filter chip above the service positions.
+    pub work_item_filter: WorkItemFilter,
+    /// Whether the service-position editor is open.
+    pub work_item_open: bool,
+    /// Position being edited; empty while a new one is written.
+    pub work_item_edit: Option<Uuid>,
+    /// Title in the editor.
+    pub work_item_title: String,
+    /// Notes in the editor.
+    pub work_item_description: String,
+    /// Flat-rate amount in the editor, as typed.
+    pub work_item_price: String,
+    /// Completed flag in the editor.
+    pub work_item_completed: bool,
+    /// Document-only flag in the editor.
+    pub work_item_document_only: bool,
+    /// Attachments staged in the editor.
+    pub work_item_attachments: Vec<SupportWorkAttachment>,
     /// Minutes of the time entry being written, as typed.
     pub entry_minutes: String,
     /// Description of the time entry being written.
@@ -293,6 +340,7 @@ impl SupportState {
         self.loaded_status_filter = self.status_filter;
         self.reload = false;
         self.load_entries(store)?;
+        self.load_work_items(store)?;
         Ok(())
     }
 
@@ -303,6 +351,174 @@ impl SupportState {
             None => Vec::new(),
         };
         Ok(())
+    }
+
+    /// Reloads the service positions of the selected ticket.
+    fn load_work_items(&mut self, store: &Store) -> socdof_core::CoreResult<()> {
+        self.work_items = match self.selected {
+            Some(id) => store.support_work_items(id)?,
+            None => Vec::new(),
+        };
+        Ok(())
+    }
+
+    /// Sum of the flat-rate amounts of the selected ticket in cents.
+    pub fn work_item_total_cents(&self) -> i64 {
+        SupportWorkItem::total_cents(&self.work_items)
+    }
+
+    /// Opens the editor for a new service position.
+    pub fn start_new_work_item(&mut self) {
+        self.work_item_edit = None;
+        self.work_item_title.clear();
+        self.work_item_description.clear();
+        self.work_item_price.clear();
+        self.work_item_completed = false;
+        self.work_item_document_only = false;
+        self.work_item_attachments.clear();
+        self.work_item_open = true;
+    }
+
+    /// Opens the editor with an existing service position.
+    pub fn start_edit_work_item(&mut self, id: Uuid) {
+        let Some(item) = self.work_items.iter().find(|item| item.id == id).cloned() else {
+            return;
+        };
+        self.work_item_edit = Some(id);
+        self.work_item_title = item.title;
+        self.work_item_description = item.description;
+        self.work_item_price = if item.price_cents > 0 {
+            format_money_plain(item.price_cents)
+        } else {
+            String::new()
+        };
+        self.work_item_completed = item.is_completed;
+        self.work_item_document_only = item.is_document_only;
+        self.work_item_attachments = item.attachments;
+        self.work_item_open = true;
+    }
+
+    /// Writes the service position of the editor.
+    pub fn save_work_item(&mut self, store: &Store, now: i64) -> socdof_core::CoreResult<()> {
+        let Some(ticket_id) = self.selected else {
+            return Ok(());
+        };
+        let title = self.work_item_title.trim().to_string();
+        if title.is_empty() && self.work_item_attachments.is_empty() {
+            self.error = Some("support_work_item_error_title");
+            self.status = None;
+            return Ok(());
+        }
+        let price_cents = match parse_price_cents(&self.work_item_price) {
+            Some(cents) => cents,
+            None => {
+                self.error = Some("support_work_item_error_price");
+                self.status = None;
+                return Ok(());
+            }
+        };
+        let title = if title.is_empty() {
+            self.work_item_attachments
+                .first()
+                .map(|attachment| attachment.name.clone())
+                .unwrap_or_else(|| "Service-Position".to_string())
+        } else {
+            title
+        };
+
+        let mut item = match self.work_item_edit {
+            Some(id) => self
+                .work_items
+                .iter()
+                .find(|item| item.id == id)
+                .cloned()
+                .unwrap_or_else(|| new_work_item(ticket_id, now)),
+            None => new_work_item(ticket_id, now),
+        };
+        item.title = title;
+        item.description = if self.work_item_document_only {
+            String::new()
+        } else {
+            self.work_item_description.trim().to_string()
+        };
+        item.price_cents = price_cents;
+        item.is_document_only = self.work_item_document_only;
+        if self.work_item_completed && !item.is_completed {
+            item.completed_at = Some(now);
+        } else if !self.work_item_completed {
+            item.completed_at = None;
+        }
+        item.is_completed = self.work_item_completed;
+        item.updated_at = now;
+
+        if self.work_item_edit.is_some() {
+            store.update_support_work_item(&item)?;
+            store.clear_support_work_attachments(item.id)?;
+        } else {
+            store.insert_support_work_item(&item)?;
+        }
+        for attachment in &self.work_item_attachments {
+            store.insert_support_work_attachment(item.id, attachment)?;
+        }
+
+        self.work_item_open = false;
+        self.work_item_edit = None;
+        self.error = None;
+        self.status = Some("support_work_item_saved");
+        self.load_work_items(store)?;
+        Ok(())
+    }
+
+    /// Marks one service position done or open again.
+    pub fn toggle_work_item(
+        &mut self,
+        store: &Store,
+        id: Uuid,
+        now: i64,
+    ) -> socdof_core::CoreResult<()> {
+        let Some(item) = self.work_items.iter().find(|item| item.id == id) else {
+            return Ok(());
+        };
+        store.set_support_work_item_completed(id, !item.is_completed, now)?;
+        self.error = None;
+        self.status = Some("support_work_item_saved");
+        self.load_work_items(store)?;
+        Ok(())
+    }
+
+    /// Removes one service position.
+    pub fn delete_work_item(&mut self, store: &Store, id: Uuid) -> socdof_core::CoreResult<()> {
+        store.delete_support_work_item(id)?;
+        self.error = None;
+        self.status = Some("support_work_item_deleted");
+        self.load_work_items(store)?;
+        Ok(())
+    }
+
+    /// Stages one attachment in the editor.
+    pub fn add_work_item_attachment(
+        &mut self,
+        name: String,
+        mime: String,
+        category: String,
+        data: Vec<u8>,
+        now: i64,
+    ) {
+        let size_bytes = data.len() as i64;
+        self.work_item_attachments.push(SupportWorkAttachment {
+            id: Uuid::new_v4(),
+            name,
+            mime,
+            size_bytes,
+            category,
+            data,
+            created_at: now,
+        });
+    }
+
+    /// Removes one staged attachment.
+    pub fn remove_work_item_attachment(&mut self, id: Uuid) {
+        self.work_item_attachments.retain(|item| item.id != id);
     }
 
     /// Total tracked minutes of the selected ticket.
@@ -330,6 +546,7 @@ impl SupportState {
         self.selected = Some(id);
         self.view = SupportView::Detail;
         self.entries.clear();
+        self.work_items.clear();
         self.error = None;
         self.status = None;
         self.reload = true;
@@ -426,6 +643,7 @@ impl SupportState {
         self.view = SupportView::List;
         self.confirm_delete = false;
         self.entries.clear();
+        self.work_items.clear();
         self.error = None;
         self.status = Some("support_deleted");
         self.reload = true;
@@ -488,6 +706,7 @@ impl SupportState {
         &mut self,
         store: &Store,
         now: i64,
+        texts: &UiTexts,
     ) -> socdof_core::CoreResult<Option<Uuid>> {
         let Some(ticket) = self.current().cloned() else {
             return Ok(None);
@@ -520,12 +739,14 @@ impl SupportState {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: vec![InvoiceLine {
-                description: format!("{} ({})", ticket.subject, hours_label(total_minutes)),
+                description: format!("{} ({})", ticket.subject, hours_label(texts, total_minutes)),
                 quantity_milli,
                 unit_price: Money::from_cents(DEFAULT_HOURLY_RATE_CENTS),
                 tax_rate_bp: SUPPORT_INVOICE_TAX_RATE_BP,
                 discount_bp: 0,
+                product_id: None,
             }],
         };
         store.insert_invoice(&invoice)?;
@@ -687,9 +908,67 @@ fn validation_key(code: &str) -> &'static str {
     }
 }
 
-/// Formats a duration the way the time panel shows it.
-pub fn hours_label(minutes: i64) -> String {
-    format!("{:.2} h", minutes as f64 / 60.0)
+fn new_work_item(ticket_id: Uuid, now: i64) -> SupportWorkItem {
+    SupportWorkItem {
+        id: Uuid::new_v4(),
+        ticket_id,
+        title: String::new(),
+        description: String::new(),
+        price_cents: 0,
+        is_completed: false,
+        completed_at: None,
+        is_document_only: false,
+        attachments: Vec::new(),
+        created_at: now,
+        updated_at: now,
+    }
+}
+
+/// Parses a typed amount (`45`, `45,50`, `45.50`) into cents; empty means zero.
+fn parse_price_cents(value: &str) -> Option<i64> {
+    let text = value.trim().replace(',', ".");
+    if text.is_empty() {
+        return Some(0);
+    }
+    let amount: f64 = text.parse().ok()?;
+    if !amount.is_finite() || amount < 0.0 {
+        return None;
+    }
+    Some((amount * 100.0).round() as i64)
+}
+
+/// Formats cents without a currency symbol, with a comma decimal separator.
+fn format_money_plain(cents: i64) -> String {
+    format!("{},{:02}", cents / 100, (cents % 100).abs())
+}
+
+/// Picks the attachment category from the file extension, like `determineAssetCategory`.
+#[cfg(feature = "dialogs")]
+fn attachment_category(name: &str) -> &'static str {
+    let extension = name
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_lowercase())
+        .unwrap_or_default();
+    match extension.as_str() {
+        "pdf" => "pdf",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" => "image",
+        "doc" | "docx" | "odt" | "txt" | "rtf" | "xls" | "xlsx" | "ods" | "csv" => "document",
+        _ => "other",
+    }
+}
+
+/// Formats a duration the way the time panel shows it, in the language of the interface.
+///
+/// `ReportsModule.tsx` and `SupportServicesModule.tsx` both format with `toLocaleString`, so a
+/// German screen prints `1,50 h` while English keeps the point.
+pub fn hours_label(texts: &UiTexts, minutes: i64) -> String {
+    let hours = format!("{:.2}", minutes as f64 / 60.0);
+    let hours = if texts.language() == Language::En {
+        hours
+    } else {
+        hours.replace('.', ",")
+    };
+    format!("{hours} h")
 }
 
 /// Builds a concise A4 PDF summary for one support ticket and its time entries.
@@ -697,75 +976,271 @@ pub fn ticket_pdf(
     ticket: &SupportTicket,
     customer: Option<&str>,
     entries: &[TimeEntry],
+    work_items: &[SupportWorkItem],
+    profile: &CompanyProfile,
+    letterhead: &Letterhead,
     texts: &UiTexts,
 ) -> Vec<u8> {
     let mut doc = Document::new(&ticket.subject);
-    let page = doc.page_mut();
     let left = mm(20.0);
     let mut y = mm(PAGE_HEIGHT_MM - 22.0);
-    page.text_bold(left, y, 16.0, texts.get("support_detail_title"));
-    y -= mm(8.0);
-    page.text_bold(left, y, 12.0, &ticket.subject);
-    y -= mm(6.0);
-    let status = texts.get(STATUS_KEYS[status_index(ticket.status)]);
-    let priority = texts.get(PRIORITY_KEYS[priority_index(ticket.priority)]);
-    page.text(
-        left,
-        y,
-        10.0,
-        &format!(
-            "{status} · {priority} · {}",
-            format_iso8601(ticket.created_at)
-        ),
-    );
-    if let Some(name) = customer {
+    {
+        let page = doc.page_mut();
+        // DIN 5008 fold and punch marks, toggleable in the letterhead settings like the
+        // `showFoldMarks` of the reference print modal.
+        if letterhead.show_fold_marks {
+            for (offset_mm, length_mm, grey) in [
+                (105.0, 3.0, 0.80_f64),
+                (148.5, 5.0, 0.65),
+                (210.0, 3.0, 0.80),
+            ] {
+                page.mark(
+                    mm(3.0),
+                    mm(PAGE_HEIGHT_MM - offset_mm),
+                    mm(3.0 + length_mm),
+                    grey,
+                );
+            }
+        }
+        // Company header of the reference report: name, address and contact line, closed by a
+        // rule above the ticket title.
+        const HEADER_GREY: [f64; 3] = [0.42, 0.45, 0.50];
+        let name = profile.name.trim();
+        let header_name = if name.is_empty() {
+            texts.get("support_default_company_service")
+        } else {
+            name
+        };
+        page.text_bold(left, y, 15.0, header_name);
         y -= mm(5.5);
+        let address = [profile.street.trim(), profile.zip_city.trim()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        if !address.is_empty() {
+            page.text_color(left, y, 9.0, &address, HEADER_GREY);
+            y -= mm(4.5);
+        }
+        let contact = [
+            (!profile.phone.trim().is_empty()).then(|| format!("Tel: {}", profile.phone.trim())),
+            (!profile.email.trim().is_empty()).then(|| format!("E-Mail: {}", profile.email.trim())),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" | ");
+        if !contact.is_empty() {
+            page.text_color(left, y, 8.5, &contact, HEADER_GREY);
+            y -= mm(4.5);
+        }
+        page.line(left, y, left + mm(170.0), 0.6);
+        y -= mm(9.0);
+        page.text_bold(left, y, 16.0, texts.get("support_detail_title"));
+        y -= mm(8.0);
+        page.text_bold(left, y, 12.0, &ticket.subject);
+        y -= mm(6.0);
+        let status = texts.get(STATUS_KEYS[status_index(ticket.status)]);
+        let priority = texts.get(PRIORITY_KEYS[priority_index(ticket.priority)]);
         page.text(
             left,
             y,
             10.0,
-            &format!("{}: {name}", texts.get("support_contact")),
-        );
-    }
-    if !ticket.description.trim().is_empty() {
-        y -= mm(7.0);
-        for line in ticket.description.lines().take(12) {
-            page.text(left, y, 9.5, line);
-            y -= mm(4.8);
-        }
-    }
-    y -= mm(6.0);
-    page.line(left, y, mm(190.0), 0.6);
-    y -= mm(6.0);
-    page.text_bold(left, y, 11.0, texts.get("support_time_title"));
-    y -= mm(5.5);
-    let mut total = 0_i64;
-    for entry in entries {
-        total += entry.minutes;
-        if y < mm(25.0) {
-            break;
-        }
-        page.text(
-            left,
-            y,
-            9.5,
             &format!(
-                "{} · {} · {}",
-                format_iso8601(entry.started_at),
-                hours_label(entry.minutes),
-                entry.description
+                "{status} · {priority} · {}",
+                format_iso8601(ticket.created_at)
             ),
         );
-        y -= mm(5.0);
+        if let Some(name) = customer {
+            y -= mm(5.5);
+            page.text(
+                left,
+                y,
+                10.0,
+                &format!("{}: {name}", texts.get("support_contact")),
+            );
+        }
+        if !ticket.description.trim().is_empty() {
+            y -= mm(7.0);
+            for line in ticket.description.lines().take(12) {
+                page.text(left, y, 9.5, line);
+                y -= mm(4.8);
+            }
+        }
+        if !work_items.is_empty() {
+            y -= mm(6.0);
+            page.line(left, y, mm(190.0), 0.6);
+            y -= mm(6.0);
+            page.text_bold(left, y, 11.0, texts.get("support_work_items_title"));
+            y -= mm(5.5);
+            for item in work_items {
+                if y < mm(25.0) {
+                    break;
+                }
+                let mark = if item.is_completed { "[x]" } else { "[ ]" };
+                page.text(left, y, 9.5, &format!("{mark} {}", item.title));
+                if item.price_cents > 0 {
+                    page.text_right(
+                        mm(190.0),
+                        y,
+                        9.5,
+                        &Money::from_cents(item.price_cents).format_localized(&profile.currency),
+                    );
+                }
+                y -= mm(5.0);
+                if !item.description.is_empty() {
+                    page.text_color(left + mm(5.0), y, 8.5, &item.description, HEADER_GREY);
+                    y -= mm(4.5);
+                }
+                if !item.attachments.is_empty() {
+                    let names = item
+                        .attachments
+                        .iter()
+                        .map(|attachment| attachment.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    page.text_color(
+                        left + mm(5.0),
+                        y,
+                        8.0,
+                        &format!("{}: {names}", texts.get("support_work_item_attachments")),
+                        HEADER_GREY,
+                    );
+                    y -= mm(4.5);
+                }
+            }
+            let total_cents = SupportWorkItem::total_cents(work_items);
+            if total_cents > 0 {
+                page.text_bold(
+                    left,
+                    y,
+                    10.0,
+                    &format!(
+                        "{}: {}",
+                        texts.get("support_work_items_total"),
+                        Money::from_cents(total_cents).format_localized(&profile.currency)
+                    ),
+                );
+                y -= mm(5.0);
+            }
+        }
+        y -= mm(6.0);
+        page.line(left, y, mm(190.0), 0.6);
+        y -= mm(6.0);
+        page.text_bold(left, y, 11.0, texts.get("support_time_title"));
+        y -= mm(5.5);
+        let mut total = 0_i64;
+        for entry in entries {
+            total += entry.minutes;
+            if y < mm(25.0) {
+                break;
+            }
+            page.text(
+                left,
+                y,
+                9.5,
+                &format!(
+                    "{} · {} · {}",
+                    format_iso8601(entry.started_at),
+                    hours_label(texts, entry.minutes),
+                    entry.description
+                ),
+            );
+            y -= mm(5.0);
+        }
+        y -= mm(3.0);
+        page.text_bold(
+            left,
+            y,
+            10.5,
+            &format!(
+                "{} {}",
+                hours_label(texts, total),
+                texts.get("support_time_total")
+            ),
+        );
     }
-    y -= mm(3.0);
-    page.text_bold(
-        left,
-        y,
-        10.5,
-        &format!("{} {}", hours_label(total), texts.get("support_time_total")),
-    );
+    // The acceptance block of the reference print modal: disclaimer, two signature lines and the
+    // company footer. When the tracked time fills the page, the block starts a second page.
+    if y < mm(64.0) {
+        y = mm(PAGE_HEIGHT_MM - 22.0);
+        acceptance_block(doc.new_page(), left, y, profile, letterhead, texts);
+    } else {
+        acceptance_block(doc.page_mut(), left, y, profile, letterhead, texts);
+    }
     doc.to_bytes()
+}
+
+/// Draws the acceptance line of the ticket printout: disclaimer, customer and technician
+/// signatures, and the legal company footer with bank details and tax number.
+fn acceptance_block(
+    page: &mut Page,
+    left: f64,
+    mut y: f64,
+    profile: &CompanyProfile,
+    letterhead: &Letterhead,
+    texts: &UiTexts,
+) {
+    const GREY: [f64; 3] = [0.42, 0.45, 0.50];
+    let width = mm(170.0);
+    let right = left + width;
+    y -= mm(2.0);
+    let disclaimer = texts.get("support_report_signature_disclaimer");
+    let disclaimer_width = text_width(disclaimer, 8.5);
+    page.text_color(
+        left + (width - disclaimer_width).max(0.0) * 0.5,
+        y,
+        8.5,
+        disclaimer,
+        GREY,
+    );
+    y -= mm(16.0);
+    let gap = mm(10.0);
+    let column = mm(80.0);
+    page.line(left, y, left + column, 0.5);
+    page.line(left + column + gap, y, left + column * 2.0 + gap, 0.5);
+    y -= mm(4.5);
+    page.text_color(left, y, 7.5, texts.get("support_signature_customer"), GREY);
+    page.text_color(
+        left + column + gap,
+        y,
+        7.5,
+        texts.get("support_signature_technician"),
+        GREY,
+    );
+    y -= mm(11.0);
+    // Legal letterhead lines from the settings: managing director, register, chamber,
+    // profession and the free footer lines. They print above the company footer.
+    for line in letterhead.document_lines() {
+        page.text_color(left, y, 7.5, &line, GREY);
+        y -= mm(3.6);
+    }
+    page.line(left, y, right, 0.2);
+    y -= mm(4.5);
+    let name = profile.name.trim();
+    let city = profile.zip_city.trim();
+    let company = if city.is_empty() {
+        name.to_string()
+    } else {
+        format!("{name} · {city}")
+    };
+    page.text_color(left, y, 7.5, &company, GREY);
+    let iban = profile.iban.trim();
+    let bic = profile.bic.trim();
+    let bank = match (iban.is_empty(), bic.is_empty()) {
+        (true, _) => String::new(),
+        (false, true) => format!("IBAN: {iban}"),
+        (false, false) => format!("IBAN: {iban} · BIC: {bic}"),
+    };
+    if !bank.is_empty() {
+        page.text_right_color(right, y, 7.5, &bank, GREY);
+    }
+    let tax_id = profile.tax_id.trim();
+    if !tax_id.is_empty() {
+        y -= mm(4.2);
+        let tax = format!("{}: {tax_id}", texts.get("support_tax_number_abbr"));
+        page.text_right_color(right, y, 7.5, &tax, GREY);
+    }
 }
 
 /// Seeds three deterministic tickets with tracked time for the gallery and the golden snapshots.
@@ -901,6 +1376,7 @@ pub fn support_window(
         && !state.confirm_delete
         && !state.timesheet_open
         && !state.mobile_open
+        && !state.work_item_open
         && ctx.input(|input| input.key_pressed(egui::Key::Escape))
     {
         match state.view {
@@ -970,6 +1446,192 @@ pub fn support_window(
 
     render_timesheet_modal(ctx, theme, texts, focus, state);
     render_mobile_modal(ctx, theme, texts, focus, state, store);
+    render_work_item_modal(ctx, theme, texts, focus, state, store, now);
+}
+
+fn render_work_item_modal(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut SupportState,
+    store: &Store,
+    now: i64,
+) {
+    if !state.work_item_open {
+        return;
+    }
+    let mut open = state.work_item_open;
+    let mut save = false;
+    #[cfg(feature = "dialogs")]
+    let mut attach = false;
+    let mut remove_attachment = None;
+    let editing = state.work_item_edit.is_some();
+
+    modal(
+        ctx,
+        theme,
+        &mut open,
+        texts.get(if editing {
+            "support_work_item_edit_title"
+        } else {
+            "support_work_item_new_title"
+        }),
+        |ui| {
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut state.work_item_title,
+                texts.get("support_work_item_field_title"),
+                texts.get("support_work_item_field_title_hint"),
+                None,
+            );
+            ui.add_space(6.0);
+            if !state.work_item_document_only {
+                text_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.work_item_description,
+                    texts.get("support_work_item_field_notes"),
+                    texts.get("support_work_item_field_notes_hint"),
+                    None,
+                );
+                ui.add_space(6.0);
+            }
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut state.work_item_price,
+                texts.get("support_work_item_field_price"),
+                texts.get("support_work_item_field_price_hint"),
+                None,
+            );
+            ui.add_space(6.0);
+            ui.checkbox(
+                &mut state.work_item_completed,
+                texts.get("support_work_item_field_completed"),
+            );
+            ui.checkbox(
+                &mut state.work_item_document_only,
+                texts.get("support_work_item_field_document_only"),
+            );
+
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(texts.get("support_work_item_attachments"))
+                    .size(FONT_SMALL)
+                    .strong(),
+            );
+            if state.work_item_attachments.is_empty() {
+                ui.label(
+                    RichText::new(texts.get("support_work_item_attachments_empty"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+            } else {
+                for attachment in &state.work_item_attachments {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!(
+                            "{} · {}",
+                            attachment.name,
+                            format_file_size(attachment.size_bytes)
+                        ));
+                        if button(
+                            ui,
+                            theme,
+                            focus,
+                            texts.get("support_work_item_attachment_remove"),
+                            ButtonVariant::Ghost,
+                        )
+                        .activated
+                        {
+                            remove_attachment = Some(attachment.id);
+                        }
+                    });
+                }
+            }
+            #[cfg(feature = "dialogs")]
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("support_work_item_attachment_add"),
+                ButtonVariant::Secondary,
+            )
+            .activated
+            {
+                attach = true;
+            }
+
+            ui.add_space(12.0);
+            let mut close = false;
+            ui.horizontal(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("support_work_item_save"),
+                    ButtonVariant::Primary,
+                )
+                .activated
+                {
+                    save = true;
+                    close = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("support_work_item_cancel"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    close = true;
+                }
+            });
+            close
+        },
+    );
+    state.work_item_open = open;
+
+    if let Some(id) = remove_attachment {
+        state.remove_work_item_attachment(id);
+    }
+    #[cfg(feature = "dialogs")]
+    if attach {
+        if let Some(paths) = rfd::FileDialog::new().pick_files() {
+            for path in paths {
+                let Ok(data) = std::fs::read(&path) else {
+                    state.error = Some("support_error_save");
+                    continue;
+                };
+                let name = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "Datei".to_string());
+                let mime = mime_for_name(&name).to_string();
+                let category = attachment_category(&name).to_string();
+                state.add_work_item_attachment(name, mime, category, data, now);
+            }
+        }
+    }
+    if save && state.save_work_item(store, now).is_err() {
+        state.error = Some("support_error_save");
+    }
+}
+
+#[cfg(feature = "dialogs")]
+fn mime_for_name(name: &str) -> &'static str {
+    match attachment_category(name) {
+        "pdf" => "application/pdf",
+        "image" => "image/*",
+        "document" => "application/octet-stream",
+        _ => "application/octet-stream",
+    }
 }
 
 fn list_view(
@@ -1157,8 +1819,13 @@ fn list_view(
             }
             return;
         }
+        // Fill the window like the reference table; without the width the card shrank to its
+        // content and left a large empty area to the right.
+        ui.set_min_width(ui.available_width());
+        let column = ((ui.available_width() - 16.0 * 3.0) / 4.0).max(110.0);
         egui::Grid::new("socdof-support-table")
             .num_columns(4)
+            .min_col_width(column)
             .spacing(egui::vec2(16.0, 8.0))
             .show(ui, |ui| {
                 for key in [
@@ -1242,6 +1909,9 @@ fn detail_view(
 
     let customer = state.contact_name(ticket.contact_id);
     card(ui, theme, |ui| {
+        // The description card fills the window like the reference; a content-sized card stopped
+        // at half the width next to the wide hours card.
+        ui.set_min_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(&ticket.subject).size(FONT_TITLE).strong());
             if let Some(name) = customer.as_deref() {
@@ -1356,11 +2026,25 @@ fn detail_view(
     if delete {
         state.confirm_delete = true;
     }
-    if make_invoice && state.create_invoice_from_selected(store, now).is_err() {
+    if make_invoice
+        && state
+            .create_invoice_from_selected(store, now, texts)
+            .is_err()
+    {
         state.error = Some("support_error_save");
     }
     if print_pdf {
-        let bytes = ticket_pdf(&ticket, customer.as_deref(), &state.entries, texts);
+        let profile = store.company_profile().unwrap_or_default();
+        let letterhead = Letterhead::load(store);
+        let bytes = ticket_pdf(
+            &ticket,
+            customer.as_deref(),
+            &state.entries,
+            &state.work_items,
+            &profile,
+            &letterhead,
+            texts,
+        );
         #[cfg(feature = "dialogs")]
         if let Some(path) = rfd::FileDialog::new()
             .set_file_name("support-ticket.pdf")
@@ -1386,7 +2070,231 @@ fn detail_view(
     }
 
     ui.add_space(12.0);
+    let currency = store
+        .company_profile()
+        .map(|profile| profile.currency)
+        .unwrap_or_else(|_| "€".to_string());
+    work_items_card(ui, theme, texts, focus, state, store, now, &currency);
+
+    ui.add_space(12.0);
     time_card(ui, theme, texts, focus, state, store, now);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn work_items_card(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut SupportState,
+    store: &Store,
+    now: i64,
+    currency: &str,
+) {
+    let items = state.work_items.clone();
+    let completed = items.iter().filter(|item| item.is_completed).count();
+    let mut toggle = None;
+    let mut edit = None;
+    let mut remove = None;
+    let mut add = false;
+    let mut filter = state.work_item_filter;
+
+    card(ui, theme, |ui| {
+        // The card fills the window like the description and the time card; a content-sized card
+        // stopped at half the width and left the right side empty.
+        ui.set_min_width(ui.available_width());
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(texts.get("support_work_items_title"))
+                    .size(FONT_TITLE)
+                    .strong(),
+            );
+            badge(
+                ui,
+                theme,
+                &format!(
+                    "{completed}/{}{}",
+                    items.len(),
+                    texts.get("support_work_items_done_suffix")
+                ),
+                if completed == items.len() && !items.is_empty() {
+                    Tone::Success
+                } else {
+                    Tone::Neutral
+                },
+            );
+            if state.work_item_total_cents() > 0 {
+                badge(
+                    ui,
+                    theme,
+                    &Money::from_cents(state.work_item_total_cents()).format_localized(currency),
+                    Tone::Accent,
+                );
+            }
+        });
+        ui.add_space(8.0);
+
+        ui.horizontal_wrapped(|ui| {
+            for option in [
+                WorkItemFilter::All,
+                WorkItemFilter::Open,
+                WorkItemFilter::Completed,
+            ] {
+                let variant = if option == state.work_item_filter {
+                    ButtonVariant::Primary
+                } else {
+                    ButtonVariant::Ghost
+                };
+                if button(ui, theme, focus, texts.get(option.label_key()), variant).activated {
+                    filter = option;
+                }
+            }
+        });
+        ui.add_space(6.0);
+
+        let visible: Vec<&SupportWorkItem> = items
+            .iter()
+            .filter(|item| match state.work_item_filter {
+                WorkItemFilter::All => true,
+                WorkItemFilter::Open => !item.is_completed,
+                WorkItemFilter::Completed => item.is_completed,
+            })
+            .collect();
+        if visible.is_empty() {
+            ui.label(
+                RichText::new(texts.get("support_work_items_empty"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+        } else {
+            for item in visible {
+                ui.horizontal_wrapped(|ui| {
+                    let mut done = item.is_completed;
+                    if ui.checkbox(&mut done, "").changed() {
+                        toggle = Some(item.id);
+                    }
+                    let title = if item.is_completed {
+                        RichText::new(&item.title)
+                            .strikethrough()
+                            .color(theme.palette.text_muted)
+                    } else {
+                        RichText::new(&item.title).strong()
+                    };
+                    ui.label(title);
+                    if item.price_cents > 0 {
+                        ui.label(
+                            RichText::new(
+                                Money::from_cents(item.price_cents).format_localized(currency),
+                            )
+                            .color(theme.palette.text_muted),
+                        );
+                    }
+                    if item.is_document_only {
+                        badge(
+                            ui,
+                            theme,
+                            texts.get("support_work_item_doc_only"),
+                            Tone::Neutral,
+                        );
+                    }
+                    if !item.attachments.is_empty() {
+                        badge(
+                            ui,
+                            theme,
+                            &format!(
+                                "{} {}",
+                                item.attachments.len(),
+                                texts.get("support_work_item_attachments")
+                            ),
+                            Tone::Neutral,
+                        );
+                    }
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("support_edit"),
+                        ButtonVariant::Ghost,
+                    )
+                    .activated
+                    {
+                        edit = Some(item.id);
+                    }
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("support_delete"),
+                        ButtonVariant::Ghost,
+                    )
+                    .activated
+                    {
+                        remove = Some(item.id);
+                    }
+                });
+                if !item.description.is_empty() {
+                    ui.label(
+                        RichText::new(&item.description)
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                }
+                for attachment in &item.attachments {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} · {}",
+                            attachment.name,
+                            format_file_size(attachment.size_bytes)
+                        ))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                    );
+                }
+                ui.add_space(4.0);
+            }
+        }
+
+        ui.add_space(8.0);
+        if button(
+            ui,
+            theme,
+            focus,
+            texts.get("support_work_item_add"),
+            ButtonVariant::Secondary,
+        )
+        .activated
+        {
+            add = true;
+        }
+    });
+
+    state.work_item_filter = filter;
+    if add {
+        state.start_new_work_item();
+    }
+    if let Some(id) = edit {
+        state.start_edit_work_item(id);
+    }
+    if let Some(id) = toggle {
+        if state.toggle_work_item(store, id, now).is_err() {
+            state.error = Some("support_error_save");
+        }
+    }
+    if let Some(id) = remove {
+        if state.delete_work_item(store, id).is_err() {
+            state.error = Some("support_error_save");
+        }
+    }
+}
+
+fn format_file_size(bytes: i64) -> String {
+    if bytes >= 1_048_576 {
+        format!("{:.1} MB", bytes as f64 / 1_048_576.0)
+    } else if bytes >= 1_024 {
+        format!("{:.1} KB", bytes as f64 / 1_024.0)
+    } else {
+        format!("{bytes} B")
+    }
 }
 
 fn time_card(
@@ -1414,7 +2322,7 @@ fn time_card(
                 theme,
                 &format!(
                     "{} {}",
-                    hours_label(state.tracked_minutes()),
+                    hours_label(texts, state.tracked_minutes()),
                     texts.get("support_time_total")
                 ),
                 Tone::Accent,
@@ -1432,7 +2340,7 @@ fn time_card(
             for entry in &entries {
                 ui.label(&entry.description);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(hours_label(entry.minutes));
+                    ui.label(hours_label(texts, entry.minutes));
                     if button(
                         ui,
                         theme,
@@ -1454,7 +2362,7 @@ fn time_card(
                 .show(ui, |ui| {
                     for entry in &entries {
                         ui.label(&entry.description);
-                        ui.label(hours_label(entry.minutes));
+                        ui.label(hours_label(texts, entry.minutes));
                         if button(
                             ui,
                             theme,
@@ -1693,7 +2601,7 @@ fn render_timesheet_modal(
                 theme,
                 &format!(
                     "{} {}",
-                    hours_label(total_minutes),
+                    hours_label(texts, total_minutes),
                     texts.get("support_time_total")
                 ),
                 Tone::Accent,
@@ -1718,7 +2626,7 @@ fn render_timesheet_modal(
                             ui.label(format!(
                                 "{} · {} · {} ({})",
                                 format_iso8601(entry.started_at),
-                                hours_label(entry.minutes),
+                                hours_label(texts, entry.minutes),
                                 entry.description,
                                 subject
                             ));
@@ -1978,6 +2886,194 @@ fn render_mobile_modal(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ticket_pdf_carries_the_acceptance_and_the_company_footer() {
+        let (store, _state, texts) = seeded();
+        let ticket = store
+            .list_support_tickets()
+            .expect("tickets")
+            .into_iter()
+            .next()
+            .expect("a seeded ticket");
+        let entries = store
+            .time_entries_for_ticket(ticket.id)
+            .expect("time entries");
+        let profile = CompanyProfile {
+            name: "Muster GmbH".to_string(),
+            street: "Musterweg 5".to_string(),
+            zip_city: "Berlin".to_string(),
+            phone: "030 123456".to_string(),
+            email: "service@muster.test".to_string(),
+            iban: "DE02120300000000202051".to_string(),
+            bic: "BYLADEM1001".to_string(),
+            tax_id: "12/345/67890".to_string(),
+            ..CompanyProfile::default()
+        };
+        let letterhead = Letterhead {
+            managing_director: "Anna Muster".to_string(),
+            ..Letterhead::default()
+        };
+        let work_items = vec![SupportWorkItem {
+            id: Uuid::new_v4(),
+            ticket_id: ticket.id,
+            title: "Anfahrt".to_string(),
+            description: "Vor Ort".to_string(),
+            price_cents: 4_500,
+            is_completed: true,
+            completed_at: Some(ticket.created_at),
+            is_document_only: false,
+            attachments: vec![SupportWorkAttachment {
+                id: Uuid::new_v4(),
+                name: "bericht.pdf".to_string(),
+                mime: "application/pdf".to_string(),
+                size_bytes: 4,
+                category: "pdf".to_string(),
+                data: b"data".to_vec(),
+                created_at: ticket.created_at,
+            }],
+            created_at: ticket.created_at,
+            updated_at: ticket.created_at,
+        }];
+        let bytes = ticket_pdf(
+            &ticket,
+            Some("Kunde"),
+            &entries,
+            &work_items,
+            &profile,
+            &letterhead,
+            &texts,
+        );
+        let raw = String::from_utf8_lossy(&bytes);
+        // Company header and the fold marks of the letterhead settings.
+        assert!(raw.contains("Muster GmbH"));
+        assert!(raw.contains("Musterweg 5"));
+        assert!(raw.contains("Tel: 030 123456 | E-Mail: service@muster.test"));
+        assert!(raw.contains("0.80 G"), "the fold marks are missing");
+        assert!(
+            raw.contains("Leistungen und Arbeitszeiten wurden"),
+            "the disclaimer is missing from the PDF"
+        );
+        assert!(raw.contains("Datum & Unterschrift Kunde / Auftraggeber"));
+        assert!(raw.contains("Datum & Unterschrift Servicetechniker"));
+        // The separator is a WinAnsi middle dot, one raw byte that is not UTF-8 on its own.
+        assert!(raw.contains("Muster GmbH"));
+        assert!(raw.contains("Berlin"));
+        assert!(raw.contains("IBAN: DE02120300000000202051"));
+        assert!(raw.contains("BIC: BYLADEM1001"));
+        assert!(raw.contains("Steuernr.: 12/345/67890"));
+        assert!(raw.contains("[x] Anfahrt"));
+        assert!(raw.contains("Vor Ort"));
+        assert!(raw.contains("bericht.pdf"));
+        assert!(raw.contains("45,00"));
+        assert!(raw.contains("Anna Muster"));
+
+        // A page full of tracked time pushes the acceptance to the second page and keeps it.
+        let many = (0..40)
+            .map(|index| TimeEntry {
+                id: Uuid::new_v4(),
+                ticket_id: Some(ticket.id),
+                user_id: None,
+                description: format!("Arbeitsschritt {index}"),
+                minutes: 30,
+                started_at: ticket.created_at + i64::from(index) * 60_000,
+                created_at: ticket.created_at,
+                updated_at: ticket.created_at,
+            })
+            .collect::<Vec<_>>();
+        let bytes = ticket_pdf(
+            &ticket,
+            Some("Kunde"),
+            &many,
+            &[],
+            &profile,
+            &letterhead,
+            &texts,
+        );
+        let raw = String::from_utf8_lossy(&bytes);
+        assert!(raw.contains("Datum & Unterschrift Servicetechniker"));
+        assert!(raw.matches("/Type /Page /Parent").count() >= 2);
+
+        // With the fold marks switched off in the letterhead settings, none are drawn.
+        let plain = Letterhead {
+            show_fold_marks: false,
+            ..Letterhead::default()
+        };
+        let bytes = ticket_pdf(
+            &ticket,
+            Some("Kunde"),
+            &entries,
+            &[],
+            &profile,
+            &plain,
+            &texts,
+        );
+        let raw = String::from_utf8_lossy(&bytes);
+        assert!(!raw.contains("0.80 G"), "fold marks ignore the setting");
+    }
+
+    #[test]
+    fn work_items_are_added_completed_edited_and_deleted() {
+        let (store, mut state, _texts) = seeded();
+        let ticket_id = state.tickets[0].id;
+        state.select(ticket_id);
+        state.refresh(&store).expect("refresh");
+
+        state.start_new_work_item();
+        state.work_item_title = "Anfahrt".to_string();
+        state.work_item_description = "Vor Ort geprüft".to_string();
+        state.work_item_price = "45,50".to_string();
+        state.add_work_item_attachment(
+            "bericht.pdf".to_string(),
+            "application/pdf".to_string(),
+            "pdf".to_string(),
+            b"%PDF-1.4".to_vec(),
+            SAMPLE_NOW_MS,
+        );
+        state.save_work_item(&store, SAMPLE_NOW_MS).expect("save");
+        assert_eq!(state.work_items.len(), 1);
+        assert_eq!(state.work_items[0].price_cents, 4_550);
+        assert_eq!(state.work_items[0].attachments.len(), 1);
+        assert_eq!(state.work_item_total_cents(), 4_550);
+        assert!(!state.work_item_open);
+
+        let id = state.work_items[0].id;
+        state
+            .toggle_work_item(&store, id, SAMPLE_NOW_MS + 1_000)
+            .expect("toggle");
+        assert!(state.work_items[0].is_completed);
+        assert_eq!(
+            state.work_items[0].completed_at,
+            Some(SAMPLE_NOW_MS + 1_000)
+        );
+
+        state.start_edit_work_item(id);
+        assert_eq!(state.work_item_price, "45,50");
+        state.work_item_title = "Anfahrt und Diagnose".to_string();
+        state.work_item_price = "50".to_string();
+        state
+            .save_work_item(&store, SAMPLE_NOW_MS + 2_000)
+            .expect("edit");
+        assert_eq!(state.work_items[0].title, "Anfahrt und Diagnose");
+        assert_eq!(state.work_items[0].price_cents, 5_000);
+        assert_eq!(state.work_items[0].attachments.len(), 1);
+
+        state.delete_work_item(&store, id).expect("delete");
+        assert!(state.work_items.is_empty());
+    }
+
+    #[test]
+    fn hours_follow_the_interface_language() {
+        for (language, expected) in [
+            (Language::De, "1,50 h"),
+            (Language::En, "1.50 h"),
+            (Language::Fr, "1,50 h"),
+            (Language::Es, "1,50 h"),
+        ] {
+            let texts = UiTexts::embedded(language).expect("catalogue");
+            assert_eq!(hours_label(&texts, 90), expected, "{language:?}");
+        }
+    }
     use crate::theme::Appearance;
     use socdof_core::domain::contact::{ContactKind, ContactType};
     use socdof_core::domain::settings::Language;
@@ -2135,6 +3231,7 @@ mod tests {
     #[test]
     fn creates_invoice_from_ticket_with_customer_and_imports_mobile_payload() {
         let store = Store::open_in_memory().expect("store");
+        let texts = UiTexts::embedded(Language::De).expect("catalogue");
         let mut contact = Contact::new(ContactKind::Company, SAMPLE_NOW_MS);
         contact.contact_type = ContactType::Customer;
         contact.name = Some("AlpenTech GmbH".to_string());
@@ -2150,7 +3247,7 @@ mod tests {
         state.add_time(&store, SAMPLE_NOW_MS).expect("time");
 
         let invoice_id = state
-            .create_invoice_from_selected(&store, SAMPLE_NOW_MS)
+            .create_invoice_from_selected(&store, SAMPLE_NOW_MS, &texts)
             .expect("invoice")
             .expect("created");
         let invoice = store.find_invoice(invoice_id).expect("find").expect("inv");

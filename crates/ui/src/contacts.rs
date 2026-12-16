@@ -24,7 +24,7 @@ use crate::components::{
     badge, button, card, empty_state, modal, search_field_reserved, ButtonVariant, Tone,
 };
 use crate::controls::{select, text_field, PopupState};
-use crate::focus::{focus_ring, FocusState};
+use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::icons::Icon;
 use crate::theme::Theme;
@@ -622,6 +622,9 @@ pub fn contacts_window(
     let mut batch_open = state.batch_open;
     let mut save_batch = false;
     let mut cancel_batch = false;
+    if state.batch_open {
+        crate::components::modal_scrim(ctx);
+    }
     egui::Window::new(texts.get("contacts_batch_title"))
         .open(&mut batch_open)
         .collapsible(false)
@@ -630,6 +633,9 @@ pub fn contacts_window(
         // now starts at the width that is left and keeps a readable minimum.
         .default_width((ctx.screen_rect().width() - 64.0).clamp(280.0, 720.0))
         .show(ctx, |ui| {
+            // The window sizes itself to its content, so the long German hint was cut at the frame
+            // edge instead of wrapping. A floor on the content width gives the sentence room.
+            ui.set_min_width((ctx.screen_rect().width() - 96.0).clamp(240.0, 660.0));
             ui.label(texts.get("contacts_batch_hint"));
             ui.add_space(8.0);
             for (index, draft) in state.batch_drafts.iter_mut().enumerate() {
@@ -717,6 +723,9 @@ pub fn contacts_window(
     let mut import_open = state.import_open;
     let mut confirm_import = false;
     let mut cancel_import = false;
+    if state.import_open {
+        crate::components::modal_scrim(ctx);
+    }
     egui::Window::new(texts.get("contacts_import_preview_title"))
         .open(&mut import_open)
         .collapsible(false)
@@ -1139,19 +1148,23 @@ fn list_view(
     };
     let mut index = 0;
     while index < ids.len() {
-        let count = columns.min(ids.len() - index);
-        ui.columns(count, |cols| {
-            for (slot, id) in ids[index..index + count].iter().enumerate() {
+        // Always lay out the full column count and leave the last slots empty: a row of one
+        // leftover contact used to stretch that card over the whole window.
+        ui.columns(columns, |cols| {
+            for (slot, column) in cols.iter_mut().enumerate() {
+                let Some(id) = ids.get(index + slot) else {
+                    continue;
+                };
                 let Some(contact) = state.contacts.iter().find(|item| item.id == *id) else {
                     continue;
                 };
-                if contact_card(&mut cols[slot], theme, texts, focus, contact) {
+                if contact_card(column, theme, texts, focus, contact) {
                     chosen = Some(*id);
                 }
             }
         });
         ui.add_space(10.0);
-        index += count;
+        index += columns;
     }
     if let Some(id) = chosen {
         state.select(id);
@@ -1301,11 +1314,13 @@ fn contact_card(
             (Icon::Building, contact.city.as_deref()),
         ] {
             let text = value.unwrap_or("").trim();
-            if text.is_empty() {
-                continue;
-            }
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                if text.is_empty() {
+                    // An empty slot keeps every card of a row the same height, like the grid
+                    // of the reference where short cards stretch to the tallest one.
+                    return;
+                }
                 icon.draw(ui.painter(), rect, theme.palette.text_muted, 1.5);
                 ui.add_space(6.0);
                 ui.add(
@@ -1335,7 +1350,7 @@ fn contact_card(
         );
     }
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, contact.display_name()));
     response.clicked() || focus.activate(id)
@@ -1389,7 +1404,7 @@ fn chip(
         focus.set_focus(Some(id));
     }
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     response.clicked() || focus.activate(id)
@@ -1794,9 +1809,11 @@ fn form_view(
         for index in 0..state.draft.persons.len() {
             let person = &mut state.draft.persons[index];
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
+            // Equal columns: a `text_field` fills the width it is given, so the first field of a
+            // plain row left the second one a few pixels wide.
+            ui.columns(2, |columns| {
                 text_field(
-                    ui,
+                    &mut columns[0],
                     theme,
                     focus,
                     &mut person.first_name,
@@ -1805,7 +1822,7 @@ fn form_view(
                     None,
                 );
                 text_field(
-                    ui,
+                    &mut columns[1],
                     theme,
                     focus,
                     &mut person.last_name,
@@ -1814,9 +1831,9 @@ fn form_view(
                     None,
                 );
             });
-            ui.horizontal(|ui| {
+            ui.columns(2, |columns| {
                 text_field(
-                    ui,
+                    &mut columns[0],
                     theme,
                     focus,
                     &mut person.email,
@@ -1825,7 +1842,7 @@ fn form_view(
                     None,
                 );
                 text_field(
-                    ui,
+                    &mut columns[1],
                     theme,
                     focus,
                     &mut person.phone,
@@ -1834,9 +1851,9 @@ fn form_view(
                     None,
                 );
             });
-            ui.horizontal(|ui| {
+            ui.columns(2, |columns| {
                 text_field(
-                    ui,
+                    &mut columns[0],
                     theme,
                     focus,
                     &mut person.role,
@@ -1844,35 +1861,37 @@ fn form_view(
                     "",
                     None,
                 );
-                if person.is_primary {
-                    badge(
+                columns[1].horizontal_wrapped(|ui| {
+                    if person.is_primary {
+                        badge(
+                            ui,
+                            theme,
+                            texts.get("contacts_person_primary"),
+                            Tone::Accent,
+                        );
+                    } else if button(
                         ui,
                         theme,
+                        focus,
                         texts.get("contacts_person_primary"),
-                        Tone::Accent,
-                    );
-                } else if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("contacts_person_primary"),
-                    ButtonVariant::Ghost,
-                )
-                .activated
-                {
-                    set_primary = Some(index);
-                }
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("contacts_person_remove"),
-                    ButtonVariant::Danger,
-                )
-                .activated
-                {
-                    remove_person = Some(index);
-                }
+                        ButtonVariant::Ghost,
+                    )
+                    .activated
+                    {
+                        set_primary = Some(index);
+                    }
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("contacts_person_remove"),
+                        ButtonVariant::Danger,
+                    )
+                    .activated
+                    {
+                        remove_person = Some(index);
+                    }
+                });
             });
         }
         if let Some(index) = set_primary {

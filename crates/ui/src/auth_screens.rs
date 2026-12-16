@@ -750,6 +750,8 @@ pub(crate) fn quit_gate_modal(
     let mut close_app = false;
     let mut open_confirm = false;
     let mut dismiss = false;
+    // Enter confirms the dialog, so the keyboard alone can finish the shutdown.
+    let enter = ctx.input(|input| input.key_pressed(egui::Key::Enter));
     egui::Area::new(egui::Id::new(area_id))
         .fixed_pos(screen.min)
         .order(egui::Order::Foreground)
@@ -797,6 +799,13 @@ pub(crate) fn quit_gate_modal(
                 },
             );
         });
+    if enter {
+        if prompt {
+            open_confirm = true;
+        } else {
+            close_app = true;
+        }
+    }
     if dismiss {
         gate.prompt = false;
         gate.confirm = false;
@@ -1048,23 +1057,50 @@ pub fn setup(
             egui::FontId::new(12.0, crate::theme::semibold()),
             theme.palette.danger,
         );
-        let left_width = (ui.available_width() - notice_galley.size().x - 8.0).max(80.0);
-        let step_galley = ui.painter().layout(
-            step,
-            egui::FontId::proportional(12.0),
-            theme.palette.text_muted,
-            left_width,
-        );
+        // The setup card draws its text a little larger than the layout reports, so the notice gets
+        // more room than its measured width; the painter below also clips the step line.
+        let left_width = (ui.available_width() - notice_galley.size().x * 1.6 - 8.0).max(80.0);
+        // The step line is shortened with an ellipsis instead of wrapping or overflowing: a wrapped
+        // line needs a second row, and the unwrapped line ran under the required-fields notice.
+        let step_font = egui::FontId::proportional(12.0);
+        let mut step_galley =
+            ui.painter()
+                .layout_no_wrap(step.clone(), step_font.clone(), theme.palette.text_muted);
+        if step_galley.size().x > left_width {
+            let chars: Vec<char> = step.chars().collect();
+            for keep in (1..chars.len()).rev() {
+                let mut candidate: String = chars[..keep].iter().collect();
+                candidate.push('\u{2026}');
+                let galley = ui.painter().layout_no_wrap(
+                    candidate,
+                    step_font.clone(),
+                    theme.palette.text_muted,
+                );
+                if galley.size().x <= left_width {
+                    step_galley = galley;
+                    break;
+                }
+            }
+        }
         // `text-xs` line of the reference: 16 px, whatever the galley measures.
-        let row_height = 16.0_f32
+        let line_height = 16.0_f32
             .max(step_galley.size().y)
             .max(notice_galley.size().y);
         let (row, _) = ui.allocate_exact_size(
-            Vec2::new(ui.available_width(), row_height),
+            Vec2::new(ui.available_width(), line_height),
             egui::Sense::hover(),
         );
         let painter = ui.painter();
-        painter.galley(row.min, step_galley, theme.palette.text_muted);
+        let step_clip = Rect::from_min_max(
+            row.min,
+            Pos2::new(
+                (row.right() - notice_galley.size().x * 1.6 - 4.0).max(row.left() + 40.0),
+                row.bottom(),
+            ),
+        );
+        painter
+            .with_clip_rect(step_clip)
+            .galley(row.min, step_galley, theme.palette.text_muted);
         painter.galley(
             Pos2::new(
                 row.right() - notice_galley.size().x,
@@ -1336,13 +1372,16 @@ fn account_step(
     ui.spacing_mut().item_spacing.y = 0.0;
     kit::field_label(ui, theme, texts.get("auth_display_name"), true);
     ui.add_space(4.0);
+    // `input(…, hint_text, label)`: the hint is the placeholder inside the field and the label
+    // names the field for its id. Swapping them printed the label as the placeholder and left the
+    // real hint unused.
     kit::input(
         ui,
         theme,
         focus,
         &mut state.display_name,
-        texts.get("auth_display_name"),
         texts.get("auth_display_name_hint"),
+        texts.get("auth_display_name"),
     );
     ui.add_space(14.0);
     kit::field_label(ui, theme, texts.get("auth_username"), true);
@@ -1352,8 +1391,8 @@ fn account_step(
         theme,
         focus,
         &mut state.username,
-        texts.get("auth_username"),
         texts.get("auth_username_hint"),
+        texts.get("auth_username"),
     );
     ui.add_space(14.0);
     kit::field_label(ui, theme, texts.get("setup_account_type"), false);
@@ -2089,8 +2128,9 @@ fn apps_step(
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
                 Icon::Info.draw(ui.painter(), rect, theme.palette.text_muted, 1.5);
+                let text_width = (ui.available_width() - 4.0).max(80.0);
                 ui.allocate_ui_with_layout(
-                    Vec2::new((ui.available_width() - 4.0).max(80.0), 0.0),
+                    Vec2::new(text_width, 0.0),
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.label(

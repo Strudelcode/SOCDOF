@@ -45,6 +45,10 @@ path = "src/bin/seed_sheet.rs"
 name = "socdof-ui-catalogue"
 path = "src/bin/catalogue.rs"
 
+[[bin]]
+name = "socdof-ui-session"
+path = "src/bin/session.rs"
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys.workspace = true
 wasm-bindgen.workspace = true

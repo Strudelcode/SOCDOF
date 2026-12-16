@@ -16,8 +16,8 @@ use egui::{
 };
 use socdof_core::store::Store as SocdofStore;
 
-use crate::components::{button, modal, ButtonVariant};
-use crate::focus::{focus_ring, FocusState};
+use crate::components::{button, modal_top, ButtonVariant};
+use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::icons::Icon;
 use crate::shell::{
@@ -783,6 +783,44 @@ impl IconGrid {
             })
             .collect();
         Self::new(icons)
+    }
+
+    /// Appends a tile on the next free cell.
+    ///
+    /// The App Store's pin uses this: pinning adds a module at the end of the grid, so the tiles
+    /// already there keep their cells instead of being re-sorted. Returns whether the grid changed;
+    /// an app that already has a tile, or an app without an icon, adds nothing.
+    pub fn push(&mut self, icon: DesktopIcon) -> bool {
+        if self.index_of(icon.app).is_some() {
+            return false;
+        }
+        let taken: std::collections::BTreeSet<(u32, u32)> =
+            self.icons.iter().map(|icon| icon.cell).collect();
+        let mut cell = (0, 0);
+        while taken.contains(&cell) {
+            cell = Self::next_cell(cell);
+        }
+        let mut icon = icon;
+        icon.cell = cell;
+        icon.pos = None;
+        self.icons.push(icon);
+        true
+    }
+
+    /// Removes the tile of an app from the grid.
+    ///
+    /// The App Store's unpin uses this: the module leaves the desktop and its hidden mark, so a
+    /// later pin starts from a clean tile. Returns whether the grid changed.
+    pub fn remove(&mut self, app: AppId) -> bool {
+        let Some(index) = self.index_of(app) else {
+            return false;
+        };
+        self.icons.remove(index);
+        self.hidden.remove(&app);
+        if self.selected >= self.icons.len() && !self.icons.is_empty() {
+            self.selected = self.icons.len() - 1;
+        }
+        true
     }
 
     /// Icons in reading order.
@@ -1839,7 +1877,7 @@ pub fn import_from_location(
             ));
             added += 1;
         }
-        return added;
+        added
     }
     #[cfg(not(feature = "dialogs"))]
     {
@@ -1865,7 +1903,7 @@ pub fn save_asset_copy(asset: &StorageAsset) -> bool {
         else {
             return false;
         };
-        return std::fs::copy(source, target).is_ok();
+        std::fs::copy(source, target).is_ok()
     }
     #[cfg(not(feature = "dialogs"))]
     {
@@ -2101,7 +2139,7 @@ fn desktop_controls(
                     color,
                 );
                 if focused {
-                    focus_ring(ui, theme, button.shrink(2.0));
+                    focus.ring(ui, theme, button.shrink(2.0));
                 }
                 response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label.as_str()));
                 let clicked = response.on_hover_text(label.clone()).clicked() || focus.activate(id);
@@ -3287,9 +3325,9 @@ fn desktop_impl(
                         });
                     }
                 }
-                // The reference desktop opens an app on a double click; a single click only selects
-                // the icon (the keyboard opens it with Enter/Space).
-                let double_clicked = !blocked && response.double_clicked();
+                // A single click opens the app. The reference asks for a double click; in the
+                // native build that read as an unresponsive desktop.
+                let double_clicked = !blocked && response.clicked();
                 if !blocked && response.drag_stopped() {
                     if let Some(pos) = response.interact_pointer_pos() {
                         // Dropping on a folder files the app there, dropping on another icon merges
@@ -3404,7 +3442,7 @@ fn desktop_impl(
                     caption,
                 );
                 if focused {
-                    focus_ring(ui, theme, tile);
+                    focus.ring(ui, theme, tile);
                 }
                 if double_clicked || focus.activate(id) {
                     if windows.is_open(icon.app()) {
@@ -3453,7 +3491,7 @@ fn desktop_impl(
                 }
                 paint_folder_tile(ctx, &painter, theme, *rect, &folder);
                 if focused {
-                    focus_ring(ui, theme, *rect);
+                    focus.ring(ui, theme, *rect);
                 }
             }
 
@@ -3638,13 +3676,17 @@ fn desktop_impl(
                 }
 
                 let painter = ui.painter().clone();
-                crate::components::shadow(
-                    &painter,
-                    theme,
+                // A neutral shadow: the accent tinted one stacked ten translucent rings of the
+                // accent colour and read as a bright blue frame around every window in the dark
+                // theme.
+                for layer in crate::tokens::shadow_layers(
                     frame,
                     RADIUS_DIALOG,
                     crate::tokens::ShadowStrength::Dialog,
-                );
+                    Color32::BLACK,
+                ) {
+                    painter.rect_filled(layer.rect, Rounding::same(layer.rounding), layer.color);
+                }
                 painter.rect(
                     frame,
                     Rounding::same(RADIUS_DIALOG),
@@ -4196,7 +4238,7 @@ fn desktop_impl(
                     );
                 }
                 if focused {
-                    focus_ring(ui, theme, rect);
+                    focus.ring(ui, theme, rect);
                 }
                 response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label.as_str()));
                 if response.clicked() || focus.activate(id) {
@@ -4253,7 +4295,7 @@ fn desktop_impl(
                     );
                 }
                 if overflow_focused {
-                    focus_ring(ui, theme, overflow_rect);
+                    focus.ring(ui, theme, overflow_rect);
                 }
                 overflow_response.widget_info(|| {
                     WidgetInfo::labeled(WidgetType::Button, texts.get("taskbar_more"))
@@ -4324,7 +4366,7 @@ fn desktop_impl(
                 Stroke::new(1.5_f32, front_stroke),
             );
             if task_view_focused {
-                focus_ring(ui, theme, task_view_rect);
+                focus.ring(ui, theme, task_view_rect);
             }
             task_view_response.widget_info(|| {
                 WidgetInfo::labeled(WidgetType::Button, texts.get("taskbar_task_view"))
@@ -4541,7 +4583,7 @@ fn desktop_impl(
         let mut confirm = false;
         let mut cancel = false;
         focus.collecting(true);
-        modal(
+        modal_top(
             ctx,
             theme,
             &mut visible,
@@ -4600,7 +4642,7 @@ fn desktop_impl(
         let mut confirm = false;
         let mut cancel = false;
         focus.collecting(true);
-        modal(
+        modal_top(
             ctx,
             theme,
             &mut visible,
@@ -4676,17 +4718,15 @@ fn desktop_impl(
     if quit_gate.open() && ctx.input(|input| input.key_pressed(Key::Escape)) {
         quit_gate.dismiss();
     }
-    // The legacy desktop has no floating back button: Escape and the start menu's "close desktop"
-    // entry leave the desktop, and the top right corner belongs to the window controls.
-    // The taskbar app menu counts as an overlay here even though `overlay_open` leaves it out (the
-    // menu is painted while no other overlay is open): Escape has to close the menu, not the desktop.
+    // The legacy desktop has no floating back button, but Escape must not drop the user onto the
+    // module launcher by accident: only the start menu's "close desktop" entry leaves the desktop.
     if !dialog
         && !shell.overlay_open()
         && !taskbar_menu_was_open
         && focus.escape()
         && !quit_gate.open()
     {
-        outcome.back = true;
+        // Escape on an empty desktop is a no-op.
     }
     // Closing a window starts the cooldown of every close button, like the reference.
     if let Some(at) = windows.last_closed_at() {
@@ -5859,7 +5899,7 @@ fn search_pill(
     );
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.clicked() || keyboard
 }
@@ -5945,7 +5985,7 @@ fn taskbar_button(
         );
     }
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     activated
@@ -5983,7 +6023,7 @@ fn chrome_button(
         1.5,
     );
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     activated
@@ -8358,6 +8398,39 @@ mod tests {
     }
 
     #[test]
+    fn a_pinned_tile_lands_on_the_next_free_cell_and_leaves_cleanly() {
+        let mut grid = IconGrid::new(vec![
+            DesktopIcon::new(AppId::new("contacts"), "Kontakte", Icon::User),
+            DesktopIcon::new(AppId::new("products"), "Produkte", Icon::Folder),
+        ]);
+        assert!(grid.push(DesktopIcon::new(
+            AppId::new("projects"),
+            "Projekte",
+            Icon::Folder
+        )));
+        assert_eq!(grid.icons()[2].cell(), (0, 2));
+        // A second pin of the same app adds nothing.
+        assert!(!grid.push(DesktopIcon::new(
+            AppId::new("projects"),
+            "Projekte",
+            Icon::Folder
+        )));
+
+        assert!(grid.hide(AppId::new("projects")));
+        assert!(grid.remove(AppId::new("projects")));
+        assert_eq!(grid.icons().len(), 2);
+        assert!(!grid.is_hidden(AppId::new("projects")));
+        assert!(!grid.remove(AppId::new("projects")));
+        // The freed cell is used again by the next pin.
+        assert!(grid.push(DesktopIcon::new(
+            AppId::new("projects"),
+            "Projekte",
+            Icon::Folder
+        )));
+        assert_eq!(grid.icons()[2].cell(), (0, 2));
+    }
+
+    #[test]
     fn dropping_an_icon_never_stacks_it_on_another() {
         let mut grid = IconGrid::new(vec![
             DesktopIcon::new(AppId::new("contacts"), "Kontakte", Icon::User),
@@ -8630,6 +8703,88 @@ mod tests {
         assert!(rendered_apps.contains(&"invoices"));
         assert!(!windows.is_open(AppId::new("contacts")));
         assert!(windows.is_open(AppId::new("invoices")));
+    }
+
+    /// Collects the strings of every text shape, including nested shape vectors.
+    fn painted_shapes(shapes: &[egui::Shape], out: &mut Vec<String>) {
+        for shape in shapes {
+            match shape {
+                egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
+                egui::Shape::Vec(inner) => painted_shapes(inner, out),
+                _ => {}
+            }
+        }
+    }
+
+    /// Collects every painted string of one frame.
+    fn painted_texts(shapes: &[egui::epaint::ClippedShape], out: &mut Vec<String>) {
+        for clipped in shapes {
+            painted_shapes(std::slice::from_ref(&clipped.shape), out);
+        }
+    }
+
+    #[test]
+    fn renaming_a_desktop_paints_the_name_once() {
+        let ctx = crate::theme::headless_context();
+        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
+        let texts = UiTexts::embedded(Language::De).expect("catalogue");
+        let mut focus = FocusState::default();
+        let mut icons = IconGrid::new(Vec::new());
+        let mut windows = WindowManager::new();
+        windows.open(window("contacts", 0), 1_000);
+        let mut shell = ShellState::new();
+        shell.onboarding = Onboarding::restore(true);
+        shell.task_view.restore(
+            [("desktop-1", "Desktop 1"), ("desktop-2", "Desktop 2")]
+                .map(|(id, name)| (id.to_string(), name.to_string())),
+            "desktop-1",
+        );
+        shell.task_view.open();
+        assert!(shell.task_view.begin_rename("desktop-2"));
+        let store = SocdofStore::open_in_memory().expect("store");
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+            time: Some(1.0),
+            ..Default::default()
+        };
+        let mut quit_gate = crate::auth::QuitGate::new();
+        // The first frame only measures; fonts and the overlay settle on the second one.
+        let mut painted = Vec::new();
+        for _ in 0..2 {
+            let input = input.clone();
+            let output = ctx.run(input, |ctx| {
+                focus.begin_frame(ctx);
+                theme.apply(ctx);
+                desktop_with_content(
+                    ctx,
+                    DesktopFrame {
+                        appearance: crate::desktop::DesktopAppearance::default(),
+                        theme: &theme,
+                        texts: &texts,
+                        shell: &mut shell,
+                        store: &store,
+                        current_user: None,
+                        quit_gate: &mut quit_gate,
+                    },
+                    &mut focus,
+                    &mut icons,
+                    &mut windows,
+                    1_000,
+                    |_app, _is_active, ui, _ctx, _theme, _texts, _focus, _store, _now| {
+                        ui.label("content");
+                        false
+                    },
+                );
+                focus.finish_frame();
+            });
+            painted.clear();
+            painted_texts(&output.shapes, &mut painted);
+        }
+        let count = painted.iter().filter(|text| *text == "Desktop 2").count();
+        assert_eq!(
+            count, 1,
+            "the rename field painted the old name {count} times: {painted:?}"
+        );
     }
 
     #[test]

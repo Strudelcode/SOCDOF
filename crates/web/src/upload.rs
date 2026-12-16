@@ -21,6 +21,98 @@ pub struct PickedFile {
     pub bytes: Vec<u8>,
 }
 
+/// One file picker for a text document, used by the invoice import.
+///
+/// The desktop opens a native dialog (feature `dialogs`); a browser page has none, so the host
+/// creates a hidden `<input type="file" accept=".xml">`, opens the picker and reads the chosen file
+/// through its `array_buffer()` promise. A dismissed picker reports an empty selection, which counts
+/// as a cancel and leaves every value untouched.
+#[derive(Default)]
+pub struct TextPicker {
+    pending: Rc<RefCell<Option<TextPending>>>,
+    /// The input element and its handler stay alive until the next picker replaces them.
+    input: Option<web_sys::HtmlInputElement>,
+    handler: Option<Closure<dyn FnMut()>>,
+}
+
+/// Text upload in flight.
+struct TextPending {
+    done: bool,
+    bytes: Option<Vec<u8>>,
+}
+
+impl TextPicker {
+    /// Empty picker.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Opens the browser picker for one text file.
+    pub fn open(&mut self) {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let Some(document) = window.document() else {
+            return;
+        };
+        let Ok(element) = document.create_element("input") else {
+            return;
+        };
+        let Ok(input) = element.dyn_into::<web_sys::HtmlInputElement>() else {
+            return;
+        };
+        input.set_type("file");
+        input.set_multiple(false);
+        input.set_accept(".xml,application/xml,text/xml");
+        *self.pending.borrow_mut() = Some(TextPending {
+            done: false,
+            bytes: None,
+        });
+
+        let pending = Rc::clone(&self.pending);
+        let source = input.clone();
+        let handler = Closure::<dyn FnMut()>::new(move || {
+            let Some(list) = source.files() else {
+                return;
+            };
+            if list.length() == 0 {
+                if let Some(queued) = pending.borrow_mut().as_mut() {
+                    queued.done = true;
+                }
+                return;
+            }
+            let Some(file) = list.get(0) else {
+                return;
+            };
+            let promise = file.array_buffer();
+            let pending = Rc::clone(&pending);
+            spawn_local(async move {
+                let bytes = match JsFuture::from(promise).await {
+                    Ok(value) => js_sys::Uint8Array::new(&value).to_vec(),
+                    Err(_) => Vec::new(),
+                };
+                if let Some(queued) = pending.borrow_mut().as_mut() {
+                    queued.bytes = Some(bytes);
+                    queued.done = true;
+                }
+            });
+        });
+        input.set_onchange(Some(handler.as_ref().unchecked_ref()));
+        self.handler = Some(handler);
+        self.input = Some(input.clone());
+        input.click();
+    }
+
+    /// Takes the finished selection: `Some(Some(bytes))` for a file, `Some(None)` for a cancel.
+    pub fn take(&mut self) -> Option<Option<Vec<u8>>> {
+        let mut slot = self.pending.borrow_mut();
+        if !slot.as_ref()?.done {
+            return None;
+        }
+        Some(slot.take().and_then(|pending| pending.bytes))
+    }
+}
+
 /// Upload the desktop queued, filled while the browser reads the files.
 struct Pending {
     target: UploadTarget,

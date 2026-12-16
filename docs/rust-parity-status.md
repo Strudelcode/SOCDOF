@@ -1,4 +1,4 @@
-# Rust-Edition: was steht, was fehlt (Stand 2026-11-27)
+# Rust-Edition: was steht, was fehlt (Stand 2026-12-11)
 
 Diese Datei ist die kurze Gesamtübersicht über die Portierung von `SOCDOF - TS/` nach `crates/`.
 Sie ergänzt die Detaildokumente:
@@ -19,6 +19,21 @@ Sie ergänzt die Detaildokumente:
 | **Abweichung** | Bewusst anders, weil egui/Plattform es nicht hergeben (begründet) |
 
 ## 1. Was 1:1 fertig ist
+
+> **Runde 119 (2026-12-10).** Das Rechnungsformular endet wieder im Bogen: die Inhalts-Spalte
+> lässt links und rechts 20 Punkte frei, und die grüne Karte „FatturaPA & SdI“ schneidet das
+> PEC-Feld nicht mehr ab. In „Speicher & Backup“ stehen Datenbankgröße, Schema und Zeilenzahl
+> jetzt mit Abstand nebeneinander. Das Dashboard läuft rechts nicht mehr aus dem Fenster:
+> Kennzahlkarten, Schnellstart, Warnblock und Rechnungsbeträge enden in der Seite, und lange
+> Kennzahl-Namen werden gekürzt. Details in [`feature-status.md`](feature-status.md).
+
+> **Runde 118 (2026-12-10).** Acht Layoutfehler aus der Bild-für-Bild-Durchsicht sind behoben:
+> Akzentfarben als Kachelraster und volle Sicherheitskarten (Einstellungen), Sitzungstabelle und
+> Datum/Uhrzeit in der Therapie, Gerichtekacheln und Warenkorb in der Schnellkasse, Schnellmenü in
+> voller Breite und lesbare Kopfzahlen im Restaurant, abgeschnittene Rechtschreibliste im Editor,
+> gestapelte Positionszeile und schmale Summenkarte im Einkauf, Filterzeile im Kalender und
+> überlappende Schrittzeile in der Einrichtung. Details und Prüfbefehle stehen in
+> [`feature-status.md`](feature-status.md), Abschnitt „Änderungsprotokoll“.
 
 ### Shell und Desktop
 
@@ -124,8 +139,8 @@ Agenda“ im Widgets-Modul nennt Wochentag und Monat in der Sprache der Oberflä
 0 Konsolenfehler) und liegen auf dem Referenzaufbau (`docs/artifacts/gui-parity/r83-*`). Neu sind der
 echte Datumswähler (`controls::date_field`) im Rechnungsformular und im benutzerdefinierten Zeitraum
 sowie das Stammdaten-Hinweisband unter der Bedingung der Vorlage (Straße, PLZ/Ort und Steuer-ID oder
-IBAN). Bewusst offen: die Dashboard-Spalte „Letzte Lagerbuchungen“ (keine Datenquelle in
-`DashboardData`) und die kleinen Status-Icons der KPI-Fußzeilen.
+IBAN). Die Dashboard-Spalte „Letzte Lagerbuchungen“ ist seit Runde 131 geschlossen (`DashboardData::recent_moves`
+aus `stock_journal_entries`). Bewusst offen: die kleinen Status-Icons der KPI-Fußzeilen.
 
 ## 3. Was noch offen ist
 
@@ -155,11 +170,27 @@ IBAN). Bewusst offen: die Dashboard-Spalte „Letzte Lagerbuchungen“ (keine Da
 - [ ] Therapie: exakte Alt-Datums-/Default-Semantik, Löschbestätigung, Rechnungsdruck-Details
 - [ ] Buchhaltung: exakte CSV/Excel-Bytes, Teilzahlungs-Sonderfälle, Zeitzonengrenzen
 - [ ] Kontakte: exakte Dateinamen/MIME/Byte-Ausgabe, weitere Header-Varianten, Fehlerfälle
-- [ ] Flotte: Formular-Sonderfälle, Rechnungsübergabe, CSV-Dateinamen
-- [ ] Restaurant: kompletter Bestell-/Küchenablauf, Bon-Druck
+- [~] Flotte: Dialoge, Tab-Wechsel, Fahrzeugfilter, Anlegen/Bearbeiten/Löschen sind mit Klicks belegt (Runde 112); offen: Formular-Sonderfälle, Rechnungsübergabe, CSV-Dateinamen
+- [~] Restaurant: Bestell-, Küchen-, Abrechnungs- und Speisekartenablauf sind mit Klicks gegen eine
+echte Datei-Datenbank im laufenden Programm belegt, inklusive Neustart (`socdof-ui-session`, Runde
+115); offen: Bon-Druck und echte TSE
+- [x] Handbuch: Aufbau der Vorlage, Scrollen im Fenster (Runde 117), alle Tabs inklusive
+„Community“ mit echten Browser-Links (Runde 123) und in Runde 124 die Inhalte selbst — 20 Kapitel
+mit 60 Blöcken aus `DocumentationApp.tsx`, zehn Modulkarten der Übersicht und 277 Versionen aus
+`version.ts`/`versionArchive.ts` (die Vorlage liest sie ebenfalls statisch). Offen bleibt nur der
+echte Browserstart, der sich nicht im Test prüfen lässt — `crates/ui/src/documentation.rs`,
+`documentation_content.rs`, `documentation_releases.rs`, `crates/ui/src/link.rs`, Szenen
+`documentation`, `documentation-overview`, `documentation-releases`, `documentation-community`
+- [x] Fenster, Formulare, Kacheln (Runde 117): Fensterschatten neutral statt Akzentfarbe,
+Beispieltexte in Formularen grau, keine leeren Emoji-Kästchen in Kasse, Artikeln und Schnellkasse,
+Schnellkasse-Statistik in zwei Reihen zu drei
+- [x] Fokusring nur bei Tastaturbedienung (Runde 116): nach einem Mausklick malte `focus_ring` einen
+zweiten Rahmen um Auswahlknöpfe, die ihren Zustand schon selbst zeigen (Setup-Segmente,
+Farbfelder, Währungschips, Sprachzeilen, Tabs); jetzt versteckt `FocusState.pointer` den Ring
+(`crates/ui/src/focus.rs`)
 - [x] POS: Produktkacheln, Barcode-Schnellerfassung, Warenkorb mit Rabatt, Bezahlabschluss, Z-Bericht mit Text-Export (Bondrucker/Zahlungsterminal gibt es in der Vorlage nicht)
 - [ ] Schnellkasse: Bondruck/E-Mail-Versand, Beweisfotos (kein Bild-Backend), echte TSE-Hardware
-- [ ] Projekte: Filter, Aufgaben-Übergänge, CSV-Formatierung, Rechnungsnummern
+- [x] Projekte: Aufgaben-Übergänge (ein Schritt je Klick, Sprünge abgelehnt), CSV-Export nach dem GoBD-Aufbau der Vorlage und Rechnungsnummern aus der Referenzserie `INV/YYYY/NNNN` mit `BEGIN IMMEDIATE`-Vergabe (Runde 126)
 - [ ] App Store, Support, Editor/Textwerk: vollständige Workflow-Abnahme
 - [x] Rechnungen: Status-Filterchips mit Zählern und Rechnung duplizieren (Detailansicht; die Vorlage
       setzt das Symbol in jede Listenzeile) — `crates/ui/src/invoices.rs`, Beleg `rust-51`
@@ -1030,7 +1061,13 @@ Werten.
 - **Fertig**: Gemeinsame `compact_toolbar` für Einstellungen und Rechnungen; Segmentfilter mit Zählern, Suche, Icon-Knöpfe, Journal-Kopf, Statusbadges, Fälligkeit, Aktionen, zentrierter Leerzustand; »Offen« statt »Versendet«.
 - **Belege**: `20-invoices.png` (leer), `21-invoices-list.png` (mit Daten), `22-invoice-detail.png`, `24-invoices-side-by-side.png`; alle 896 × 961, DPR 2, 0 Konsolenfehler.
 - **Grün**: `cargo fmt --check`, clippy ui `-D warnings`, `--lib invoices` 14, `--lib i18n` 12, `settings_parity` 9, `phone` 17, `visual` 2 (8 Rechnungs-Goldens bewusst neu), Knopf-Runde 45/45, `trunk build --release`.
-- **Offen**: XML-/FatturaPA-Import, Stammdaten-Hinweisband, Formularzeile bei 896.
+- **Import (Runde 137)**: Knopf „XML / FatturaPA importieren“ in der Werkzeugleiste, Dateiauswahl nativ über
+  `rfd` und im Browser über einen eigenen Text-Picker. Der Entwurf entsteht nur im Formular (Nummer, Datum,
+  Fälligkeit, Kunde über Namensabgleich, Positionen, Stempelsteuer); geschrieben wird erst beim Speichern.
+  Fehler und Abbruch nennen den Grund im Fenster. Sechs neue Tests im Rechnungsfenster, elf Texte in vier
+  Sprachen, Katalog 3 642. Der Parser steht seit Runde 136 (`domain::fattura_import::parse`).
+- **Offen**: Formularzeile bei 896. Das Stammdaten-Hinweisband ist gebaut
+  (`master_data_banner_follows_the_reference_condition`).
 
 ## Einkauf-Liste auf Referenzstand (2026-12-04)
 
@@ -1357,9 +1394,29 @@ Werten.
   `docs/artifacts/gui-parity/r103-{invoices,products,pos,purchases,accounting,reports,app-store,settings-general,projects}-{light,dark}.png`;
   Goldens bewusst neu: `light|dark-{de,en,fr,es}-reports.txt`; Prüfläufe: `cargo fmt --all -- --check`,
   Clippy `-p socdof-ui --all-targets -D warnings`, `--lib` 501, `--test visual` 2 (Update und Prüfung).
-- **Offen**: App-Store-Hero und App-Pakete, Produktbild und die Spalten „An Kunden vergeben“ und
-  „Aktionen“ der Produktliste; das Browser-Bundle bleibt auf dem Stand von Runde 101 (kein
-  wasm-C-Compiler für `sqlite-wasm-rs` auf dieser Maschine).
+- **Erledigt**: App-Store-Hero und App-Pakete, Produktbild (Emoji-Kachel) und die Spalten „An Kunden
+  vergeben“ und „Aktionen“ der Produktliste. Das Browser-Bundle lässt sich seit Runde 137 wieder bauen
+  (`clang`/`wasm-ld` aus MSYS2).
+- **Erledigt (Runde 140)**: Die **Briefkopf-Sektion** ist angeschlossen. `crates/core/src/letterhead.rs`
+  liest `native_letterhead_settings_v1` und liefert Geschäftsführer, Handelsregister, Kammer,
+  Berufsbezeichnung und bis zu vier eigene Fußzeilen; `load_company_profile` gibt sie als
+  `CompanyProfile.letterhead_lines` an alle Renderer, PDF (rechts über dem Adressfeld) und DOCX drucken
+  sie, leere Felder fallen weg. Alte JSON-Werte laden Standardwerte. Die **Rollen-Tabelle** in den
+  Einstellungen hatte feste Grid-Spalten, die über die Karte hinausliefen (Typ/Aktion außerhalb des
+  Panels); jetzt feste Spaltenanteile mit umbrechender Beschreibung, `settings_parity` grün.
+- **Erledigt (Runde 139)**: Der Fußknopf **„Freigeben & Buchen“** setzt den Entwurf auf `Sent` und bucht jede
+  Position mit Artikelbezug als Lagerjournal-Zeile aus (`Rechnung <Nr> Pos <n>`); ein zweiter Klick bucht
+  nichts doppelt, ein Storno bucht genau die gebuchten Mengen zurück. Der **Verkaufskanal** (Direkt, Amazon,
+  eBay, Webshop) ist ein gespeichertes Feld mit Schema v26 und Formularauswahl; das PDF schreibt
+  „Kanal: Amazon“. **Briefkopfwerte** (Name, Anschrift, Steuernummer, USt-IdNr., Bank, E-Mail, Telefon)
+  stehen in PDF, Druck und DOCX aus denselben Einstellungen, ohne Platzhalter. Datum, Betreff, Rabatt und
+  SdI waren bereits vorhanden und bleiben durch `stores_dates_subject_discount_and_the_sdi_block` belegt.
+- **Erledigt (Runde 138)**: „An Kunden vergeben“ zählt jetzt die Einheiten der nicht stornierten
+  Rechnungen, nicht mehr nur die Kasse. `InvoiceLine.product_id` speichert den Artikelbezug
+  (`ALTER TABLE invoice_lines ADD COLUMN product_id TEXT`), die Kasse reicht ihren Artikel weiter, und
+  das Rechnungsformular fügt über „Artikel wählen“ eine verknüpfte Position an. Test
+  `a_position_from_the_product_list_keeps_its_link_and_counts_for_the_customer` (der Storno gibt die
+  Einheit zurück), `--lib products` angepasst. Offen bleibt nur ein echtes Produktbild statt Emoji.
 - **Erledigt (2026-12-07, Runde 104)**: Die beiden offenen Lücken aus Runde 103 sind geschlossen.
   Der **App Store** beginnt jetzt mit dem farbigen Kopffeld der Vorlage (dunkles Indigo-Feld, mittlerer Ton des Referenzverlaufs)
   samt Titel, Beschreibung und den drei Kennzahlen Apps, Aktiv und
@@ -1380,5 +1437,298 @@ Werten.
   `docs/artifacts/gui-parity/r104-{products,app-store,app-store-bundles}-{light,dark}.png`;
   keine Golden-Datei geändert. Prüfläufe: `cargo fmt --all -- --check`, Clippy
   `-p socdof-ui --all-targets -D warnings`, `--lib` 504, `--test visual` 2 (Update und Prüfung).
-- **Offen**: App-Store-Kartenaktionen je Modul („Öffnen", „An Desktop anheften", „An Taskleiste
-  anheften") und „Ordner aus Paket anlegen"; Produktbild als Datei statt Emoji.
+- **Erledigt (2026-12-07, Runde 105)**: Die App-Store-Karten sind jetzt so bedienbar wie
+  `AppStoreModule.tsx:1114-1155`: links in der Fußzeile der Zustand `Betriebsbereit`/`Verfügbar`,
+  rechts `Öffnen` (derselbe Pfad wie Startmenü und Doppelklick, Berechtigung eingeschlossen) und der
+  Umschalter Aktivieren/Deaktivieren. Jedes Paket legt über `Desktop-Ordner` einen Ordner mit seinen
+  Modulen an; der Name stammt wie in der Vorlage aus einem eigenen Ordner-Schlüssel
+  (`Schule & Bildung`, `Handel & ERP`, `Gastronomie & Kasse`, `Office & Organisation`), nicht aus dem
+  Kartentitel, und der Ordner wird im Desktop-Layout gespeichert. Die Aktionen reisen als
+  `open_request`/`folder_request` durch den Modulzustand und werden in
+  `GalleryState::serve_app_store_requests` ausgeführt, sodass ein Test sie ohne Fenster prüft.
+  Fünf Texte plus vier Ordner-Namen in de/en/fr/es (Katalog 3.163). Belege `docs/artifacts/gui-parity/r105-{app-store,app-store-bundles}-{light,dark}.png`.
+- **Erledigt (2026-12-08, Runde 106)**: Filterleiste, Kartenkopf und Desktop-Nadel des App Stores.
+  Fünf Status-Chips (`Alle Module`, `Aktiviert`, `Verfügbar`, `Finanziell aktiv`, `Auf Desktop`) tragen
+  die Zahl der Karten, die sie zeigen (`filter_count` aus dem geladenen Katalog) und filtern das Raster
+  (`AppStoreFilter`, `filtered`); `Finanziell aktiv` folgt dem `isFinancial`-Merkmal der Vorlage. Der
+  Kartenkopf zeigt rechts den Status-Chip `Aktiv`/`Inaktiv`, bei aktiven Modulen die Nadel
+  (`Pin`/`PinOff`) und darunter vier Tag-Pillen aus `StoreModule::tags`. Die Nadel legt das Modul auf
+  die nächste freie Desktop-Kachel und nimmt es wieder weg; die Reihenfolge liegt in
+  `DesktopLayout::desktop_pins` und wird beim Anmelden wiederhergestellt, `Auf Desktop` zählt nur
+  Karten dieses Rasters. 78 Texte in de/en/fr/es (Katalog 3.242). Belege
+  `docs/artifacts/gui-parity/r106-app-store-{light,dark}.png`.
+- **Erledigt (2026-12-08, Runde 107)**: Die noch nicht verglichenen Apps wurden gerendert. **Support**
+  schrieb `1.50 h` mitten in der deutschen Oberfläche; `hours_label` folgt jetzt der Sprache
+  (`1,50 h`/`1.50 h`), auch in der Rechnung aus einem Ticket, mit Test `hours_follow_the_interface_language`.
+  Das **Projekt-Portfolio** war nie mit Daten gerendert: die Vorschau-Szene legt jetzt zwei Projekte
+  und vier Aufgaben über den echten Store an (`projects::seed_projects`), sodass Kennzahlen,
+  Portfolio, Kanban und Aufgabenliste prüfbar sind. Neun Beispieltexte in de/en/fr/es (Katalog 3.251).
+  Belege `docs/artifacts/gui-parity/r107-{projects,support}-{light,dark}.png`.
+- **Erledigt (2026-12-08, Runde 108)**: Die Projektliste zeigt je Projekt eine Portfoliokarte der
+  Vorlage: Code-Chip, Status-Pille in den Referenzfarben, Titel, Kunde, Zeitraum, Aufgaben (n/m) mit
+  Prozentwert über einem Fortschrittsbalken und Budget; die Karte wählt das Projekt. Der feste
+  520-px-Scrollbereich, der die zweite Karte zerschnitt, weicht der Fensterhöhe. Neuer Key
+  `projects_period` (Katalog 3.252), Test `portfolio_period_follows_the_interface_language`,
+  Die Projekte-Szene hat keine Goldendatei, es ändert sich also kein Golden; Belege
+  `r108-projects-{light,dark}.png`.
+- **Erledigt (2026-12-08, Runde 109)**: Jede Portfoliokarte trägt jetzt auch den „Erfasst“-Block
+  (Stunden und abrechenbarer Wert, grün) und die vier Fußzeilen-Aktionen Kanban, Abrechnen, Bearbeiten,
+  Löschen als getönte Chips in den Referenzfarben; die Aktionen greifen (Brett, Rechnung, Formular,
+  Rückfrage) und nehmen den Kartenklick nicht weg. Drei Keys, Katalog 3.255, Belege
+  `r109-projects-{light,dark}.png`.
+- **Erledigt (2026-12-08, Runde 110)**: Die Trefferflächen der Kartenchips sind mit synthetischen
+  Klicks abgesichert, und die Tests haben eine echte Fehlfunktion aufgedeckt: die Oberfläche setzte vor
+  der Aktionsauswertung `selected`, „Abrechnen“ und „Bearbeiten“ wählten das Projekt also mit aus. Aktion
+  und Auswahl sind jetzt getrennt (`apply_card_action`); nur Kartenklick und Kanban wählen, die drei
+  anderen Aktionen geben ihre Arbeit zurück. „Löschen“ bestätigt auf der eigenen Karte. Drei neue
+  Tests, Katalog unverändert 3.255, Ausgabe unverändert (Screenshots byte-gleich zu Runde 109).
+- **Erledigt (2026-12-08, Runde 111)**: Die Flotte ist erstmals mit Daten gerendert und folgt
+  `FleetModule.tsx`: GoBD-Chip in der Kopfzeile, vier Kennzahlen (Strecke, Dienstfahrten mit Anteil,
+  Tankkosten, Fuhrparkgröße), Tabs mit Zählwerten, Fahrtenbuch als Acht-Spalten-Tabelle, Fahrzeugkarten
+  mit Kennzeichen-Chip, Status, Stammfahrer, HU/TÜV und „Fahrten anzeigen“, Belege mit Menge und Preis
+  je Einheit. Neunzehn Keys, Katalog 3.274, Vorschau-Szenen `fleet`, `fleet-vehicles`, `fleet-fuel`,
+  Belege `r111-fleet-*`.
+- **Erledigt (2026-12-08, Runde 112)**: Die Flotte lässt sich bedienen und das ist mit echten Klicks
+  belegt. Formulare und Löschrückfrage öffnen als `egui::Window`-Dialog über der Liste, die
+  Tab-Aktionen sitzen im Kopfbereich über den Kennzahlen, die Tabs sind unterstrichene Reiter. Die
+  Bedienelemente tragen stabile IDs (`button_with_id`, `icon_button_with_id`, `fleet_tab`,
+  `text_action`), damit Maus, Tastatur und Test dasselbe Widget treffen. Test
+  `pointer_flow_switches_tabs_filters_and_edits_record` fährt gegen einen echten `Store`: Tab-Wechsel,
+  „Fahrten anzeigen“, Fahrt anlegen/bearbeiten/löschen, Beleg anlegen/bearbeiten/löschen, Escape
+  schließt erst den Dialog und verlässt dann das Modul. Gegenprobe: ohne `insert_fleet_trip` schlägt
+  der Test fehl. Neue Szene `fleet-form`, Belege `r112-fleet-trip-dialog-{light,dark}.png` und
+  `r112-fleet-logbook-{light,dark}.png`.
+- **Erledigt (2026-12-08, Runde 113)**: Die Aktionsknöpfe der Flotte sitzen in der Kopfkarte selbst,
+  rechts neben Titel und GoBD-Chip vor dem Zurück-Knopf — dieselbe Anordnung und dieselben vier
+  Aktionen wie `FleetModule.tsx` (`btn-export-logbook-csv`, `btn-add-trip`, `btn-add-vehicle`,
+  `btn-add-fuel`), auf schmalen Fenstern gestapelt. Der CSV-Export läuft in beiden Hosts: der Knopf ist
+  immer sichtbar, `FleetState::csv_export` baut Name und GoBD-Body, und `file_save::save_document`
+  reicht die Bytes im Browser als Blob-Download bzw. im Desktop an den Speichern-Dialog. Der
+  Klicktest prüft den Export inhaltlich (BOM-Kopf, Kopf plus eine Zeile je Fahrt, Kennzeichen) und
+  wird rot, sobald die Exportzuordnung entfernt wird. Belege
+  `r113-fleet-header-{logbook,vehicles}-{light,dark}.png`.
+- **Offen (Flotte)**: Der vierte Tab „Auswertung“ bleibt eine Rust-Erweiterung der Vorlage, im Browser
+  landet der Export im Download-Ordner (kein eigener Speicherort wählbar), und ein Wartungsmodul   gibt es in der Vorlage wie hier nur als HU-Datum. Restaurant ist in Runde 114 nachgezogen.
+- **Offen**: Projekt-Portfolio ohne das dreispaltige Kartenraster der Vorlage, ohne den Löschdialog der
+  Vorlage (die Rückfrage steht auf der Karte) und ohne Kategorie-Chips über der Liste. Der Web-Host
+  führt die Desktop-Nadel des App Stores noch nicht aus. Produktbild als Datei statt Emoji.
+- **Erledigt (2026-12-11, Runde 124)**: **Handbuch, Übersicht und Versionsliste** zeigen die
+  Inhalte der Vorlage statt kurzer Nacherzählungen. Ein Generator liest die 20 Kapitel aus
+  `DocumentationApp.tsx` und schreibt `documentation_content.rs` (60 Blöcke: Überschriften, Absätze
+  mit fetten Teilen, Aufzählungen, vier Hinweistöne, zweispaltige Karten) sowie 228 Schlüssel je
+  Sprache; die Übersicht hat die zehn Modulkarten mit grüner Prüfzeile. `documentation_releases.rs`
+  hält 277 Versionen (25.2.27 bis 18.3.0) — die Vorlage führt sie statisch in `version.ts` und
+  `versionArchive.ts`, nicht aus Git. Chips „Aktuell“/„Alle“/„V25“–„V18“, 15 sichtbar,
+  „Weitere Releases laden“ +20, Zählzeile „15 von 68 Releases“. Community-Karten sind gleich hoch,
+  die Discord-Karte ist getönt. **Vorschau**: alle Szenen de/en hell und dunkel neu gerendert;
+  behoben wurden abgeschnittene Dashboard-Kacheln, ungleiche Kontaktkarten, aus dem Panel laufende
+  Kassen-Beschriftungen, die über den Kartenrand laufende Speisekartenzeile im Restaurant, der
+  nicht zentrierte Projekt-Leerzustand, schmale Galerie-Karten, der Kalender-Umschalter und
+  Therapie-Zahlen mit Punkt statt Komma. Belege: Szenen `documentation`, `documentation-overview`,
+  `documentation-releases`, `documentation-community`, `dashboard`, `contacts`, `pos`,
+  Aus dem Bilderdurchsehen dazugekommen: Warenkorb-Zeile der Kasse ohne Umbruch (feste Textspalte), Bon-Journal der Schnellkasse in voller Breite mit festen Spalten, Detailkarten von Einkauf und Benutzern in Fensterbreite, Rollenbeschreibungen der Systemrollen aus dem Katalog, Menüband des Texteditors 26 Punkte höher (Suchen/Ersetzen lag auf den Gruppenbeschriftungen), Schließen-Knopf der Schublade mit Innenabstand. Belege: `docs/artifacts/gui-parity/r124-*.png` (36 Bilder, de hell und dunkel — Handbuch, Übersicht, Versionen, Community, Dashboard, Kontakte, Kasse, Kassenbon, Speisekarte, Projekte, Galerie, Kalender, Therapie, Bestellung, Benutzer, Bon-Journal, Schublade, Editor). Gates: `cargo fmt --all -- --check`, Clippy `-p socdof-ui --all-targets -D warnings`, `cargo test -p socdof-ui --lib` 525, `--test phone` 17, `--test visual` 2; Erwartungen für die gewollten Layoutänderungen einmal bewusst neu erzeugt und danach ohne Update grün.
+- **Erledigt (2026-12-11, Runde 123)**: Der **App Store** hat die sechs Kategorie-Chips der Vorlage
+  plus „Alle Kategorien“, die zusammen mit Status-Chip und Suche filtern, und der Klick auf eine Karte
+  öffnet die Detailansicht (`selectedAppDetail`) mit Kopfbändchen, Beschreibung, Zahlungsoptionen für
+  finanzielle Module, Schlagwörtern, System- und Offline-Hinweis sowie der Fußzeile mit Status,
+  „Öffnen“ und Aktivieren; Escape und Kreuz führen zurück. Die Karten jeder Rasterzeile enden auf
+  derselben Höhe, auch wenn die Tags umbrechen. Das **Handbuch** hat die Registerkarte „Community“
+  (Projekt-Panel, GitHub- und Discord-Karte); `crates/ui/src/link.rs` öffnet nur `http(s)`-Adressen im
+  Systembrowser und meldet einen Fehlschlag, statt zu paniken. Belege: Vorschau-Szenen
+  `app-store-detail` und `documentation-community`, Tests `clicking_a_card_opens_the_detail_and_escape_closes_it`,
+  `category_chips_split_the_catalogue_into_six_groups`,
+  `the_community_tab_paints_the_project_and_both_link_cards`; `--lib` 525.
+- **Erledigt (2026-12-09, Runde 114)**: Das **Restaurant** war die letzte App ohne Bild und ohne Test.
+  Es folgt jetzt `RestaurantModule.tsx`: Kopfkarte mit GoBD-Chip, drei live gemessenen Kennzahlen
+  (offene Tische, in der Küche, Umsatz) und den Aktionen „Z-Bon / Tagesabschluss“ und „Neues Gericht“,
+  vier Tabs mit Zählern, Bereichs-Chips über einem Tischkachelraster (Statuspunkt, Plätze, Positionen,
+  offene Summe), Schnellauswahl mit Suche und Kategorie-Chips, Bon-Panel mit Mengenregler und
+  Anmerkungsfeld, Küchenmonitor, Speisekarte mit Verfügbar-Umschalter und Verlauf mit Belegnummern.
+  Sechs Fehler fielen beim Ansehen der gerenderten Bilder und im Telefon-Test auf und sind behoben:
+  die Kennzahlen im Kopf, die Gericht-Kacheln (Text und Preis überlappten), die KDS-Karten (ein `Grid`
+  presste die Gerichtnamen in eine Buchstabensäule), die Kachelbreite (aus der Grid-Zelle statt aus dem
+  Abschnitt gelesen, daher nur 90–110 px breit), der zu breite Feldbereich im Gericht-Dialog und die
+  Dialogbreite auf einem 360-px-Blatt. Der Klicktest
+  `pointer_flow_switches_tabs_filters_and_edits_record` fährt die App gegen einen echten `Store` durch
+  (Filter, Tabs, Tischwahl, Küche senden, Z-Bon, Gericht anlegen/bearbeiten/löschen, Storno,
+  Abrechnung, Suche) und wird ohne `insert_restaurant_menu_item` rot. Belege
+  `docs/artifacts/gui-parity/r114-{light,dark}-de-restaurant{-kitchen,-menu,-dish,-billing}.png`
+  sowie `r114-light-{fr,es}-restaurant.png`.
+- **Offen (Restaurant)**: Bon-Druck und echte TSE fehlen wie bei der Kasse; das Personenteilen rechnet
+  nur den Betrag je Person, die Vorlage zeigt je Person eigene Posten.
+
+### Runde 120 – alle 968 Vorschaubilder durchgesehen
+
+Die Vorschau wurde mit der Release-Fassung neu erzeugt (rund 2,5 s je Bild statt 13 s) und in
+Kontaktbögen sowie einzeln geprüft: alle deutschsprachigen Bildschirme, dazu Englisch, Französisch
+und Spanisch in hell und dunkel. Befunde und Behebungen:
+
+- **Kennzahlenkarten (Flotte, Einkauf, Berichte)**: ein langer Wert („3 Vehicles“) verbreiterte die
+  letzte Karte über die Seite. Label und Wert halten jetzt den Kartenplatz und werden gekürzt.
+- **Dashboard**: die fünfte Kennzahl stand allein in einer zweiten Reihe (auto-fit rechnete mit
+  210 pt und verfehlte die fünfte Spalte um vier Punkte). Mit 200 pt stehen alle fünf in einer
+  Reihe, lange Namen brechen im 32-pt-Labelplatz um statt mit Auslassungspunkten zu enden.
+- **Kalender**: die Werkzeugleiste reservierte 400 pt für Statusfilter und zwei Aktionen (vier
+  Punkte zu wenig), sodass „Alle Status“ und „Neuer Termin“ in die nächste Zeile rutschten. 440 pt
+  halten sie neben dem Suchfeld.
+- **Therapie**: die Klientenliste war ein kleines `Grid` in der Ecke; sie füllt die Karte.
+- **Schnellkasse · Statistik**: die Zahlungsarten standen 46 pt auseinander; jetzt eine Liste.
+- **Rechnung**: die grüne E-Rechnungs-Karte übernimmt die Breite der Kundenkarte und endet mit dem
+  Formular statt 16 pt weiter rechts.
+- **Textwerk**: Gruppenunterschriften überlappten („Paragraph“ über „Styles“, „Editing“ über
+  „Undo“), die Beschriftungen von Suchen/Ersetzen berührten ihre Symbole, und rechts blieb ein
+  weißer Streifen neben dem Band. Die Unterschriften folgen jetzt ihren Gruppen, das Band und die
+  Seite füllen den sichtbaren Fensterinhalt.
+
+Prüfläufe: `cargo fmt --all`, Clippy `-p socdof-ui --all-targets -- -D warnings`, `--lib`,
+`--test visual` mit neu erzeugten Erwartungsbildern, Release-Vorschau-Render.
+
+### Runde 121 – die drei offenen Punkte geschlossen
+
+- **Restaurant-Abrechnung**: `components::modal_scrim` legt einen dunklen Schleier zwischen Seite
+  und Dialog (Hintergrund-Ebene, nach der Seite gezeichnet). Alle Restaurant-Dialoge nutzen ihn
+  ebenso wie `components::modal`, damit der Bon nicht mehr durch den Dialog scheint.
+- **Tabellenblatt**: die Spalten teilten sich nicht die Breite (92 pt fest), daher blieb rechts eine
+  leere Fläche. Jetzt teilen sie die Seite (92–260 pt), und die Statuszeile trennt mit Punkten
+  statt `ui.separator()` — der Trenner nahm in einer umbrechenden Zeile die volle Höhe und blieb als
+  kurzer Strich unter dem Raster stehen.
+- **Aufgabenansicht**: kein Layoutfehler mehr nachweisbar; der neue Test
+  `renaming_a_desktop_paints_the_name_once` zählt die gezeichneten Namen und schlägt fehl, wenn der
+  alte Name zusätzlich unter dem Eingabefeld erscheint (Gegenprobe ausgeführt und zurückgenommen).
+
+Prüfläufe: `cargo fmt --all -- --check`, Clippy `-p socdof-ui --all-targets -- -D warnings`,
+`--lib` 518, `--test visual` mit neu erzeugten Erwartungsbildern, Release-Vorschau-Render.
+
+Nachtrag: Auch Flottenformulare, Kontakte-Sammelanlage, Kontakte-Import, Lagerjournal-Formular nutzen
+jetzt den Schleier. Der Vorschau-Rasterizer nahm Pixel mit einer Toleranz von -0,0001 an, dadurch
+zeichneten beide Dreiecke eines Vierecks die Pixel auf ihrer gemeinsamen Diagonale und blendeten
+zweimal — eine gestrichelte dunkle Linie über jedem großen halbtransparenten Feld
+(Fensterschatten, Schleier). Der Test ist jetzt streng mit Top-Left-Regel, die Dreiecke werden
+vorher gegen den Uhrzeigersinn gewickelt. Alle Bilder werden dafür neu erzeugt.
+
+## Abweichungen der nativen Oberfläche (Runde 129)
+
+Beim ersten echten Durchlauf am Rechner fielen sechs Bedienfehler auf, die jetzt behoben sind: kein
+Konsolenfenster beim Start, kein selbsttätig geöffnetes Handbuch, die Schließen-Rückfrage liegt vor dem
+Fenster statt dahinter, ein Klick öffnet ein Desktop-Symbol (statt Doppelklick), Escape verlässt den Desktop
+nicht mehr, und das native Schließen der App fragt nach. Damit weicht die Rust-Edition bewusst von der
+Vorlage ab (dort: Doppelklick, Escape verlässt den Desktop, kein Nachfragen): Die Abweichungen sind mit den
+Tests `the_desktop_prompt_paints_above_the_window_layer`, der Wiederherstellungsprüfung des Handbuchs und den
+530 Tests der Oberfläche belegt.
+
+## Runde 130: vier Punkte aus dem Live-Test
+
+Schließen über das Fensterkreuz fragt nach und beendet anschließend den Prozess vollständig (am laufenden
+Programm geprüft); nach dem Passwort erscheint eine Ladekarte bis zum fertigen Desktop; der Hinweis beim
+Überspringen der Einrichtung nennt jetzt klar die Folgen; und das Symbolraster steht mit 8 Punkten Abstand in
+beiden Richtungen, mit dem App Store fest an zweiter Stelle (vorher fehlte das Symbol ganz). Abweichungen zur
+Vorlage: Enter bestätigt die Schließen-Rückfrage, und die Ladekarte bleibt rund 900 ms stehen.
+
+## Runde 131: die zweite Spalte des Dashboards
+
+`Dashboard.tsx` stellt die letzten Rechnungen und die letzten Lagerbuchungen nebeneinander. Die Rust-Edition
+hatte nur die Rechnungskarte, über die volle Breite. Neu: `DashboardData::recent_moves` wird in `gallery.rs`
+und `crates/web/src/lib.rs` aus `Store::list_stock_journal_entries()` gefüllt, `stock_moves_card` zeichnet die
+vier neuesten Zeilen (Produkt, Strecke, Menge mit Vorzeichen, Datum), den Leerzustand und die Fußzeile
+„Wareneingang buchen“. Ab 760 Punkten stehen beide Karten in einer Zeile, jede Liste wird auf die Höhe der längeren aufgefüllt
+(Rechnungszeile 86, Lagerzeile 48 Punkte), damit die Fußzeilen bündig sind; darunter stapeln sie wie unter
+dem `md`-Haltepunkt der Vorlage. Belegt mit den Tests
+`stock_moves_card_lists_the_latest_bookings`, `stock_moves_card_shows_its_empty_state` und
+`moves_are_limited_to_the_newest_rows`.
+
+## Runde 132: Status-Icons der KPI-Fußzeilen
+
+Die Fußzeilen der fünf Kennzahlkarten tragen jetzt alle Marken der Vorlage: Häkchen-Kreis vor „bezahlt“, Kassenbon
+vor den Kassenvorgängen und der Rosé-Punkt vor „unter Minimum“ — der Punkt fehlte bisher ganz, die Produktkarte
+zeigte bei niedrigem Bestand gar keine Marke. Die Edition zeichnet den Punkt still, die Vorlage lässt ihn pulsieren
+(bewusste Abweichung). Höhe, Breite und Abstand der Marke bleiben unverändert, deshalb ändert sich kein Kartenmaß.
+Belege: Tests `the_kpi_footers_show_their_status_marks` und
+`the_kpi_footer_marks_are_aligned_and_keep_the_row_single_line`, Bilder `r132-dashboard-*`.
+
+Der spanische Hinweis der Produktkarte war bei 1200 Punkten Breite abgeschnitten („por debajo del mínimo“).
+Er lautet jetzt „bajo el mínimo“; der Katalog bleibt bei 3.628 Schlüsseln, weil der Wert geändert und kein
+Schlüssel ergänzt wurde. Die Goldens wurden danach neu gesegnet.
+
+## Runde 133: Gruppen und Treffer-Marke in der Suche
+
+Die Spotlight-Palette gliedert ihre Treffer jetzt in drei Blöcke mit Überschrift, wie die Vorlage ihre Liste
+(`CommandPalette.tsx`): **Apps** (die Kacheln der App-Leiste und jeder Befehl, der eine App öffnet),
+**Aktionen** (Neu-Aktionen, danach die Systembefehle) und **Daten** (Kontakte, Artikel, Rechnungen — erst ab
+zwei Zeichen). Ein leerer Block zeigt keine Überschrift. Die Überschriften zählen nicht mit: die Tastaturauswahl
+läuft weiter über eine flache Liste, ein Überschriftenindex kann nie ausgewählt werden. Im Titel markiert die
+Akzentfarbe den Treffer; beim ausgewählten Eintrag bleibt der Treffer weiß und der Rest des Titels wird leicht
+abgedunkelt. Markiert wird nur ein zusammenhängender Treffer ohne Rücksicht auf Groß- und Kleinschreibung; passt
+der Titel nicht mehr in die Zeile, fällt er auf die gekürzte Form ohne Markierung zurück, damit die Markierung
+keine Zeile verbreitert. Drei neue Texte in de/en/fr/es, Katalog 3.631. Beleg: Test
+`palette_titles_mark_the_matched_part_of_the_query`, Bilder `r133-palette-*` (auch mit Suchbegriff).
+
+## Runde 134: 150 Prozent Schriftgröße in der Speichern-Strecke
+
+Der Schriftregler endet bei 130 Prozent; 150 Prozent entstehen durch eine äußere Vergrößerung des Rechners. Der
+Vorschau-Lauf kann das jetzt nachstellen: `SOCDOF_PREVIEW_TEXT_SCALE=1.5` setzt
+`GalleryState::text_scale_override`, und `theme::text_scale` meldet die gerade wirksame Größe, damit Zeilen mit
+festen Zellen mit ihrem Text wachsen können.
+
+Drei Stellen waren betroffen und sind behoben. Das Suchfeld der Einstellungen hatte feste 220 Punkte und schnitt
+seinen Platzhalter ab; es nimmt seine Breite jetzt aus dem gemessenen Hinweistext (plus Feldpolster und einem
+Abstand) und bleibt in der Karte. Bei 100 Prozent gewinnt weiterhin die Referenzbreite, es verschiebt sich nichts.
+`field_row` stapelt seine Felder, wenn der Hinweis einer Spalte bei der aktuellen Textgröße nicht mehr in die
+Spalte passt; bei 100 Prozent passt jeder Hinweis, die Referenzspalten bleiben unverändert. Die Beschreibung im
+Support-Hinweis reservierte feste 224 Punkte für die beiden Knöpfe und lief darunter — auch bei 100 Prozent, wo der
+Knopf das Satzende verdeckte; der Platz wird jetzt aus den beiden Beschriftungen gemessen. In der
+Rechnungsposition wachsen die Zahlenspalten mit der Textgröße (`position_table`), damit der Platzhalter des
+Einzelpreises bei 150 Prozent ganz bleibt; bei Faktor 1 kommen exakt die Referenzbreiten heraus, und eine Karte, die
+zu schmal für die Beschreibung ist, stapelt die Zeilen.
+
+Belege: Tests `the_search_field_grows_with_its_hint_above_the_default_size`,
+`the_position_columns_grow_with_the_text_size`, `the_text_scale_reports_the_size_in_force`; Szene
+`settings-general` und `invoices-form` in hell/dunkel bei 100, 130 und 150 Prozent (`r134-*`). Goldens der
+Einstellungen bewusst neu gesegnet, weil die Beschreibung im Hinweis jetzt vor den Knöpfen umbricht.
+
+## Runde 135: die Desktop-Nadel des App Stores im Browser
+
+Die Nadel im Browser war die letzte offene Lücke aus Runde 106. Der Web-Host baute sein Desktop-Raster
+nur aus der Starttabelle je Konto (`desktop_icons`) und verwarf `AppStoreState::pin_request`, also
+änderte ein Klick auf die Nadel nichts und `desktop_pins` blieb ungeschrieben.
+
+Jetzt führt `WebApp::toggle_desktop_pin` die Anfrage im selben Bild aus wie die Desktop-Fassung.
+Anhängen hängt den Slug an `desktop_pins` und legt die Kachel über das neue `IconGrid::push` auf die
+nächste freie Zelle; Ablösen nimmt Slug und Kachel über `IconGrid::remove` weg, samt Versteckt-Marke,
+damit ein späteres Anhängen wieder eine saubere Kachel bekommt. Die Liste geht über `save_desktop_state`
+in `DesktopLayout::desktop_pins`; beim Anmelden baut der Host das Raster aus den gespeicherten Slugs
+(Reihenfolge = Lesereihenfolge), ohne gespeicherte Liste weiter aus der Starttabelle. Verborgene Kacheln
+und gezogene Zellen bleiben erhalten: das neue Raster entsteht über der alten Liste, danach werden
+Versteckt-Marken und gespeicherte Zellen zurückgesetzt.
+
+Test `a_pinned_tile_lands_on_the_next_free_cell_and_leaves_cleanly`: Anhängen landet auf der nächsten
+Zelle, ein zweites Anhängen ändert nichts, Ablösen lässt keine verborgene Marke zurück, und die nächste
+Nadel nutzt die frei gewordene Zelle. Keine neuen Texte, Katalog 3.631.
+
+### Prüfstand: Browser-Build hier nicht baubar, Host-Pfad per Test belegt
+
+Das wasm-Ziel lässt sich installieren (`rustup target add wasm32-unknown-unknown`), und Trunk 0.22.2 ist
+vorhanden. `cargo check -p socdof-web --target wasm32-unknown-unknown` bricht trotzdem in `sqlite-wasm-rs`
+ab: dessen Build-Skript ruft `clang` für eine C-Datei auf, und auf diesem Rechner gibt es kein Clang
+(geprüft: `PATH`, `C:\msys64\clang64\bin`, `C:\Program Files\LLVM`). Der Browser-Bundle ist hier also nicht
+baubar, und ein Klick auf die Nadel im Browser ist von hier aus nicht möglich.
+
+Deshalb liegt die Pin-Logik jetzt in `crates/web/src/desktop_pins.rs`, ohne Browser-API: `slugs` (sichtbare
+Reihenfolge), `toggled` (anhängen/ablösen), `grid`/`grid_for` (Raster aus Slugs, unbekannte Slugs und
+abgeschaltete Module fallen raus), `apply` (Raster neu bauen, Versteckt-Marken und Zellen zurücklegen),
+`store` (Reihenfolge nach `DesktopLayout::desktop_pins`). Der Host in `lib.rs` ruft nur noch diese
+Funktionen auf.
+
+`crates/web/tests/desktop_pins.rs` bindet das Modul mit `#[path = "../src/desktop_pins.rs"]` ein und fährt
+den ganzen Host-Pfad gegen einen echten SQLite-Store: Modul anheften, Layout wie `save_desktop_state`
+speichern (Pin-Liste, verborgene Kacheln, Zellen), neu anmelden und wieder aufbauen — Kachel wieder da,
+verborgene Kachel weiter verborgen, gezogene Kachel auf ihrer Zelle, Reihenfolge unverändert; Ablösen
+bringt die Startreihenfolge zurück, eine leer gespeicherte Liste bleibt leer. Zweiter Test: leerer Desktop
+und ein Slug ohne Modul. Gegenprobe: mit `store`, das `None` schreibt, schlagen beide Tests fehl
+(zurückgebaut).
+
+Gates: `cargo fmt --all -- --check`, Clippy `-D warnings` für `socdof-ui --all-targets` und
+`socdof-web --all-targets`, `--lib` 543, `cargo test -p socdof-web --test desktop_pins` (2 grün).
+
+Restrisiko: Browser-Build und echter Klick auf die Nadel samt Seiten-Reload sind hier nicht gelaufen. Der
+Test belegt Host-Logik und Speicher-Rundlauf, nicht den wasm-Build, die Trefferfläche der Nadel oder den
+Browser-Reload selbst.

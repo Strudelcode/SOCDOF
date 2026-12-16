@@ -12,6 +12,7 @@ pub mod countries;
 pub mod document;
 pub mod dunning;
 pub mod fattura;
+pub mod fattura_import;
 pub mod fleet;
 pub mod invoice;
 pub mod label;

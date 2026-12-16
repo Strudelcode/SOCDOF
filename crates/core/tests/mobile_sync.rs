@@ -52,8 +52,26 @@ fn request(
     }
 
     stream.write_all(head.as_bytes()).expect("write");
+    // Windows reports a reset instead of end-of-stream when the gateway answers and closes while
+    // the request bytes are still in flight. The reply is complete at that point, so a reset ends
+    // the read; every other error is still a failure, and an empty reply fails below.
     let mut raw = Vec::new();
-    stream.read_to_end(&mut raw).expect("read");
+    let mut buffer = [0_u8; 4096];
+    loop {
+        match stream.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => raw.extend_from_slice(&buffer[..read]),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+                ) =>
+            {
+                break;
+            }
+            Err(error) => panic!("read: {error:?}"),
+        }
+    }
 
     let split = raw
         .windows(4)

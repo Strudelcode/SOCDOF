@@ -13,7 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
-use egui::{Align2, Context, FontId, Rect, RichText, Rounding, Sense, Stroke, Vec2};
+use egui::{Align2, Color32, Context, FontId, Rect, RichText, Rounding, Sense, Stroke, Vec2};
 use socdof_core::backup::{self, BackupFile, BackupInfo, BackupMetadata};
 use socdof_core::date;
 use socdof_core::domain::permission::{
@@ -373,6 +373,13 @@ struct DisplayDraft {
     scale_percent: String,
     night_light_enabled: bool,
     night_light_temperature: String,
+    /// How several connected screens share the workspace (`extend`, `duplicate`,
+    /// `primary_only`, `secondary_only`).
+    multi_monitor_mode: String,
+    /// Arrangement of the screens (`horizontal` side by side, `vertical` stacked).
+    multi_monitor_layout: String,
+    /// Remember window locations per monitor connection.
+    per_monitor_position_memory: bool,
 }
 impl Default for DisplayDraft {
     fn default() -> Self {
@@ -380,6 +387,9 @@ impl Default for DisplayDraft {
             scale_percent: "100".to_string(),
             night_light_enabled: false,
             night_light_temperature: "3400".to_string(),
+            multi_monitor_mode: "extend".to_string(),
+            multi_monitor_layout: "horizontal".to_string(),
+            per_monitor_position_memory: true,
         }
     }
 }
@@ -536,6 +546,8 @@ struct LetterheadDraft {
     default_subject: String,
     managing_director: String,
     commercial_register: String,
+    chamber: String,
+    profession: String,
     footer_lines: [String; 4],
     show_background: bool,
     show_fold_marks: bool,
@@ -547,6 +559,8 @@ impl Default for LetterheadDraft {
             default_subject: String::new(),
             managing_director: String::new(),
             commercial_register: String::new(),
+            chamber: String::new(),
+            profession: String::new(),
             footer_lines: std::array::from_fn(|_| String::new()),
             show_background: false,
             show_fold_marks: true,
@@ -820,6 +834,8 @@ pub struct SettingsState {
     reset_confirm: bool,
     display_monitors: Vec<DisplayMonitor>,
     display_scan_error: Option<String>,
+    display_mode_popup: PopupState,
+    display_layout_popup: PopupState,
     letterhead: LetterheadDraft,
     users: Vec<User>,
     roles: Vec<Role>,
@@ -890,6 +906,8 @@ impl Default for SettingsState {
             reset_confirm: false,
             display_monitors: Vec::new(),
             display_scan_error: None,
+            display_mode_popup: PopupState::default(),
+            display_layout_popup: PopupState::default(),
             letterhead: LetterheadDraft::default(),
             users: Vec::new(),
             roles: Vec::new(),
@@ -1488,6 +1506,8 @@ impl SettingsState {
             &mut self.letterhead.default_subject,
             &mut self.letterhead.managing_director,
             &mut self.letterhead.commercial_register,
+            &mut self.letterhead.chamber,
+            &mut self.letterhead.profession,
         ] {
             *value = value.trim().to_string();
         }
@@ -2207,6 +2227,18 @@ fn role_name(role: &Role, texts: &UiTexts) -> String {
     }
 }
 
+/// The description of a built-in role in the current language. The stored text of the two system
+/// roles is English, so the table would mix languages without this lookup.
+fn role_description(role: &Role, texts: &UiTexts) -> String {
+    if role.id == ADMIN_ROLE_ID {
+        texts.get("settings_role_admin_desc").to_string()
+    } else if role.id == USER_ROLE_ID {
+        texts.get("settings_role_user_desc").to_string()
+    } else {
+        role.description.clone()
+    }
+}
+
 fn user_role_name(user: &User, roles: &[Role], texts: &UiTexts) -> String {
     if user.is_admin() {
         return texts.get("settings_role_admin").to_string();
@@ -2275,6 +2307,19 @@ fn header(
     // its own full-width line and the “Einstellungen /” prefix disappears (`hidden sm:inline`), so
     // the section label can never run under the search field.
     let stack = ui.available_width() < SETTINGS_FIELD_STACK;
+    // The search field grows with its hint text, so the placeholder stays whole above the largest
+    // font size the slider offers (an outer zoom of the host). At the default size the reference
+    // width of 220 points still wins and nothing changes.
+    let hint = texts.get("settings_search_placeholder");
+    let hint_font = egui::TextStyle::Body.resolve(ui.style());
+    let hint_width = ui.fonts(|fonts| {
+        fonts
+            .layout_no_wrap(hint.to_string(), hint_font, theme.palette.text_muted)
+            .size()
+            .x
+    });
+    let search_width = SETTINGS_SEARCH_WIDTH
+        .max(hint_width + 2.0 * crate::tokens::FIELD_PADDING.x + SETTINGS_ROW_GAP);
     // The reference toolbar is a single compact row (`SettingsModule.tsx`, `Sleek,
     // Space-Efficient Top Toolbar`): violet app mark, the app title, the current section and the
     // search field, with 12 points of padding. There is no accent strip above it.
@@ -2317,8 +2362,12 @@ fn header(
                         .color(theme.palette.text),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // A narrow card keeps the field inside its edge; the hint then truncates as
+                    // before instead of painting over the border.
+                    let width =
+                        search_width.min((ui.available_width() - SETTINGS_ROW_GAP).max(160.0));
                     ui.allocate_ui_with_layout(
-                        Vec2::new(SETTINGS_SEARCH_WIDTH, 30.0),
+                        Vec2::new(width, 30.0),
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
                             let field = search_field_reserved(
@@ -2783,8 +2832,9 @@ fn tab_icon(tab: SettingsTab) -> Icon {
 }
 
 /// Gives every settings section a consistent visual anchor and clear hierarchy.
-/// Draws a selectable accent-color swatch with a high-contrast selected ring.
-fn accent_swatch(
+/// Draws one accent preset as the reference's grid tile: a colour dot, the preset name and a tick
+/// circle on the selected tile (`SettingsModule.tsx`, "Accent colors grid from ACCENT_LIST").
+fn accent_tile(
     ui: &mut egui::Ui,
     theme: &Theme,
     focus: &mut FocusState,
@@ -2792,32 +2842,25 @@ fn accent_swatch(
     selected: &mut String,
 ) {
     let preset = AccentPreset::resolve(id);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(72.0, 62.0), Sense::click());
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::click());
     let focused = focus.register(response.id);
     if response.clicked() {
         focus.set_focus(Some(response.id));
     }
     let activated = response.clicked() || focus.activate(response.id);
     let active = selected == id;
-    let swatch = egui::Rect::from_center_size(
-        egui::Pos2::new(rect.center().x, rect.top() + 19.0),
-        Vec2::splat(25.0),
-    );
-    ui.painter().rect_filled(
-        swatch.expand(4.0),
-        egui::Rounding::same(10.0),
+    let radius = egui::Rounding::same(12.0);
+    ui.painter().rect(
+        rect,
+        radius,
         if active {
             preset.light
         } else {
             theme.palette.surface
         },
-    );
-    ui.painter().rect(
-        swatch,
-        egui::Rounding::same(7.0),
-        preset.base,
         Stroke::new(
-            if active { 2.0_f32 } else { 1.0_f32 },
+            if active { 1.5_f32 } else { 1.0_f32 },
             if active {
                 preset.base
             } else {
@@ -2825,17 +2868,29 @@ fn accent_swatch(
             },
         ),
     );
-    let galley = ui.painter().layout_no_wrap(
+    ui.painter().circle_filled(
+        egui::Pos2::new(rect.left() + 20.0, rect.center().y),
+        7.0,
+        preset.base,
+    );
+    let text_left = rect.left() + 34.0;
+    let tick_space = if active { 32.0 } else { 10.0 };
+    let text_right = (rect.right() - tick_space).max(text_left + 24.0);
+    let galley = ui.painter().layout(
         preset.label.clone(),
-        egui::FontId::new(9.0, egui::FontFamily::Proportional),
-        if active {
-            theme.palette.text
-        } else {
-            theme.palette.text_muted
-        },
+        egui::FontId::new(
+            FONT_SMALL,
+            if active {
+                crate::theme::semibold()
+            } else {
+                egui::FontFamily::Proportional
+            },
+        ),
+        theme.palette.text,
+        text_right - text_left,
     );
     ui.painter().galley(
-        egui::Pos2::new(rect.center().x - galley.size().x / 2.0, rect.top() + 40.0),
+        egui::Pos2::new(text_left, rect.center().y - galley.size().y / 2.0),
         galley,
         if active {
             theme.palette.text
@@ -2843,10 +2898,20 @@ fn accent_swatch(
             theme.palette.text_muted
         },
     );
+    if active {
+        let tick = egui::Pos2::new(rect.right() - 18.0, rect.center().y);
+        ui.painter().circle_filled(tick, 9.0, preset.base);
+        Icon::Check.draw(
+            ui.painter(),
+            egui::Rect::from_center_size(tick, Vec2::splat(11.0)),
+            Color32::WHITE,
+            2.0,
+        );
+    }
     if focused {
         ui.painter().rect_stroke(
             rect.expand(1.0),
-            egui::Rounding::same(8.0),
+            radius,
             Stroke::new(1.5_f32, theme.accent.base),
         );
     }
@@ -3308,7 +3373,12 @@ fn display_tab(
                 }
             }
             if !state.display_monitors.is_empty() {
-                display_layout_preview(ui, theme, &state.display_monitors);
+                display_layout_preview(
+                    ui,
+                    theme,
+                    &state.display_monitors,
+                    state.display.multi_monitor_layout == "vertical",
+                );
             }
             if let Some(error) = &state.display_scan_error {
                 ui.label(
@@ -3317,6 +3387,62 @@ fn display_tab(
                         .color(theme.palette.danger),
                 );
             }
+            // `Mehrere Bildschirme` of the reference display section: mode, orientation and the
+            // per-monitor window position memory. The save button below writes all of them.
+            ui.add_space(SETTINGS_GROUP_GAP);
+            settings_control_label(ui, theme, texts.get("settings_display_multi_mode"));
+            let modes = ["extend", "duplicate", "primary_only", "secondary_only"];
+            let mut mode_index = modes
+                .iter()
+                .position(|mode| *mode == state.display.multi_monitor_mode)
+                .unwrap_or(0);
+            let mode_labels = [
+                texts.get("settings_display_mode_extend"),
+                texts.get("settings_display_mode_duplicate"),
+                texts.get("settings_display_mode_primary"),
+                texts.get("settings_display_mode_secondary"),
+            ];
+            if select(
+                ui,
+                theme,
+                focus,
+                &mut state.display_mode_popup,
+                "settings-display-mode",
+                &mut mode_index,
+                &mode_labels,
+            ) {
+                state.display.multi_monitor_mode = modes[mode_index].to_string();
+            }
+            ui.add_space(SETTINGS_ROW_GAP);
+            settings_control_label(ui, theme, texts.get("settings_display_layout_label"));
+            let mut layout_index = usize::from(state.display.multi_monitor_layout == "vertical");
+            let layout_labels = [
+                texts.get("settings_display_layout_horizontal"),
+                texts.get("settings_display_layout_vertical"),
+            ];
+            if select(
+                ui,
+                theme,
+                focus,
+                &mut state.display_layout_popup,
+                "settings-display-layout",
+                &mut layout_index,
+                &layout_labels,
+            ) {
+                state.display.multi_monitor_layout = if layout_index == 1 {
+                    "vertical".to_string()
+                } else {
+                    "horizontal".to_string()
+                };
+            }
+            ui.add_space(SETTINGS_ROW_GAP);
+            switch(
+                ui,
+                theme,
+                focus,
+                &mut state.display.per_monitor_position_memory,
+                texts.get("settings_display_remember"),
+            );
             ui.add_space(SETTINGS_ROW_GAP);
             text_field(
                 ui,
@@ -3376,7 +3502,12 @@ fn display_tab(
 }
 
 /// Draws a read-only layout preview using the coordinates reported by the OS.
-fn display_layout_preview(ui: &mut egui::Ui, theme: &Theme, monitors: &[DisplayMonitor]) {
+fn display_layout_preview(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    monitors: &[DisplayMonitor],
+    vertical: bool,
+) {
     let (canvas, _) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 176.0), Sense::hover());
     let painter = ui.painter();
@@ -3393,11 +3524,18 @@ fn display_layout_preview(ui: &mut egui::Ui, theme: &Theme, monitors: &[DisplayM
             .all(|monitor| monitor.x == monitors[0].x && monitor.y == monitors[0].y);
     let mut origins = Vec::with_capacity(monitors.len());
     let mut next_x = 0_i32;
+    let mut next_y = 0_i32;
     for monitor in monitors {
         let origin = if same_origin {
-            let origin = (next_x, 0);
-            next_x = next_x.saturating_add(monitor.width.min(i32::MAX as u32) as i32);
-            origin
+            if vertical {
+                let origin = (0, next_y);
+                next_y = next_y.saturating_add(monitor.height.min(i32::MAX as u32) as i32);
+                origin
+            } else {
+                let origin = (next_x, 0);
+                next_x = next_x.saturating_add(monitor.width.min(i32::MAX as u32) as i32);
+                origin
+            }
         } else {
             (monitor.x, monitor.y)
         };
@@ -3521,6 +3659,23 @@ fn letterhead_tab(
                     (
                         &mut state.letterhead.commercial_register,
                         texts.get("settings_letterhead_register"),
+                        "",
+                    ),
+                ],
+            );
+            field_row(
+                ui,
+                theme,
+                focus,
+                &mut [
+                    (
+                        &mut state.letterhead.chamber,
+                        texts.get("settings_letterhead_chamber"),
+                        "",
+                    ),
+                    (
+                        &mut state.letterhead.profession,
+                        texts.get("settings_letterhead_profession"),
                         "",
                     ),
                 ],
@@ -3709,6 +3864,22 @@ fn settings_callout<R>(
 
 /// The two choices of the support workflow; the expanded one is painted rightmost, as the
 /// reference does, and a click writes the choice back into `expanded`.
+/// Width the two chatter choices need at the current text size, including their gaps.
+fn support_chatter_choices_width(ui: &egui::Ui, texts: &UiTexts) -> f32 {
+    let font = egui::FontId::proportional(FONT_BODY);
+    let measure = |label: &str| {
+        ui.fonts(|fonts| {
+            fonts
+                .layout_no_wrap(label.to_string(), font.clone(), egui::Color32::WHITE)
+                .size()
+                .x
+        }) + 28.0
+    };
+    measure(texts.get("settings_support_chatter_expanded"))
+        + measure(texts.get("settings_support_chatter_collapsed"))
+        + ui.spacing().item_spacing.x
+}
+
 fn support_chatter_choices(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -3816,14 +3987,33 @@ fn field_row(
     focus: &mut FocusState,
     fields: &mut [(&mut String, &str, &str)],
 ) {
-    if ui.available_width() < SETTINGS_FIELD_STACK || fields.len() == 1 {
+    // A larger text size makes the example text wider than its column; the fields then stack, so
+    // no hint is cut mid-word. At the default size the columns stay, because every hint fits.
+    let spacing = ui.spacing().item_spacing.x;
+    let column_width = (ui.available_width() - SETTINGS_COLUMN_GAP * (fields.len() as f32 - 1.0))
+        / fields.len() as f32;
+    let hint_font = egui::TextStyle::Body.resolve(ui.style());
+    let hints_fit = fields.iter().all(|(_, _, hint)| {
+        hint.is_empty()
+            || ui.fonts(|fonts| {
+                fonts
+                    .layout_no_wrap(
+                        hint.to_string(),
+                        hint_font.clone(),
+                        theme.palette.text_muted,
+                    )
+                    .size()
+                    .x
+            }) + 2.0 * crate::tokens::FIELD_PADDING.x
+                <= column_width
+    });
+    if ui.available_width() < SETTINGS_FIELD_STACK || fields.len() == 1 || !hints_fit {
         for (value, label, hint) in fields.iter_mut() {
             text_field(ui, theme, focus, value, label, hint, None);
         }
         return;
     }
     // `ui.columns` splits a row by the item spacing; the reference grid uses `gap-4`.
-    let spacing = ui.spacing().item_spacing.x;
     ui.spacing_mut().item_spacing.x = SETTINGS_COLUMN_GAP;
     ui.columns(fields.len(), |columns| {
         for (column, (value, label, hint)) in columns.iter_mut().zip(fields.iter_mut()) {
@@ -4122,10 +4312,13 @@ fn general_tab(
         );
         ui.add_space(SETTINGS_ROW_GAP);
         settings_callout(ui, theme, |ui| {
+            // The two choices are as wide as their labels: the description keeps the rest of the
+            // row instead of running under the buttons.
+            let reserve = support_chatter_choices_width(ui, texts);
             let text_width = if narrow {
                 ui.available_width()
             } else {
-                (ui.available_width() - 224.0).max(110.0)
+                (ui.available_width() - reserve).max(110.0)
             };
             let body = |ui: &mut egui::Ui| {
                 ui.set_width(text_width);
@@ -5060,11 +5253,15 @@ fn appearance_tab(
                         .color(theme.palette.text_muted),
                 );
                 columns[0].add_space(SETTINGS_ROW_GAP);
-                columns[0].horizontal_wrapped(|ui| {
-                    for id in preset_ids() {
-                        accent_swatch(ui, theme, focus, id, &mut state.appearance.accent);
-                    }
-                });
+                let ids: Vec<&str> = preset_ids().collect();
+                for row in ids.chunks(3) {
+                    columns[0].columns(3, |columns| {
+                        for (column, id) in columns.iter_mut().zip(row.iter()) {
+                            accent_tile(column, theme, focus, id, &mut state.appearance.accent);
+                        }
+                    });
+                    columns[0].add_space(6.0);
+                }
                 if narrow {
                     columns[0].add_space(SETTINGS_GROUP_GAP);
                 }
@@ -5504,6 +5701,7 @@ fn security_tab(
     let minutes = LOCKOUT_MS / 60_000;
     let hours = SESSION_TTL_MS / 3_600_000;
     card(ui, theme, |ui| {
+        ui.set_min_width(ui.available_width());
         ui.label(RichText::new(texts.get("settings_policy_title")).strong());
         ui.add_space(SETTINGS_LABEL_GAP);
         ui.label(format!(
@@ -5526,6 +5724,7 @@ fn security_tab(
     ui.add_space(SETTINGS_GROUP_GAP);
     let mut security_changed = false;
     card(ui, theme, |ui| {
+        ui.set_min_width(ui.available_width());
         ui.label(RichText::new(texts.get("settings_sign_in_title")).strong());
         ui.add_space(SETTINGS_LABEL_GAP);
         ui.label(
@@ -5560,6 +5759,7 @@ fn security_tab(
 
     ui.add_space(SETTINGS_GROUP_GAP);
     card(ui, theme, |ui| {
+        ui.set_min_width(ui.available_width());
         ui.label(RichText::new(texts.get("settings_recovery_title")).strong());
         ui.add_space(SETTINGS_LABEL_GAP);
         ui.label(
@@ -5638,16 +5838,20 @@ fn backup_tab(
         texts.get("settings_backup_card_desc"),
         |ui| {
             ui.horizontal_wrapped(|ui| {
+                // The three metrics ran together with the 8 pt item spacing; separate them so
+                // each figure is readable on its own.
                 ui.label(format!(
                     "{}: {}",
                     texts.get("settings_storage_size"),
                     format_bytes(state.storage_size_bytes)
                 ));
+                ui.add_space(22.0);
                 ui.label(format!(
                     "{}: {}",
                     texts.get("settings_storage_schema"),
                     state.storage_schema_version
                 ));
+                ui.add_space(22.0);
                 ui.label(format!(
                     "{}: {}",
                     texts.get("settings_storage_total_rows"),
@@ -6339,7 +6543,7 @@ fn roles_tab(
                 for role in roles {
                     ui.label(RichText::new(role_name(role, texts)).strong());
                     ui.label(
-                        RichText::new(&role.description)
+                        RichText::new(role_description(role, texts))
                             .size(FONT_SMALL)
                             .color(theme.palette.text_muted),
                     );
@@ -6389,28 +6593,56 @@ fn roles_tab(
                     ui.add_space(SETTINGS_ROW_GAP);
                 }
             } else {
-                egui::Grid::new("socdof-settings-roles")
-                    .num_columns(5)
-                    .spacing(egui::vec2(14.0, 8.0))
-                    .show(ui, |ui| {
-                        for key in [
-                            "settings_roles_col_name",
-                            "settings_roles_col_description",
-                            "settings_roles_col_type",
-                            "settings_roles_col_action",
-                            "settings_roles_col_delete",
-                        ] {
+                // Five columns with a long description overflow a grid: egui sizes every column to
+                // its widest text, so the type and action columns landed outside the card and the
+                // header was invisible. Fixed shares keep the table inside the card and wrap the
+                // description instead.
+                let gap = 14.0;
+                let inner = (ui.available_width() - gap * 4.0).max(120.0);
+                let widths = [
+                    inner * 0.20,
+                    inner * 0.38,
+                    inner * 0.13,
+                    inner * 0.15,
+                    inner * 0.14,
+                ];
+                let headers = [
+                    "settings_roles_col_name",
+                    "settings_roles_col_description",
+                    "settings_roles_col_type",
+                    "settings_roles_col_action",
+                    "settings_roles_col_delete",
+                ];
+                // Top aligned: centring would put every header on its own baseline.
+                ui.horizontal_top(|ui| {
+                    for (index, key) in headers.iter().enumerate() {
+                        settings_cell(ui, widths[index], |ui| {
                             ui.label(
                                 RichText::new(texts.get(key))
                                     .size(FONT_SMALL)
                                     .strong()
                                     .color(theme.palette.text_muted),
                             );
-                        }
-                        ui.end_row();
-                        for role in roles {
+                        });
+                    }
+                });
+                ui.add_space(SETTINGS_ROW_GAP);
+                for role in roles {
+                    ui.horizontal(|ui| {
+                        settings_cell(ui, widths[0], |ui| {
                             ui.label(role_name(role, texts));
-                            ui.label(&role.description);
+                        });
+                        settings_cell(ui, widths[1], |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(role_description(role, texts))
+                                        .size(FONT_SMALL)
+                                        .color(theme.palette.text_muted),
+                                )
+                                .wrap(true),
+                            );
+                        });
+                        settings_cell(ui, widths[2], |ui| {
                             badge(
                                 ui,
                                 theme,
@@ -6425,6 +6657,8 @@ fn roles_tab(
                                     Tone::Accent
                                 },
                             );
+                        });
+                        settings_cell(ui, widths[3], |ui| {
                             if button(
                                 ui,
                                 theme,
@@ -6440,6 +6674,8 @@ fn roles_tab(
                             {
                                 edit = Some(role.id);
                             }
+                        });
+                        settings_cell(ui, widths[4], |ui| {
                             if role.is_builtin {
                                 ui.label("—");
                             } else if button(
@@ -6453,9 +6689,10 @@ fn roles_tab(
                             {
                                 delete = Some(role.id);
                             }
-                            ui.end_row();
-                        }
+                        });
                     });
+                    ui.add_space(SETTINGS_ROW_GAP);
+                }
             }
         },
     );
@@ -6469,6 +6706,18 @@ fn roles_tab(
     if let Some(id) = delete {
         state.dispatch(SettingsIntent::DeleteRole(id), store);
     }
+}
+
+/// One cell of a fixed-width table row: keeps its column width and lets the content wrap.
+fn settings_cell(ui: &mut egui::Ui, width: f32, add: impl FnOnce(&mut egui::Ui)) {
+    ui.allocate_ui_with_layout(
+        Vec2::new(width, 0.0),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.set_width(width);
+            add(ui);
+        },
+    );
 }
 
 fn role_form(
@@ -7486,6 +7735,74 @@ mod tests {
 
     fn render(state: &mut SettingsState, store: &Store) -> String {
         render_at_width(state, store, 1100.0, Appearance::Light)
+    }
+
+    fn render_at_scale(
+        state: &mut SettingsState,
+        store: &Store,
+        width: f32,
+        appearance: Appearance,
+        scale: f32,
+    ) -> String {
+        let ctx = crate::theme::headless_context();
+        let texts = UiTexts::embedded(Language::De).expect("catalogue");
+        let theme = Theme::new(appearance, "indigo");
+        let mut focus = FocusState::default();
+        let mut output = None;
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(width, 2400.0),
+                )),
+                ..Default::default()
+            };
+            output = Some(ctx.run(input, |ctx| {
+                crate::theme::apply_text_scale(ctx, scale);
+                settings(ctx, &theme, &texts, &mut focus, state, store, SAMPLE_NOW_MS);
+            }));
+        }
+        crate::snapshot::signature(&output.expect("settings frame")).join("\n")
+    }
+
+    /// Rectangle of the search field as the header recorded it.
+    fn search_field_rect(scale: f32) -> [f32; 4] {
+        let (store, mut state, _texts) = seeded();
+        state.set_tab(SettingsTab::General);
+        render_at_scale(&mut state, &store, 1180.0, Appearance::Light, scale);
+        let snapshot: serde_json::Value =
+            serde_json::from_str(&crate::parity::snapshot()).expect("snapshot");
+        let rect = snapshot["regions"]
+            .as_array()
+            .expect("regions")
+            .iter()
+            .rfind(|region| region["kind"] == "settings-search")
+            .and_then(|region| region["rect"].as_array())
+            .expect("the header records its search field");
+        let values: Vec<f32> = rect
+            .iter()
+            .map(|value| value.as_f64().unwrap_or_default() as f32)
+            .collect();
+        values
+            .try_into()
+            .expect("the search field records x, y, width and height")
+    }
+
+    #[test]
+    fn the_search_field_grows_with_its_hint_above_the_default_size() {
+        let reference = search_field_rect(1.0);
+        assert!((reference[2] - SETTINGS_SEARCH_WIDTH).abs() < 0.5);
+
+        // 150 percent: the hint needs more room than the reference field is wide, so the field
+        // grows instead of cutting the placeholder, and it stays inside the page.
+        let large = search_field_rect(1.5);
+        assert!(
+            large[2] > reference[2] + 20.0,
+            "the search field did not grow: {} vs {}",
+            large[2],
+            reference[2]
+        );
+        assert!(large[0] + large[2] <= 1180.0 - 24.0);
     }
 
     fn render_at_width(
@@ -8768,6 +9085,9 @@ mod tests {
         state.display.scale_percent = "125".to_string();
         state.display.night_light_enabled = true;
         state.display.night_light_temperature = "4200".to_string();
+        state.display.multi_monitor_mode = "duplicate".to_string();
+        state.display.multi_monitor_layout = "vertical".to_string();
+        state.display.per_monitor_position_memory = false;
         assert!(state.save_display(&store));
         let display: DisplayDraft = serde_json::from_value(
             store
@@ -8778,6 +9098,9 @@ mod tests {
         .expect("decode");
         assert_eq!(display.scale_percent, "125");
         assert!(display.night_light_enabled);
+        assert_eq!(display.multi_monitor_mode, "duplicate");
+        assert_eq!(display.multi_monitor_layout, "vertical");
+        assert!(!display.per_monitor_position_memory);
 
         state.letterhead.default_subject = "Angebot".to_string();
         state.letterhead.footer_lines[0] = "IBAN: DE00".to_string();

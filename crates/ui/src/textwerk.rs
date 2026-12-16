@@ -626,7 +626,9 @@ impl TextwerkState {
 /// Values measured on the 432x771 reference capture of both themes.
 const DOC_BAR_HEIGHT: f32 = 34.0;
 const TAB_STRIP_HEIGHT: f32 = 34.0;
-const RIBBON_HEIGHT: f32 = 314.0;
+// The find/replace row and the group captions share the bottom of the ribbon. At 314 the row
+// printed on top of "Bearbeiten", "Formularvorlagen" and "Absatz", so the band is 26 pt taller.
+const RIBBON_HEIGHT: f32 = 340.0;
 const RULER_HEIGHT: f32 = 24.0;
 const STATUS_BAR_HEIGHT: f32 = 52.0;
 /// Workspace strip between the status bar and the window edge of the reference.
@@ -689,7 +691,10 @@ pub fn textwerk_window(
 ) {
     let _ = ctx;
     let _ = texts;
-    let area = ui.max_rect();
+    // The window frame hands the editor a rect that stops short of the right edge, which left a
+    // white strip beside the ribbon and cut the last group caption. The clip rect is the visible
+    // window content, so the ribbon and page span it.
+    let area = ui.max_rect().union(ui.clip_rect());
     let painter = ui.painter().clone();
     painter.rect_filled(area, Rounding::same(0.0), theme.palette.surface);
 
@@ -1940,7 +1945,7 @@ fn paint_home(
     }
 
     // Editing group.
-    let editing_top = rect.top() + 278.0;
+    let editing_top = rect.top() + 272.0;
     for (index, (label, icon)) in [
         (labels.find(), Icon::Search),
         (labels.replace(), Icon::Edit),
@@ -1965,21 +1970,26 @@ fn paint_home(
             theme.palette.text,
             1.6,
         );
+        // The label starts after the glyph; at 22 it was drawn over the icon.
         painter.text(
-            Pos2::new(cell.left() + 22.0, cell.center().y),
+            Pos2::new(cell.left() + 27.0, cell.center().y),
             egui::Align2::LEFT_CENTER,
             label,
-            FontId::new(10.0, crate::theme::semibold()),
+            FontId::new(9.5, crate::theme::semibold()),
             theme.palette.text,
         );
     }
 
+    // Caption centres follow the groups they label. "Paragraph" sat at 232 and collided with
+    // "Styles" at 250, so the two captions printed on top of each other.
     for (caption, center_x, left_edge) in [
-        (labels.undo_caption(), 34.0_f32, None),
-        (labels.styles_caption(), 250.0, Some(128.0_f32)),
-        (labels.font_caption(), 92.0, None),
-        (labels.paragraph_caption(), 232.0, Some(372.0)),
-        (labels.editing_caption(), 58.0, None),
+        (labels.undo_caption(), 48.0_f32, None),
+        (labels.styles_caption(), 264.0, Some(128.0_f32)),
+        (labels.font_caption(), 104.0, None),
+        (labels.paragraph_caption(), 356.0, Some(372.0)),
+        // Placed between the font and the styles captions: above the Undo caption it collided
+        // with it, because the undo/redo and find/replace groups share the bottom line.
+        (labels.editing_caption(), 190.0, None),
     ] {
         if let Some(left_edge) = left_edge {
             painter.vline(

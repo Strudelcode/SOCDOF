@@ -30,7 +30,7 @@ use crate::i18n::UiTexts;
 use crate::icons::Icon;
 use crate::purchase_sheet::{self, PurchaseActions, PurchaseSheet, SheetData};
 use crate::theme::Theme;
-use crate::tokens::{with_alpha, FONT_SMALL, FONT_TITLE};
+use crate::tokens::{with_alpha, CARD_PADDING, FONT_SMALL, FONT_TITLE};
 
 /// Fixed timestamp of the sample orders, shared with the other module fixtures.
 pub const SAMPLE_NOW_MS: i64 = crate::dashboard::SAMPLE_NOW_MS;
@@ -1344,15 +1344,20 @@ fn hero(
             )
             + 28.0
             + 8.0;
-        ui.horizontal(|ui| {
-            let text_width = (ui.available_width() - reserve).max(160.0);
+        ui.horizontal_top(|ui| {
+            // A vertical block keeps the title above its subtitle; a bare call placed the subtitle
+            // next to the title inside the row.
+            ui.vertical(|ui| hero_text(ui, theme, texts, app));
+            // The text block shrinks to its content, so the button block needs the free space in
+            // front of it; without this the actions sat in the middle of the header.
+            let space = (ui.available_width() - reserve).max(0.0);
+            ui.add_space(space);
+            // An explicitly sized block aligned to its right edge: a `right_to_left` layout
+            // inside the row put both buttons over the title.
             ui.allocate_ui_with_layout(
-                Vec2::new(text_width, 0.0),
-                Layout::top_down(Align::Min),
-                |ui| hero_text(ui, theme, texts, app),
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.vertical(|ui| {
+                Vec2::new(reserve, 0.0),
+                Layout::top_down(Align::Max),
+                |ui| {
                     if button(ui, theme, focus, &reorder_label, ButtonVariant::Warning).activated {
                         *reorder = true;
                     }
@@ -1360,8 +1365,8 @@ fn hero(
                     if button(ui, theme, focus, &create_label, ButtonVariant::Primary).activated {
                         *create = true;
                     }
-                });
-            });
+                },
+            );
         });
         ui.add_space(14.0);
     }
@@ -1434,8 +1439,8 @@ fn kpi_grid(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, kpi: PurchasesKpi
         }
         return;
     }
-    for row in stats.chunks(2) {
-        ui.columns(2, |columns| {
+    for row in stats.chunks(if ui.available_width() >= 900.0 { 4 } else { 2 }) {
+        ui.columns(row.len(), |columns| {
             for (index, stat) in row.iter().enumerate() {
                 stat_card(&mut columns[index], theme, stat);
             }
@@ -1551,7 +1556,11 @@ fn detail_view(
     messages(ui, theme, texts, state);
     ui.add_space(6.0);
 
+    // The reference has no detail page, so the cards follow the other detail views and fill the
+    // window instead of shrinking to the width of their text.
+    let detail_width = ui.available_width();
     card(ui, theme, |ui| {
+        ui.set_min_width(detail_width - 2.0 * CARD_PADDING);
         ui.horizontal(|ui| {
             ui.label(RichText::new(&order.number).size(FONT_TITLE).strong());
             badge(
@@ -1593,6 +1602,7 @@ fn detail_view(
 
     ui.add_space(12.0);
     card(ui, theme, |ui| {
+        ui.set_min_width(detail_width - 2.0 * CARD_PADDING);
         ui.label(RichText::new(texts.get("purchases_lines_title")).strong());
         ui.add_space(6.0);
         if ui.available_width() < FORM_STACK_WIDTH {
@@ -2016,7 +2026,9 @@ fn form_view(
                 // need explicit widths; otherwise the first field takes the whole row and the cost
                 // and tax columns collapse into a letter-per-line sliver.
                 let widths = form_columns(ui, 3, 110.0);
-                ui.horizontal(|ui| {
+                // `horizontal_top` keeps the three labels on one baseline; the centred row shifted
+                // every cell a little further down and stacked the fields like stairs.
+                ui.horizontal_top(|ui| {
                     for (slot, width) in widths.iter().enumerate() {
                         let (value, label, hint) = match slot {
                             0 => (
@@ -2074,6 +2086,7 @@ fn form_view(
 
     ui.add_space(12.0);
     card(ui, theme, |ui| {
+        ui.set_min_width(ui.available_width());
         let (net, tax, gross) = draft_totals(&state.draft);
         for (label, amount) in [
             ("purchases_total_net", net),

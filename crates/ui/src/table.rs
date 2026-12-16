@@ -1227,6 +1227,9 @@ fn grid(ui: &mut egui::Ui, theme: &Theme, state: &mut TableState) {
     let max_width = ui
         .available_width()
         .min(ui.ctx().screen_rect().width() - 48.0);
+    // Columns share the page instead of leaving a bare strip to their right: the sheet is only as
+    // wide as eight fixed cells, which looked like an unfinished table on a desktop window.
+    let cell_width = ((max_width - ROW_HEADER_WIDTH) / cols.max(1) as f32).clamp(CELL_WIDTH, 260.0);
     egui::ScrollArea::both()
         .max_width(max_width)
         .max_height(height)
@@ -1247,7 +1250,7 @@ fn grid(ui: &mut egui::Ui, theme: &Theme, state: &mut TableState) {
                     theme.palette.text_muted,
                 );
                 for col in 0..cols {
-                    let size = Vec2::new(CELL_WIDTH, CELL_HEIGHT);
+                    let size = Vec2::new(cell_width, CELL_HEIGHT);
                     ui.allocate_ui_with_layout(
                         size,
                         Layout::centered_and_justified(egui::Direction::LeftToRight),
@@ -1300,7 +1303,7 @@ fn grid(ui: &mut egui::Ui, theme: &Theme, state: &mut TableState) {
                             .cloned()
                             .unwrap_or(CellValue::Empty);
                         let is_active = (col, row) == active;
-                        let size = Vec2::new(CELL_WIDTH, CELL_HEIGHT);
+                        let size = Vec2::new(cell_width, CELL_HEIGHT);
                         let layout = match style.align {
                             Some(CellAlign::Center) => {
                                 Layout::centered_and_justified(egui::Direction::LeftToRight)
@@ -1345,7 +1348,7 @@ fn grid(ui: &mut egui::Ui, theme: &Theme, state: &mut TableState) {
                                         let response = ui.add(
                                             egui::TextEdit::singleline(&mut state.buffer)
                                                 .frame(false)
-                                                .desired_width(CELL_WIDTH - 12.0)
+                                                .desired_width(cell_width - 12.0)
                                                 .font(FontId::proportional(FONT_BODY)),
                                         );
                                         if response.changed() {
@@ -1401,6 +1404,9 @@ fn grid(ui: &mut egui::Ui, theme: &Theme, state: &mut TableState) {
 }
 
 fn status_bar(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &TableState) {
+    // Dots instead of `ui.separator()`: inside a wrapped row a separator takes the full row height,
+    // so two short strokes stayed painted under the status text after the grid.
+    let muted = theme.palette.text_muted;
     ui.horizontal_wrapped(|ui| {
         ui.label(
             RichText::new(format!(
@@ -1410,9 +1416,9 @@ fn status_bar(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &TableSt
                 state.active.1 + 1
             ))
             .size(FONT_SMALL)
-            .color(theme.palette.text_muted),
+            .color(muted),
         );
-        ui.separator();
+        ui.label(RichText::new("·").size(FONT_SMALL).color(muted));
         ui.label(
             RichText::new(format!(
                 "{}: {}",
@@ -1420,13 +1426,13 @@ fn status_bar(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &TableSt
                 state.document.sheet.filled_count()
             ))
             .size(FONT_SMALL)
-            .color(theme.palette.text_muted),
+            .color(muted),
         );
-        ui.separator();
+        ui.label(RichText::new("·").size(FONT_SMALL).color(muted));
         ui.label(
             RichText::new(texts.get("table_status_hint"))
                 .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
+                .color(muted),
         );
     });
 }

@@ -23,7 +23,7 @@ use crate::controls::{select, switch, text_field, PopupState};
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::theme::Theme;
-use crate::tokens::{FONT_SMALL, FONT_TITLE};
+use crate::tokens::{CARD_PADDING, FONT_SMALL, FONT_TITLE};
 
 /// Fixed timestamp of the deterministic gallery data.
 pub const SAMPLE_NOW_MS: i64 = crate::dashboard::SAMPLE_NOW_MS;
@@ -762,8 +762,13 @@ fn list_view(
             }
             return;
         }
+        // The card and the table fill the window like the reference list; a content-sized grid
+        // left the card at 40 % of the width next to a large empty area.
+        ui.set_min_width(ui.available_width());
+        let column = ((ui.available_width() - 16.0 * 4.0) / 5.0).max(90.0);
         egui::Grid::new("socdof-users-table")
             .num_columns(5)
+            .min_col_width(column)
             .spacing(egui::vec2(16.0, 8.0))
             .show(ui, |ui| {
                 for key in [
@@ -854,7 +859,11 @@ fn detail_view(
     messages(ui, theme, texts, state);
     ui.add_space(6.0);
 
+    // The profile card fills the window like the two cards below it; the reference has no user
+    // detail page, so the other detail views set the pattern.
+    let detail_width = ui.available_width();
     card(ui, theme, |ui| {
+        ui.set_min_width(detail_width - 2.0 * CARD_PADDING);
         // A long account name plus two badges grew the detail card to 371 px on a 360 px screen.
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(&user.display_name).size(FONT_TITLE).strong());

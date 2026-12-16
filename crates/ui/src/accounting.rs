@@ -2811,12 +2811,14 @@ mod tests {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Service".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(10_000),
                 tax_rate_bp: 1_900,
                 discount_bp: 0,
+                product_id: None,
             }],
         };
         store.insert_invoice(&invoice).expect("invoice");
@@ -2833,12 +2835,14 @@ mod tests {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Paid service".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(4_000),
                 tax_rate_bp: 1_900,
                 discount_bp: 0,
+                product_id: None,
             }],
         };
         store.insert_invoice(&paid_invoice).expect("paid invoice");
@@ -2863,12 +2867,14 @@ mod tests {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Linked service".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(2_000),
                 tax_rate_bp: 1_900,
                 discount_bp: 0,
+                product_id: None,
             }],
         };
         store

@@ -162,6 +162,24 @@ impl ProjectTask {
         Ok(())
     }
 
+    /// Moves the task one column like the Kanban quick actions of the reference.
+    ///
+    /// The reference offers only "one step back" and "one step forward"; a jump over a column or a
+    /// move in a circle is rejected instead of being written.
+    pub fn transition_to(&mut self, next: &str) -> Result<(), String> {
+        if self.status == next {
+            return Ok(());
+        }
+        if !allowed_task_transition(&self.status, next) {
+            return Err(format!(
+                "Ungueltiger Aufgaben-Uebergang: {} -> {next}",
+                self.status
+            ));
+        }
+        self.status = next.to_string();
+        Ok(())
+    }
+
     /// Billable value of this task in cents, rounded to the nearest cent.
     pub fn billable_cents(&self, hourly_rate_cents: i64) -> i64 {
         let rate = if hourly_rate_cents == 0 {
@@ -171,6 +189,31 @@ impl ProjectTask {
         };
         (self.logged_hours_milli * rate + 500) / 1_000
     }
+}
+
+/// Task statuses in the order of the Kanban board of `ProjectsModule.tsx`.
+pub const TASK_STATUSES: [&str; 4] = ["todo", "in_progress", "review", "done"];
+
+/// Index of a status inside [`TASK_STATUSES`].
+pub fn task_status_index(status: &str) -> Option<usize> {
+    TASK_STATUSES.iter().position(|known| *known == status)
+}
+
+/// Status one column to the right, `None` in the last column.
+pub fn next_task_status(status: &str) -> Option<&'static str> {
+    let index = task_status_index(status)?;
+    TASK_STATUSES.get(index + 1).copied()
+}
+
+/// Status one column to the left, `None` in the first column.
+pub fn previous_task_status(status: &str) -> Option<&'static str> {
+    let index = task_status_index(status)?;
+    index.checked_sub(1).map(|left| TASK_STATUSES[left])
+}
+
+/// Whether the quick actions of the reference allow this change: exactly one column.
+pub fn allowed_task_transition(from: &str, to: &str) -> bool {
+    previous_task_status(from) == Some(to) || next_task_status(from) == Some(to)
 }
 
 /// Aggregated values of the KPI strip.
@@ -490,5 +533,69 @@ mod tests {
         assert!(csv.contains("237.50"));
         assert_eq!(default_code(2026, 2), "PRJ-2026-03");
         assert_eq!(iso_date(0), "1970-01-01");
+    }
+
+    #[test]
+    fn task_transitions_move_one_column_and_reject_jumps() {
+        let id = Uuid::new_v4();
+        let mut item = task(id, "todo", 0, true);
+        assert!(allowed_task_transition("todo", "in_progress"));
+        assert!(allowed_task_transition("in_progress", "todo"));
+        assert!(!allowed_task_transition("todo", "review"));
+        assert!(!allowed_task_transition("todo", "done"));
+        assert!(!allowed_task_transition("done", "todo"));
+        assert!(!allowed_task_transition("review", "review"));
+        assert_eq!(next_task_status("todo"), Some("in_progress"));
+        assert_eq!(next_task_status("done"), None);
+        assert_eq!(previous_task_status("todo"), None);
+        assert_eq!(previous_task_status("done"), Some("review"));
+
+        item.transition_to("in_progress").expect("one step forward");
+        assert_eq!(item.status, "in_progress");
+        item.transition_to("review").expect("one step forward");
+        item.transition_to("done").expect("one step forward");
+        assert_eq!(item.status, "done");
+
+        // Two columns back in one call is refused and keeps the stored value.
+        let error = item
+            .transition_to("in_progress")
+            .expect_err("a jump must fail");
+        assert!(error.contains("done -> in_progress"), "message: {error}");
+        assert_eq!(item.status, "done");
+        // The same status is a no-op, so a repeated click cannot corrupt the board.
+        item.transition_to("done").expect("same status");
+        item.transition_to("review").expect("one step back");
+        assert_eq!(item.status, "review");
+    }
+
+    #[test]
+    fn csv_quotes_separators_quotes_line_breaks_and_umlauts() {
+        let mut item = project();
+        item.title = "Relaunch; Phase \"2\"\nzweite Zeile".to_string();
+        item.client_name = "Müller & Söhne".to_string();
+        item.budget_cents = 123_450;
+        item.hourly_rate_cents = 9_500;
+        item.start_date = "2026-01-05".to_string();
+        item.deadline = String::new();
+        let tasks = vec![task(item.id, "done", 2_500, true)];
+        let csv = csv(&[item], &tasks);
+
+        // Byte order mark and the header row of the GoBD export of the reference.
+        assert!(csv.starts_with(
+            "\u{feff}Code;Titel;Kunde;Kategorie;Status;Prioritaet;Budget;Stundensatz;Start;\
+             Deadline;Aufgaben;Erledigt;Erfasste Stunden;Abrechenbarer Wert"
+        ));
+        // Semicolon, quotation marks and a line break stay inside one quoted field.
+        assert!(
+            csv.contains("\"Relaunch; Phase \"\"2\"\"\nzweite Zeile\""),
+            "title field: {csv}"
+        );
+        assert!(csv.contains("\"Müller & Söhne\""));
+        // Numbers and ISO dates keep the dot decimal separator and no quotes.
+        assert!(
+            csv.contains(";1234.50;95.00;\"2026-01-05\";\"\";"),
+            "numbers and dates: {csv}"
+        );
+        assert!(csv.contains(";1;1;2.500;237.50"));
     }
 }

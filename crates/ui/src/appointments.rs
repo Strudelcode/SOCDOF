@@ -1305,7 +1305,9 @@ fn calendar_view(
             focus,
             &mut state.query,
             texts.get("appointments_search"),
-            210.0,
+            // Status filter and the two actions need about 400 px plus their spacing; 440 kept
+            // the row from wrapping by a few points and pushing the action onto its own line.
+            440.0,
         );
         let mut names: Vec<String> = vec![texts.get("appointments_all_statuses").to_string()];
         names.extend(
@@ -1373,9 +1375,9 @@ fn calendar_view(
         }
         ui.add_space(8.0);
         let variant = if state.invoices_only {
-            ButtonVariant::Secondary
+            ButtonVariant::Primary
         } else {
-            ButtonVariant::Ghost
+            ButtonVariant::Secondary
         };
         if button(
             ui,
@@ -2547,12 +2549,14 @@ mod tests {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: vec![InvoiceLine {
                 description: "Beratung".to_string(),
                 quantity_milli: 1_000,
                 unit_price: Money::from_cents(10_000),
                 tax_rate_bp: 1900,
                 discount_bp: 0,
+                product_id: None,
             }],
         };
         store.insert_invoice(&invoice).expect("invoice");

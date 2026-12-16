@@ -28,7 +28,7 @@ use crate::controls::{
     calendar, checkbox, drawer, drop_zone, menu, select, switch, text_field, CalendarLabels,
     DrawerLabels, PopupState,
 };
-use crate::dashboard::{dashboard, DashboardAction, DashboardData, DashboardState};
+use crate::dashboard::{dashboard, DashboardAction, DashboardData, DashboardState, StockMoveRow};
 use crate::desktop::{
     desktop_with_content, work_area, AppId, DesktopAppearance, DesktopFrame, DesktopIcon, IconGrid,
     Window, WindowManager,
@@ -334,7 +334,7 @@ fn restore_native_windows(
             "support" => AppId::new("support"),
             "reports" => AppId::new("reports"),
             "app-store" => AppId::new("app-store"),
-            "documentation" => AppId::new("documentation"),
+            // The manual is a reference, not a workspace: it reopens only when the user opens it.
             _ => continue,
         };
         let Some(title) = state.desktop_icons.label_of(app) else {
@@ -410,6 +410,14 @@ fn apply_setup_template(state: &mut GalleryState) {
     let mut refs: Vec<&str> = apps.iter().map(String::as_str).collect();
     if refs.contains(&"products") {
         refs.push("stock");
+    }
+    // The App Store, the calculator and the widgets are desktop utilities, not permission-bound
+    // modules, so the template must not drop them: without this the App Store tile vanished from
+    // the desktop and the remaining icons slid into its slot.
+    for utility in ["app-store", "calculator", "widgets"] {
+        if !refs.contains(&utility) {
+            refs.push(utility);
+        }
     }
     state.desktop_icons.retain_apps(&refs);
     state.desktop_pinned = state
@@ -505,10 +513,20 @@ pub struct GalleryState {
     /// Desktop surface: only the pinned apps, while `desktop_icons` keeps every installed module
     /// for the start menu and window titles.
     pub desktop_pinned: IconGrid,
+    /// Wall clock deadline of the loading card that covers the sign-in hand-over.
+    pub desktop_loading_until: i64,
+    /// Module slugs of the desktop grid in reading order, persisted as
+    /// [`settings_service::DesktopLayout::desktop_pins`].
+    ///
+    /// The App Store's pin toggle appends a module here (next free cell) or removes it again, and the
+    /// desktop grid is rebuilt from this list, so the order survives a restart.
+    pub pinned_slugs: Vec<String>,
     /// Display, memory and mode of the calculator window.
     pub calculator: crate::calculator::CalculatorWindow,
     /// Open windows, z-order and focus of the desktop.
     pub desktop_windows: WindowManager,
+    /// Screen the desktop was last drawn on; windowed apps centre themselves on it.
+    pub screen_rect: Rect,
     /// Shell overlays, wallpaper and widgets of the desktop and gallery.
     pub shell: ShellState,
     /// Dashboard module state.
@@ -565,6 +583,11 @@ pub struct GalleryState {
     pub appointments_open: bool,
     /// Settings module state.
     pub settings: SettingsState,
+    /// Text scale used instead of the stored font size.
+    ///
+    /// The slider ends at 130 percent; an outer zoom of the host can still make the interface
+    /// larger. The preview harness sets this to render such a size at the same window geometry.
+    pub text_scale_override: Option<f32>,
     /// Whether the settings screen is shown instead of the gallery.
     pub settings_open: bool,
     /// User management module state.
@@ -722,12 +745,32 @@ impl GalleryState {
             active_modules = socdof_core::domain::permission::ALL_MODULES.to_vec();
         }
         let desktop_icons = desktop_icons(&texts, &active_modules);
+        let pinned_slugs: Vec<String> = pinned_desktop(auth_state.account_type)
+            .iter()
+            .map(|slug| (*slug).to_string())
+            .collect();
         let desktop_pinned = desktop_icons.pinned(&pinned_desktop(auth_state.account_type));
         let dashboard_data = if seed_demo_data {
             DashboardData::sample(&texts)
         } else {
             let (company, counts, invoices, low_stock) = store.dashboard_snapshot(now_millis())?;
-            DashboardData::new(company, counts, invoices, low_stock)
+            let moves = store
+                .list_stock_journal_entries()?
+                .into_iter()
+                .take(4)
+                .map(|entry| StockMoveRow {
+                    product_name: entry
+                        .product_name
+                        .unwrap_or_else(|| format!("#{}", entry.product_id)),
+                    quantity: entry.quantity,
+                    inbound: entry.dest_location
+                        == socdof_core::domain::stock::StockLocation::Warehouse,
+                    source: entry.source_location,
+                    dest: entry.dest_location,
+                    created_at: entry.created_at,
+                })
+                .collect();
+            DashboardData::new(company, counts, invoices, low_stock).with_moves(moves)
         };
         let mut dashboard = DashboardState::new(dashboard_data);
         dashboard.set_active_modules(active_modules);
@@ -778,8 +821,11 @@ impl GalleryState {
             desktop_open: false,
             desktop_icons,
             desktop_pinned,
+            desktop_loading_until: 0,
+            pinned_slugs,
             calculator: crate::calculator::CalculatorWindow::new(),
             desktop_windows: WindowManager::default(),
+            screen_rect: Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0)),
             shell: {
                 let mut shell = ShellState::new();
                 shell.clock =
@@ -816,6 +862,7 @@ impl GalleryState {
             appointments: appointments_state,
             appointments_open: false,
             settings: settings_state,
+            text_scale_override: None,
             settings_open: false,
             users: users_state,
             users_open: false,
@@ -867,7 +914,11 @@ impl GalleryState {
     /// Closes every module view before changing the active workspace.
     ///
     /// This is also used after account switches so a previous user's screen cannot remain active.
-    fn close_module_views(&mut self) {
+    /// Closes every module screen so the shell shows the desktop again.
+    ///
+    /// Public because the preview renderer resets the shell between scenes; a flag left open made
+    /// one scene's window appear in the next scene's picture.
+    pub fn close_module_views(&mut self) {
         self.dashboard_open = false;
         self.contacts_open = false;
         self.products_open = false;
@@ -894,7 +945,11 @@ impl GalleryState {
     ///
     /// The desktop reports the launched app; this method reloads the module state from the store so
     /// the screen shows live rows instead of the last visit.
-    fn open_desktop_app(&mut self, app: AppId, now: i64) -> CoreResult<()> {
+    /// Opens a desktop app the same way a double click on its tile does.
+    ///
+    /// Public so the preview renderer and the screenshots can show a screen exactly as the tile
+    /// opens it; the permission check and the window placement stay identical.
+    pub fn open_desktop_app(&mut self, app: AppId, now: i64) -> CoreResult<()> {
         // The stock tile is guarded by the products permission because it opens that module.
         let module = AppModule::from_storage(app.as_str())
             .or_else(|| (app.as_str() == "stock").then_some(AppModule::Products));
@@ -990,10 +1045,7 @@ impl GalleryState {
                     .label_of(app)
                     .unwrap_or_default()
                     .to_owned();
-                let area = work_area(Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::Vec2::new(1280.0, 800.0),
-                ));
+                let area = work_area(self.screen_rect);
                 let rect = crate::desktop::app_window_rect(
                     area,
                     app,
@@ -1010,10 +1062,7 @@ impl GalleryState {
                     .label_of(app)
                     .unwrap_or("Manual")
                     .to_owned();
-                let area = work_area(Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::Vec2::new(1280.0, 800.0),
-                ));
+                let area = work_area(self.screen_rect);
                 let rect = crate::desktop::app_window_rect(
                     area,
                     app,
@@ -1052,6 +1101,123 @@ impl GalleryState {
         Ok(())
     }
 
+    /// Serves the two desktop actions the App Store asks for: opening a module's screen straight
+    /// from its card and dropping a folder with a bundle's apps on the desktop
+    /// (`AppStoreModule.tsx:1118`, `onCreateFolderFromBundle`).
+    fn serve_app_store_requests(&mut self, texts: &UiTexts, now: i64) {
+        if let Some(module) = self.app_store.open_request.take() {
+            self.open_from_app_store(module, now);
+        }
+        if let Some(bundle_id) = self.app_store.folder_request.take() {
+            self.create_bundle_folder(bundle_id, texts);
+        }
+        if let Some(module) = self.app_store.pin_request.take() {
+            self.toggle_app_store_pin(module);
+        }
+    }
+
+    /// Opens the screen behind an App Store card; a refused module surfaces the store error.
+    fn open_from_app_store(&mut self, module: AppModule, now: i64) {
+        if self
+            .open_desktop_app(AppId::new(module.as_str()), now)
+            .is_err()
+        {
+            self.app_store.error = Some("permission_denied");
+        }
+    }
+
+    /// Rebuilds the desktop grid from the pinned slugs, in their stored reading order.
+    ///
+    /// Apps that no longer exist (or are no longer active) drop out of the list, so a disabled
+    /// module cannot leave a hole in the persisted order.
+    fn refresh_desktop_pins(&mut self) {
+        let slugs: Vec<&'static str> = self
+            .pinned_slugs
+            .iter()
+            .filter_map(|slug| self.desktop_icons.app_by_slug(slug))
+            .map(|app| app.as_str())
+            .collect();
+        self.pinned_slugs = slugs.iter().map(|slug| (*slug).to_string()).collect();
+        self.desktop_pinned = self.desktop_icons.pinned(&slugs);
+    }
+
+    /// Adds or removes a module's tile on the desktop and persists the pinned order.
+    ///
+    /// Pinning appends the module to the list, which places it on the next free cell of the grid;
+    /// unpinning removes it without re-sorting the rest. The list is written to
+    /// [`settings_service::DesktopLayout::desktop_pins`], so the desktop looks the same after a
+    /// restart.
+    fn toggle_app_store_pin(&mut self, module: AppModule) {
+        let slug = module.as_str();
+        if self.desktop_icons.app_by_slug(slug).is_none() {
+            return;
+        }
+        match self.pinned_slugs.iter().position(|entry| entry == slug) {
+            Some(index) => {
+                self.pinned_slugs.remove(index);
+            }
+            None => self.pinned_slugs.push(slug.to_string()),
+        }
+        self.refresh_desktop_pins();
+        let Some(user_id) = self.auth.user.as_ref().map(|user| user.id) else {
+            return;
+        };
+        let Ok(mut layout) = settings_service::desktop_layout(&self.store, user_id) else {
+            return;
+        };
+        layout.desktop_pins = Some(self.pinned_slugs.clone());
+        if let Err(error) = settings_service::save_desktop_layout(&self.store, user_id, &layout) {
+            eprintln!("SOCDOF could not save desktop layout: {error}");
+        }
+    }
+
+    /// Drops a folder holding a bundle's apps on the next free desktop cell and persists it.
+    fn create_bundle_folder(&mut self, bundle_id: &'static str, texts: &UiTexts) {
+        let Some(bundle) = app_store::BUNDLES
+            .iter()
+            .find(|bundle| bundle.id == bundle_id)
+        else {
+            return;
+        };
+        let apps: Vec<AppId> = bundle
+            .modules
+            .iter()
+            .map(|module| AppId::new(module.as_str()))
+            .collect();
+        let cell = self
+            .shell
+            .folders
+            .free_cell(self.desktop_icons.icons().len() as u32);
+        let name = texts.get(bundle.folder_key).to_owned();
+        self.shell.folders.create(&name, apps, cell);
+        let Some(user_id) = self.auth.user.as_ref().map(|user| user.id) else {
+            return;
+        };
+        let Ok(mut layout) = settings_service::desktop_layout(&self.store, user_id) else {
+            return;
+        };
+        layout.folders = self
+            .shell
+            .folders
+            .folders()
+            .iter()
+            .map(|folder| settings_service::DesktopFolderLayout {
+                id: folder.id().to_owned(),
+                name: folder.name().to_owned(),
+                modules: folder
+                    .apps()
+                    .iter()
+                    .map(|app| app.as_str().to_owned())
+                    .collect(),
+                cell: folder.cell(),
+            })
+            .collect();
+        layout.hidden_folders = self.shell.folders.hidden_ids();
+        if let Err(error) = settings_service::save_desktop_layout(&self.store, user_id, &layout) {
+            eprintln!("SOCDOF could not save desktop layout: {error}");
+        }
+    }
+
     fn apply_palette_quick_action(&mut self, action: PaletteQuickAction, now: i64) {
         match action {
             PaletteQuickAction::NewInvoice => self.invoices.start_new(now),
@@ -1087,9 +1253,7 @@ impl GalleryState {
         }
         self.dashboard.set_active_modules(active.clone());
         self.desktop_icons = desktop_icons(&self.texts, &active);
-        self.desktop_pinned = self
-            .desktop_icons
-            .pinned(&pinned_desktop(self.auth.account_type));
+        self.refresh_desktop_pins();
         Ok(())
     }
 }
@@ -1153,11 +1317,18 @@ fn handle_global_shortcuts(ctx: &Context, state: &mut GalleryState, now: i64) {
 
 /// Renders the gallery or active desktop screen into the egui context.
 pub fn gallery(ctx: &Context, state: &mut GalleryState) {
+    state.screen_rect = ctx.screen_rect();
     state.focus.begin_frame(ctx);
     let theme = state.theme();
     theme.apply(ctx);
-    // `Personalisierung & Farben`: the font scale grows the text of the whole shell.
-    crate::theme::apply_text_scale(ctx, state.settings.font_scale_factor());
+    // `Personalisierung & Farben`: the font scale grows the text of the whole shell. The preview
+    // harness can raise it above the slider for an outer zoom of the host.
+    crate::theme::apply_text_scale(
+        ctx,
+        state
+            .text_scale_override
+            .unwrap_or_else(|| state.settings.font_scale_factor()),
+    );
     let texts = state.texts.clone();
     let now = now_millis();
 
@@ -1255,6 +1426,10 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
         }
         let mut startup_module = None;
         if !was_unlocked && state.auth.view == crate::auth::AuthView::Unlocked {
+            // The loading card covers the hand-over so the first desktop frame never looks frozen.
+            // `-1` means pending: the desktop branch arms the wall-clock deadline on its first
+            // frame, because preparing the desktop can itself take longer than the card's time.
+            state.desktop_loading_until = -1;
             if let Some(user_id) = state.auth.user.as_ref().map(|user| user.id) {
                 let preferences = if wizard_completed {
                     Preferences {
@@ -1378,6 +1553,12 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                             state.desktop_icons.hide(app);
                         }
                     }
+                    // The App Store's pin toggle stores the desktop membership; without a stored
+                    // list the per-account start table above stays in charge.
+                    if let Some(pins) = layout.desktop_pins.as_ref() {
+                        state.pinned_slugs = pins.clone();
+                        state.refresh_desktop_pins();
+                    }
                     state.shell.task_view.restore(
                         layout
                             .virtual_desktops
@@ -1426,6 +1607,14 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
         // The desktop frame borrows the whole shell, so the widgets panel edits a copy of the
         // widget layer and hands it back after the frame.
         let mut widget_layer = state.shell.widgets.clone();
+        // Slugs of the tiles the desktop really draws; the App Store's `Auf Desktop` filter counts
+        // and pins against this list (restored from the stored layout above).
+        let on_desktop: Vec<&'static str> = state
+            .desktop_pinned
+            .icons()
+            .iter()
+            .map(|icon| icon.app().as_str())
+            .collect();
         let outcome = desktop_with_content(
             ctx,
             DesktopFrame {
@@ -1676,6 +1865,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                         focus,
                         &mut state.app_store,
                         store,
+                        &on_desktop,
                     );
                     let back = state.app_store.back;
                     state.app_store.back = false;
@@ -1797,6 +1987,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             },
         );
         state.shell.widgets = widget_layer;
+        state.serve_app_store_requests(&texts, now);
         // The desktop only asks for an import; the host runs the platform picker so the UI layer
         // stays free of blocking dialogs and the WASM build keeps compiling.
         let mut storage_changed = outcome.storage_changed;
@@ -1967,6 +2158,13 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             } else if let Some(action) = outcome.quick_action {
                 state.apply_palette_quick_action(action, now);
             }
+        }
+        if state.desktop_loading_until < 0 {
+            state.desktop_loading_until = now + crate::auth::DESKTOP_LOADING_MS;
+        }
+        if now < state.desktop_loading_until {
+            crate::auth::desktop_loading(ctx, &theme, &texts);
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
         state.focus.finish_frame();
         return;
@@ -2495,6 +2693,12 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
     }
 
     if state.app_store_open {
+        let on_desktop: Vec<&'static str> = state
+            .desktop_pinned
+            .icons()
+            .iter()
+            .map(|icon| icon.app().as_str())
+            .collect();
         let closed = app_view(
             ctx,
             &theme,
@@ -2509,6 +2713,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                     focus,
                     &mut state.app_store,
                     &state.store,
+                    &on_desktop,
                 );
             },
         );
@@ -2709,6 +2914,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                 ui.add_space(16.0);
 
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("accent_title")).strong());
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
@@ -2732,6 +2938,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("desktop_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -2766,6 +2973,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("dashboard_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -2789,6 +2997,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("contacts_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -2813,6 +3022,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("products_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -2837,6 +3047,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("invoices_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -2861,6 +3072,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("accounting_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -2886,6 +3098,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("purchases_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -2910,6 +3123,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("pos_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -2934,6 +3148,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("appointments_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -2959,6 +3174,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("settings_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -2983,6 +3199,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("users_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -3006,6 +3223,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("editor_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -3032,6 +3250,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("app_store_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -3058,6 +3277,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("support_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -3084,6 +3304,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("reports_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -3114,6 +3335,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("therapie_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -3140,6 +3362,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("auth_open_title")).strong());
                     ui.add_space(6.0);
                     ui.label(
@@ -3165,6 +3388,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("section_buttons")).strong());
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
@@ -3210,6 +3434,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("section_icons")).strong());
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
@@ -3222,6 +3447,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("section_badges")).strong());
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
@@ -3239,6 +3465,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("section_inputs")).strong());
                     ui.add_space(6.0);
                     let labels = [
@@ -3262,6 +3489,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("section_controls")).strong());
                     ui.add_space(6.0);
                     let terms = [
@@ -3360,6 +3588,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("section_table")).strong());
                     ui.add_space(6.0);
                     let rows = [
@@ -3441,6 +3670,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("section_dates")).strong());
                     ui.add_space(6.0);
                     let weekdays: [&str; 7] =
@@ -3468,6 +3698,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(texts.get("section_form")).strong());
                         if state.form.is_dirty() {
@@ -3566,6 +3797,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("section_feedback")).strong());
                     ui.add_space(6.0);
                     empty_state(
@@ -3578,6 +3810,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("section_overlay")).strong());
                     ui.add_space(6.0);
                     if state.draft {
@@ -3672,6 +3905,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
 
                 ui.add_space(12.0);
                 card(ui, &theme, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("section_modal")).strong());
                     ui.add_space(6.0);
                     if button(
@@ -3967,6 +4201,115 @@ mod tests {
         send_shortcut(&ctx, &mut state, Key::F1, Modifiers::NONE);
         assert!(state.desktop_windows.is_open(AppId::new("documentation")));
         assert!(state.desktop_open);
+    }
+
+    #[test]
+    fn app_store_requests_open_a_module_and_drop_a_bundle_folder() {
+        let mut state = GalleryState::new(Language::En, Appearance::Dark, "indigo").expect("state");
+        state.auth_open = false;
+        state.auth.view = crate::auth::AuthView::Unlocked;
+        let admin =
+            crate::auth::seed_auth_user(&state.store, socdof_core::now_millis()).expect("admin");
+        state.auth.user = Some(admin);
+        let texts = crate::i18n::UiTexts::embedded(Language::En).expect("catalogue");
+
+        // A card's primary button opens the module's screen instead of the desktop.
+        state.app_store.open_request = Some(AppModule::Contacts);
+        state.serve_app_store_requests(&texts, socdof_core::now_millis());
+        assert!(state.contacts_open);
+        assert_eq!(state.app_store.open_request, None);
+
+        // A bundle's secondary button drops one folder with the bundle's apps on the desktop.
+        state.app_store.folder_request = Some("school_bundle");
+        state.serve_app_store_requests(&texts, socdof_core::now_millis());
+        assert_eq!(state.app_store.folder_request, None);
+        let folder = state
+            .shell
+            .folders
+            .folders()
+            .iter()
+            .find(|folder| folder.name() == texts.get("app_store_bundle_school_folder"))
+            .expect("bundle folder");
+        assert!(folder.apps().iter().any(|app| app.as_str() == "calendar"));
+        let user_id = state.auth.user.as_ref().expect("user").id;
+        let layout = settings_service::desktop_layout(&state.store, user_id).expect("layout");
+        assert!(layout
+            .folders
+            .iter()
+            .any(|saved| saved.name == texts.get("app_store_bundle_school_folder")));
+    }
+
+    #[test]
+    fn app_store_filter_counts_follow_the_cards_and_the_pin_toggle_persists() {
+        use crate::app_store::AppStoreFilter;
+
+        let mut state = GalleryState::new(Language::En, Appearance::Dark, "indigo").expect("state");
+        state.auth_open = false;
+        state.auth.view = crate::auth::AuthView::Unlocked;
+        let admin =
+            crate::auth::seed_auth_user(&state.store, socdof_core::now_millis()).expect("admin");
+        state.auth.user = Some(admin);
+        let texts = crate::i18n::UiTexts::embedded(Language::En).expect("catalogue");
+        state.app_store.refresh(&state.store).expect("catalogue");
+
+        let desktop_slugs = |state: &GalleryState| -> Vec<&'static str> {
+            state
+                .desktop_pinned
+                .icons()
+                .iter()
+                .map(|icon| icon.app().as_str())
+                .collect()
+        };
+        let before = desktop_slugs(&state);
+        // The grid also holds desktop utilities without a store card (app store, calculator,
+        // widgets); the counter counts only cards, so it cannot exceed the tile count.
+        let desktop_cards = |tiles: &[&'static str], state: &GalleryState| -> usize {
+            state
+                .app_store
+                .modules
+                .iter()
+                .filter(|module| tiles.contains(&module.module.as_str()))
+                .count()
+        };
+        assert!(desktop_cards(&before, &state) < before.len());
+        assert_eq!(
+            state
+                .app_store
+                .filter_count(AppStoreFilter::Desktop, &before),
+            desktop_cards(&before, &state),
+            "the desktop counter counts the cards whose tile the desktop draws"
+        );
+
+        // Projects is active but not part of the account's start table.
+        let module = AppModule::Projects;
+        let slug = module.as_str();
+        assert!(!state.pinned_slugs.iter().any(|entry| entry == slug));
+
+        state.app_store.pin_request = Some(module);
+        state.serve_app_store_requests(&texts, socdof_core::now_millis());
+        assert_eq!(state.app_store.pin_request, None);
+        let after = desktop_slugs(&state);
+        assert_eq!(after.len(), before.len() + 1);
+        assert_eq!(after.last().copied(), Some(slug), "next free cell");
+        assert_eq!(
+            state
+                .app_store
+                .filter_count(AppStoreFilter::Desktop, &after),
+            desktop_cards(&before, &state) + 1
+        );
+        let user_id = state.auth.user.as_ref().expect("user").id;
+        let layout = settings_service::desktop_layout(&state.store, user_id).expect("layout");
+        let pins = layout.desktop_pins.expect("stored desktop pins");
+        assert_eq!(pins.last().map(String::as_str), Some(slug));
+
+        // The same toggle takes the tile off the desktop and out of the stored layout.
+        state.app_store.pin_request = Some(module);
+        state.serve_app_store_requests(&texts, socdof_core::now_millis());
+        assert!(!state.pinned_slugs.iter().any(|entry| entry == slug));
+        assert_eq!(desktop_slugs(&state), before);
+        let layout = settings_service::desktop_layout(&state.store, user_id).expect("layout");
+        let pins = layout.desktop_pins.expect("stored desktop pins");
+        assert!(!pins.iter().any(|entry| entry == slug));
     }
 
     #[test]
@@ -4872,7 +5215,8 @@ mod tests {
         assert!(state.desktop_windows.is_open(AppId::new("projects")));
         assert!(state.desktop_windows.is_open(AppId::new("fleet")));
         assert!(state.desktop_windows.is_open(AppId::new("restaurant")));
-        assert!(state.desktop_windows.is_open(AppId::new("documentation")));
+        // The manual never reopens by itself, even when the previous session left it open.
+        assert!(!state.desktop_windows.is_open(AppId::new("documentation")));
         for slug in [
             "products",
             "purchases",
@@ -4947,6 +5291,143 @@ mod tests {
             !texts.iter().any(|text| text == "Angemeldet"),
             "the frame painted the signed-in account card: {texts:?}"
         );
+    }
+
+    /// Plain text lines of one painted frame.
+    fn painted_lines(output: &egui::FullOutput) -> Vec<String> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_finished_sign_in_shows_a_loading_card_until_the_desktop_is_ready() {
+        let ctx = crate::theme::headless_context();
+        let mut state = GalleryState::new(Language::De, Appearance::Dark, "indigo").expect("state");
+        let now = now_millis();
+        state.auth.sign_out(&state.store, now).expect("signed out");
+        state.auth_open = true;
+        state.desktop_open = false;
+        state.shell.onboarding.finish();
+        state.auth.username = "admin".to_string();
+        state.auth.password = "Socdof2026!".to_string();
+        state.auth.begin_sign_in(now - 5_000);
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(1.0),
+            ..Default::default()
+        };
+        // The sign-in completes in this frame and arms the loading card.
+        let _ = ctx.run(input.clone(), |ctx| gallery(ctx, &mut state));
+        assert_eq!(state.auth.view, crate::auth::AuthView::Unlocked);
+        // Pending: the desktop branch arms the deadline on its first frame.
+        assert_eq!(state.desktop_loading_until, -1);
+
+        // The next frame paints the desktop with the card on top.
+        let output = ctx.run(input.clone(), |ctx| gallery(ctx, &mut state));
+        assert!(state.desktop_open);
+        let lines = painted_lines(&output);
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("Arbeitsumgebung wird geladen")),
+            "the hand-over painted no loading card: {lines:?}"
+        );
+
+        // Once the deadline passed the card is gone and only the desktop stays.
+        state.desktop_loading_until = now_millis() - 1;
+        let output = ctx.run(input, |ctx| gallery(ctx, &mut state));
+        let lines = painted_lines(&output);
+        assert!(
+            !lines
+                .iter()
+                .any(|line| line.contains("Arbeitsumgebung wird geladen")),
+            "the loading card stayed after the desktop was ready: {lines:?}"
+        );
+        assert!(lines.iter().any(|line| line == "Einstellungen"));
+    }
+
+    #[test]
+    fn the_setup_template_keeps_the_app_store_and_an_even_icon_grid() {
+        let mut state = GalleryState::new(Language::De, Appearance::Dark, "indigo").expect("state");
+        state.auth.account_type = crate::auth::SetupAccountType::Personal;
+        state.auth.template_choice = crate::auth::SetupTemplate::Personal;
+        state.auth.setup_apps.clear();
+        apply_setup_template(&mut state);
+
+        let names = state
+            .desktop_pinned
+            .icons()
+            .iter()
+            .map(|icon| icon.app().as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            &names[..3],
+            &["dashboard", "app-store", "documentation"],
+            "the App Store lost its slot among the system apps: {names:?}"
+        );
+
+        // Measured grid: the reference pitch is 104 x 116 points on a 96 x 108 cell, so both
+        // gaps are 8 points. The icons must land exactly on that pitch, with no outliers.
+        let desktop = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+        let cells = state
+            .desktop_pinned
+            .icons()
+            .iter()
+            .map(|icon| icon.cell())
+            .collect::<Vec<_>>();
+        let rects = cells
+            .iter()
+            .map(|cell| IconGrid::cell_rect(desktop, *cell))
+            .collect::<Vec<_>>();
+        for rect in &rects {
+            assert_eq!(rect.size(), crate::desktop::ICON_CELL);
+        }
+        assert_eq!(
+            crate::desktop::ICON_STEP_X - crate::desktop::ICON_CELL.x,
+            crate::desktop::ICON_STEP_Y - crate::desktop::ICON_CELL.y,
+            "the horizontal and vertical gaps differ"
+        );
+        for (index, cell) in cells.iter().enumerate() {
+            if let Some(next) = cells
+                .iter()
+                .position(|other| *other == (cell.0, cell.1 + 1) && cell.1 + 1 < 6)
+            {
+                assert_eq!(
+                    rects[next].left(),
+                    rects[index].left(),
+                    "column {} is not aligned",
+                    cell.0
+                );
+                assert_eq!(
+                    rects[next].top() - rects[index].top(),
+                    crate::desktop::ICON_STEP_Y,
+                    "row pitch below cell {cell:?}"
+                );
+            }
+            if let Some(next) = cells
+                .iter()
+                .position(|other| *other == (cell.0 + 1, cell.1))
+            {
+                assert_eq!(
+                    rects[next].top(),
+                    rects[index].top(),
+                    "row {} is not aligned",
+                    cell.1
+                );
+                assert_eq!(
+                    rects[next].left() - rects[index].left(),
+                    crate::desktop::ICON_STEP_X,
+                    "column pitch right of cell {cell:?}"
+                );
+            }
+        }
     }
 
     #[test]

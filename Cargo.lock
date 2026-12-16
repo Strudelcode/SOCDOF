@@ -3352,6 +3352,7 @@ dependencies = [
  "log",
  "socdof-core",
  "socdof-ui",
+ "uuid",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

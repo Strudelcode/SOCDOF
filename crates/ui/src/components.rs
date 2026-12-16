@@ -13,7 +13,7 @@ use egui::{
     Sense, Stroke, TextEdit, Ui, Vec2, WidgetInfo, WidgetType,
 };
 
-use crate::focus::{focus_ring, FocusState};
+use crate::focus::FocusState;
 use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::tokens::{
@@ -90,6 +90,18 @@ pub fn button(
     variant: ButtonVariant,
 ) -> Activated {
     let id = ui.next_auto_id();
+    button_with_id(ui, theme, focus, id, label, variant)
+}
+
+/// Draws a button under a caller-chosen id, so pointer tests can address it.
+pub fn button_with_id(
+    ui: &mut Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    id: Id,
+    label: &str,
+    variant: ButtonVariant,
+) -> Activated {
     let focused = focus.register(id);
     let (fill, stroke, text) = match variant {
         ButtonVariant::Primary => (theme.accent.base, Stroke::NONE, theme.palette.accent_on),
@@ -107,7 +119,8 @@ pub fn button(
         ui.painter()
             .layout_no_wrap(label.to_owned(), FontId::proportional(FONT_BODY), text);
     let size = Vec2::new(galley.size().x + 28.0, CONTROL_HEIGHT);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let response = ui.interact(rect, id, Sense::click());
     if response.clicked() {
         focus.set_focus(Some(id));
     }
@@ -145,7 +158,7 @@ pub fn button(
     painter.rect(rect, Rounding::same(RADIUS_CONTROL), fill, stroke);
     painter.galley(rect.center() - galley.size() / 2.0, galley, text);
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     Activated {
@@ -163,8 +176,21 @@ pub fn icon_button(
     label: &str,
 ) -> Activated {
     let id = ui.next_auto_id();
+    icon_button_with_id(ui, theme, focus, id, icon, label)
+}
+
+/// Draws an icon button under a caller-chosen id, so pointer tests can address it.
+pub fn icon_button_with_id(
+    ui: &mut Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    id: Id,
+    icon: Icon,
+    label: &str,
+) -> Activated {
     let focused = focus.register(id);
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(CONTROL_HEIGHT), Sense::click());
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(CONTROL_HEIGHT), Sense::hover());
+    let response = ui.interact(rect, id, Sense::click());
     if response.clicked() {
         focus.set_focus(Some(id));
     }
@@ -186,7 +212,7 @@ pub fn icon_button(
     };
     icon.draw(ui.painter(), icon_rect, color, 1.6);
     if focused {
-        focus_ring(ui, theme, rect);
+        focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     let result = Activated {
@@ -269,6 +295,19 @@ pub fn kpi_cards(ui: &mut Ui, theme: &Theme, entries: &[(String, String)]) {
     } else {
         1
     };
+    kpi_cards_columns(ui, theme, entries, columns);
+}
+
+/// Draws KPI cards in rows of `columns` cards, for screens whose count does not fit four per row.
+///
+/// Six KPIs in a four-column grid left a row of two cards next to a wide gap; a three-column grid
+/// gives two even rows instead.
+pub fn kpi_cards_columns(ui: &mut Ui, theme: &Theme, entries: &[(String, String)], columns: usize) {
+    let columns = if ui.available_width() < FORM_STACK_WIDTH {
+        1
+    } else {
+        columns.clamp(1, 6)
+    };
     // `horizontal` already inserts `item_spacing` between the cards; counting it twice made the row
     // wider than the panel (four cards + three gaps overflowed by 24 px at 1000 px).
     //
@@ -289,12 +328,34 @@ pub fn kpi_cards(ui: &mut Ui, theme: &Theme, entries: &[(String, String)]) {
                     card(ui, theme, |ui| {
                         ui.set_min_width(card_width);
                         ui.set_max_width(card_width);
-                        ui.label(
-                            RichText::new(label)
-                                .size(FONT_SMALL)
-                                .color(theme.palette.text_muted),
+                        // Label and value on one line, like the reference stat pills. The
+                        // fixed-width inner ui keeps every card at the same slot width: a
+                        // content-sized row let long values grow their card past the slot.
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(card_width, 24.0),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.set_min_width(card_width);
+                                ui.set_max_width(card_width);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(label)
+                                            .size(FONT_SMALL)
+                                            .color(theme.palette.text_muted),
+                                    )
+                                    .truncate(true),
+                                );
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(value)
+                                            .size(18.0)
+                                            .strong()
+                                            .color(theme.palette.text),
+                                    )
+                                    .truncate(true),
+                                );
+                            },
                         );
-                        ui.heading(value);
                     });
                 });
             }
@@ -324,6 +385,22 @@ pub fn table_cell<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) ->
         ui.allocate_exact_size(egui::vec2(width, TABLE_ROW_HEIGHT), egui::Sense::hover());
     let mut cell = ui.child_ui(rect, egui::Layout::left_to_right(egui::Align::Center));
     add(&mut cell)
+}
+
+/// Glyph for a dish or product tile whose stored icon is an emoji.
+///
+/// The catalogue keeps emoji in `emoji` and `image_emoji`, but the bundled font has no emoji set:
+/// printing them drew an empty box (`□`) in the tiles. A plain ASCII icon is kept, everything else
+/// becomes the first letter of the name.
+pub fn tile_glyph(stored: &str, name: &str) -> String {
+    let stored = stored.trim();
+    if !stored.is_empty() && stored.chars().all(|glyph| glyph.is_ascii_alphanumeric()) {
+        return stored.to_string();
+    }
+    name.chars()
+        .next()
+        .map(|first| first.to_uppercase().to_string())
+        .unwrap_or_else(|| "•".to_string())
 }
 
 /// Draws a compact status badge.
@@ -363,6 +440,60 @@ pub fn badge(ui: &mut Ui, theme: &Theme, label: &str, tone: Tone) -> Response {
     );
     painter.galley(rect.center() - galley.size() / 2.0, galley, color);
     response
+}
+
+/// Draws a compact clickable state pill, used for on/off flags such as dish availability.
+pub fn toggle_pill(
+    ui: &mut Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    id: Id,
+    label: &str,
+    on: bool,
+) -> Activated {
+    let focused = focus.register(id);
+    let color = if on {
+        theme.palette.success
+    } else {
+        theme.palette.text_muted
+    };
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_owned(), FontId::proportional(FONT_SMALL), color);
+    let size = Vec2::new(galley.size().x + 22.0, 26.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let response = ui.interact(rect, id, Sense::click());
+    if response.clicked() {
+        focus.set_focus(Some(id));
+    }
+    let keyboard = focus.activate(id);
+    let activated = response.clicked() || keyboard;
+    // A soft fill with an outline keeps the label readable on both appearances; a strong tint
+    // swallowed the bright success text on the dark surfaces.
+    let fill = if on {
+        with_alpha(theme.palette.success, 10)
+    } else {
+        with_alpha(theme.palette.text_muted, 6)
+    };
+    let outline = if on { 55 } else { 30 };
+    let stroke = if response.hovered() || focused || activated {
+        Stroke::new(1.0_f32, with_alpha(color, (outline + 35).min(100)))
+    } else {
+        Stroke::new(1.0_f32, with_alpha(color, outline))
+    };
+    // Rounding below half the height: an exact stadium outline leaves a hairline through the
+    // middle of the tessellated path on the offscreen rasteriser.
+    let painter = ui.painter();
+    painter.rect(rect, Rounding::same(size.y / 2.0 - 2.0), fill, stroke);
+    painter.galley(rect.center() - galley.size() / 2.0, galley, color);
+    if focused {
+        focus.ring(ui, theme, rect);
+    }
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
+    Activated {
+        response,
+        activated,
+    }
 }
 
 /// Draws a segmented tab bar and reports whether the selection changed.
@@ -495,7 +626,7 @@ pub fn search_field_reserved(
     let response = ui.add_sized(
         Vec2::new(width, FIELD_HEIGHT),
         TextEdit::singleline(value)
-            .hint_text(hint)
+            .hint_text(RichText::new(hint).color(theme.palette.text_muted))
             .margin(FIELD_PADDING)
             .desired_width(f32::INFINITY)
             .text_color(theme.palette.text),
@@ -525,7 +656,7 @@ fn focus_text_edit(
         ui.memory_mut(|memory| memory.surrender_focus(response.id));
     }
     if focused {
-        focus_ring(ui, theme, response.rect);
+        focus.ring(ui, theme, response.rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, label));
 }
@@ -639,6 +770,9 @@ pub fn modal(
     add_contents: impl FnOnce(&mut Ui) -> bool,
 ) -> bool {
     let mut visible = *open;
+    if visible {
+        modal_scrim(ctx);
+    }
     let response = egui::Window::new(title)
         .open(&mut visible)
         .collapsible(false)
@@ -666,6 +800,77 @@ pub fn modal(
     let still_open = visible && !close_requested;
     *open = still_open;
     still_open
+}
+
+/// Like [`modal`], but painted above the desktop window layer.
+///
+/// The desktop windows live in `egui::Order::Foreground`, while an `egui::Window` paints in
+/// `egui::Order::Middle`. A close prompt drawn with [`modal`] therefore sat behind the very window
+/// it asked about: its buttons were visible nowhere and the window X looked dead.
+pub fn modal_top(
+    ctx: &Context,
+    theme: &Theme,
+    open: &mut bool,
+    title: &str,
+    add_contents: impl FnOnce(&mut Ui) -> bool,
+) -> bool {
+    if !*open {
+        return false;
+    }
+    let screen = ctx.screen_rect();
+    let width = (screen.width() - 48.0).clamp(240.0, 380.0);
+    egui::Area::new(Id::new("socdof-modal-top-scrim"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .show(ctx, |ui| {
+            let (scrim, _) = ui.allocate_exact_size(screen.size(), Sense::click());
+            ui.painter()
+                .rect_filled(scrim, Rounding::same(0.0), Color32::from_black_alpha(150));
+        });
+    let mut close_requested = false;
+    egui::Area::new(Id::new(("socdof-modal-top", title)))
+        .order(egui::Order::Foreground)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .show(ctx, |ui| {
+            egui::Frame::none()
+                .fill(theme.palette.surface)
+                .stroke(Stroke::new(1.0_f32, theme.palette.border))
+                .rounding(Rounding::same(RADIUS_DIALOG))
+                .inner_margin(egui::Margin::same(CARD_PADDING))
+                .show(ui, |ui| {
+                    ui.set_max_width(width);
+                    ui.label(
+                        RichText::new(title)
+                            .size(14.0)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text),
+                    );
+                    ui.add_space(12.0);
+                    close_requested = add_contents(ui);
+                });
+        });
+    let still_open = !close_requested;
+    *open = still_open;
+    still_open
+}
+
+/// Dims the page behind a modal dialog.
+///
+/// The page is painted in the background layer and the dialogs are middle-layer windows, so a
+/// plain overlay has to join the background layer *after* the page to end up under the dialogs and
+/// over the content. Without it the page and its cards stayed fully visible behind a dialog and
+/// looked as if they showed through it.
+pub fn modal_scrim(ctx: &Context) {
+    let screen = ctx.screen_rect();
+    egui::Area::new(egui::Id::new("socdof-modal-scrim"))
+        .order(egui::Order::Background)
+        .fixed_pos(screen.min)
+        .interactable(false)
+        .show(ctx, |ui| {
+            ui.set_min_size(screen.size());
+            ui.painter()
+                .rect_filled(screen, Rounding::same(0.0), Color32::from_black_alpha(150));
+        });
 }
 
 /// Width of a toast card, matching the legacy bottom left card.
@@ -766,7 +971,6 @@ pub fn toast_stack(
     let body_width = TOAST_WIDTH - 24.0 - 32.0 - 10.0;
     let mut dismissed = None;
     egui::Area::new(Id::new("socdof-toasts"))
-        .order(egui::Order::Foreground)
         .anchor(Align2::LEFT_BOTTOM, Vec2::new(16.0, -bottom_offset))
         .show(ctx, |ui| {
             ui.vertical(|ui| {
@@ -888,6 +1092,43 @@ mod tests {
         // A row that is too narrow never collapses below the minimum column width.
         let narrow = form_column_widths(380.0, 10.0, 3, 110.0);
         assert!(narrow.iter().all(|width| *width >= MIN_FORM_COLUMN_WIDTH));
+    }
+
+    #[test]
+    fn the_desktop_prompt_paints_above_the_window_layer() {
+        // The desktop windows live in `Order::Foreground`. A close prompt drawn with the plain
+        // `modal` sits in `Order::Middle`, behind the window it asks about, so its buttons are
+        // unreachable and the window X looks dead.
+        let ctx = crate::theme::headless_context();
+        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
+        let mut open = true;
+        let mut painted = None;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            let _ = modal_top(ctx, &theme, &mut open, "Fenster schließen?", |ui| {
+                let response = ui.button("Schließen");
+                painted = Some(response.rect.center());
+                false
+            });
+            let at = painted.expect("the prompt button was drawn");
+            let layer = ctx
+                .layer_id_at(at)
+                .expect("a layer under the prompt button");
+            assert_eq!(layer.order, egui::Order::Foreground);
+            // The scrim is interactable: a click next to the card cannot reach the desktop.
+            let scrim = ctx
+                .layer_id_at(egui::Pos2::new(12.0, 12.0))
+                .expect("a layer under the scrim");
+            assert_eq!(scrim.order, egui::Order::Foreground);
+        });
+        // No button answered, so the prompt stays open for the next frame.
+        assert!(open);
     }
 
     #[test]

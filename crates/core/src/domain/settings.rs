@@ -125,6 +125,13 @@ pub struct CompanyProfile {
     pub sdi_pec: String,
     /// Whether a support ticket opens with its activity chatter expanded.
     pub support_default_chatter_expanded: bool,
+    /// Letterhead lines of the settings (managing director, register, chamber, own footer lines).
+    ///
+    /// They are not typed into the company profile: `store::settings::load_company_profile` fills
+    /// them from `native_letterhead_settings_v1`, so every renderer prints the same values. The field
+    /// is skipped when it is empty and defaults on an old JSON blob.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub letterhead_lines: Vec<String>,
 }
 
 impl Default for CompanyProfile {
@@ -164,6 +171,7 @@ impl Default for CompanyProfile {
             sdi_default_recipient_code: "0000000".to_string(),
             sdi_pec: String::new(),
             support_default_chatter_expanded: true,
+            letterhead_lines: Vec::new(),
         }
     }
 }

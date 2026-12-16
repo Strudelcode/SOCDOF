@@ -154,6 +154,87 @@ impl TimeEntry {
     }
 }
 
+/// One file attached to a support work item.
+///
+/// The reference keeps the file as a data URL inside the ticket JSON. The Rust store keeps the
+/// bytes in their own table so the ticket list stays small and the attachment can be opened again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SupportWorkAttachment {
+    /// Stable identifier.
+    pub id: Uuid,
+    /// File name shown in the list.
+    pub name: String,
+    /// MIME type reported by the picker, empty when unknown.
+    pub mime: String,
+    /// Size in bytes.
+    pub size_bytes: i64,
+    /// `pdf`, `image`, `document` or `other`, like `determineAssetCategory` of the reference.
+    pub category: String,
+    /// File contents.
+    #[serde(skip)]
+    pub data: Vec<u8>,
+    /// Creation time in milliseconds since the Unix epoch.
+    pub created_at: i64,
+}
+
+impl SupportWorkAttachment {
+    /// Validates the attachment before it is stored.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.name.trim().is_empty() {
+            return Err("attachment_name_required".to_string());
+        }
+        Ok(())
+    }
+}
+
+/// A service position or work step of a support ticket.
+///
+/// The reference calls these work items: a flat-rate position with an optional note, an optional
+/// price, a completed flag and optional attachments. Document-only items carry no note.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SupportWorkItem {
+    /// Stable identifier.
+    pub id: Uuid,
+    /// Ticket the item belongs to.
+    pub ticket_id: Uuid,
+    /// Task or position title.
+    pub title: String,
+    /// Details or notes, empty for document-only items.
+    pub description: String,
+    /// Flat-rate amount in cents; zero means no separate amount.
+    pub price_cents: i64,
+    /// Whether the step is done.
+    pub is_completed: bool,
+    /// Completion time in milliseconds since the Unix epoch, empty while open.
+    pub completed_at: Option<i64>,
+    /// Whether the item only carries documents and hides the note.
+    pub is_document_only: bool,
+    /// Attached files, oldest first.
+    pub attachments: Vec<SupportWorkAttachment>,
+    /// Creation time in milliseconds since the Unix epoch.
+    pub created_at: i64,
+    /// Last change in milliseconds since the Unix epoch.
+    pub updated_at: i64,
+}
+
+impl SupportWorkItem {
+    /// Validates the item before it is stored.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.title.trim().is_empty() && self.attachments.is_empty() {
+            return Err("work_item_title_required".to_string());
+        }
+        if self.price_cents < 0 {
+            return Err("work_item_price_invalid".to_string());
+        }
+        Ok(())
+    }
+
+    /// Sum of the flat-rate amounts in cents.
+    pub fn total_cents(items: &[SupportWorkItem]) -> i64 {
+        items.iter().map(|item| item.price_cents).sum()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

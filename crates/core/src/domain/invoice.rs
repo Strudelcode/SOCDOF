@@ -60,6 +60,72 @@ pub struct InvoiceLine {
     /// Position discount in basis points (`1000` = 10 %), applied before tax.
     #[serde(default)]
     pub discount_bp: i64,
+    /// Catalogue product this position sells, when it came from the product list.
+    ///
+    /// The reference links a position to `product_id`; the link feeds `An Kunden vergeben` and the
+    /// stock booking of a released invoice. A free-text position has no link.
+    #[serde(default)]
+    pub product_id: Option<Uuid>,
+}
+
+/// Sales channel an invoice came through.
+///
+/// The reference distinguishes a direct sale from a marketplace order; the channel is printed on the
+/// document and travels with the invoice, it does not change the totals.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InvoiceChannel {
+    /// Sold directly by the company.
+    #[default]
+    Own,
+    /// Amazon marketplace order.
+    Amazon,
+    /// eBay marketplace order.
+    Ebay,
+    /// Company web shop.
+    Shop,
+}
+
+impl InvoiceChannel {
+    /// Stable storage representation.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            InvoiceChannel::Own => "own",
+            InvoiceChannel::Amazon => "amazon",
+            InvoiceChannel::Ebay => "ebay",
+            InvoiceChannel::Shop => "shop",
+        }
+    }
+
+    /// Parses the storage representation; an unknown value falls back to a direct sale.
+    pub fn from_storage(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "amazon" => InvoiceChannel::Amazon,
+            "ebay" => InvoiceChannel::Ebay,
+            "shop" => InvoiceChannel::Shop,
+            _ => InvoiceChannel::Own,
+        }
+    }
+
+    /// Catalogue key of the channel label.
+    pub fn label_key(self) -> &'static str {
+        match self {
+            InvoiceChannel::Own => "invoices_channel_own",
+            InvoiceChannel::Amazon => "invoices_channel_amazon",
+            InvoiceChannel::Ebay => "invoices_channel_ebay",
+            InvoiceChannel::Shop => "invoices_channel_shop",
+        }
+    }
+
+    /// All channels in display order.
+    pub fn all() -> [Self; 4] {
+        [
+            InvoiceChannel::Own,
+            InvoiceChannel::Amazon,
+            InvoiceChannel::Ebay,
+            InvoiceChannel::Shop,
+        ]
+    }
 }
 
 /// Italian e-invoicing block of an invoice (FatturaPA / SdI).
@@ -138,6 +204,9 @@ pub struct Invoice {
     /// Italian e-invoicing block (FatturaPA / SdI).
     #[serde(default)]
     pub sdi: InvoiceSdi,
+    /// Sales channel the invoice came through (own shop, marketplace, ...).
+    #[serde(default)]
+    pub channel: InvoiceChannel,
     /// Optional stored VAT override for legacy POS/restaurant checkouts.
     #[serde(default)]
     pub tax_total_override_cents: Option<i64>,
@@ -218,6 +287,7 @@ mod tests {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: vec![
                 InvoiceLine {
                     description: "Beratung".to_string(),
@@ -225,6 +295,7 @@ mod tests {
                     unit_price: Money::from_cents(8_000),
                     tax_rate_bp: 1900,
                     discount_bp: 0,
+                    product_id: None,
                 },
                 InvoiceLine {
                     description: "Material".to_string(),
@@ -232,6 +303,7 @@ mod tests {
                     unit_price: Money::from_cents(1_250),
                     tax_rate_bp: 700,
                     discount_bp: 0,
+                    product_id: None,
                 },
             ],
         }

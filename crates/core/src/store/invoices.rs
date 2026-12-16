@@ -3,16 +3,16 @@
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
-use crate::domain::invoice::{Invoice, InvoiceLine, InvoiceSdi, InvoiceStatus};
+use crate::domain::invoice::{Invoice, InvoiceChannel, InvoiceLine, InvoiceSdi, InvoiceStatus};
 use crate::domain::payment::{InvoicePayment, PaymentMethod};
-use crate::domain::stock::StockMove;
+use crate::domain::stock::{StockJournalEntry, StockLocation, StockMove};
 use crate::error::{CoreError, CoreResult};
 use crate::money::Money;
-use crate::store::products;
+use crate::store::{products, stock_journal};
 
 const COLUMNS: &str = "id, number, contact_id, status, issued_at, due_at, currency_symbol, note,
     subject, sdi_format, sdi_recipient_code, sdi_pec, sdi_cig, sdi_cup, sdi_bollo_virtuale,
-    tax_total_override_cents";
+    tax_total_override_cents, channel";
 
 /// Inserts an invoice and all of its positions atomically.
 pub fn insert(conn: &Connection, invoice: &Invoice) -> CoreResult<()> {
@@ -20,6 +20,34 @@ pub fn insert(conn: &Connection, invoice: &Invoice) -> CoreResult<()> {
     insert_rows(&transaction, invoice)?;
     transaction.commit()?;
     Ok(())
+}
+
+/// Prefix of the reference invoice series for one year (`INV/2026/`).
+///
+/// `SOCDOF - TS/src/lib/db.ts::getNextInvoiceNumber` builds the number as
+/// `INV/<year>/<four-digit sequence>`; the Rust edition uses the same rule so the two editions
+/// print identical document numbers.
+pub fn number_prefix(year: i64) -> String {
+    format!("INV/{year:04}/")
+}
+
+/// Next free number of the reference series, one past the highest stored number of the year.
+pub fn next_number(conn: &Connection, now: i64) -> CoreResult<String> {
+    let (year, _, _) = crate::date::civil_from_millis(now);
+    let prefix = number_prefix(year);
+    let mut statement = conn.prepare("SELECT number FROM invoices WHERE number LIKE ?1")?;
+    let rows = statement.query_map(params![format!("{prefix}%")], |row| row.get::<_, String>(0))?;
+    let mut highest = 0_u32;
+    for number in rows {
+        let number = number?;
+        let Some(suffix) = number.strip_prefix(&prefix) else {
+            continue;
+        };
+        if let Ok(sequence) = suffix.parse::<u32>() {
+            highest = highest.max(sequence);
+        }
+    }
+    Ok(format!("{prefix}{:04}", highest + 1))
 }
 
 /// Inserts an invoice, its positions and the stock movements it causes in one transaction.
@@ -49,8 +77,8 @@ pub(crate) fn insert_rows(conn: &Connection, invoice: &Invoice) -> CoreResult<()
     conn.execute(
         "INSERT INTO invoices (id, number, contact_id, status, issued_at, due_at, currency_symbol, note,
             subject, sdi_format, sdi_recipient_code, sdi_pec, sdi_cig, sdi_cup, sdi_bollo_virtuale,
-            tax_total_override_cents)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+            tax_total_override_cents, channel)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             invoice.id.to_string(),
             invoice.number,
@@ -68,6 +96,7 @@ pub(crate) fn insert_rows(conn: &Connection, invoice: &Invoice) -> CoreResult<()
             invoice.sdi.cup,
             invoice.sdi.bollo_virtuale as i64,
             invoice.tax_total_override_cents,
+            invoice.channel.as_str(),
         ],
     )?;
 
@@ -79,8 +108,8 @@ fn insert_lines(conn: &Connection, invoice: &Invoice) -> CoreResult<()> {
     for (position, line) in invoice.lines.iter().enumerate() {
         conn.execute(
             "INSERT INTO invoice_lines (invoice_id, position, description, quantity_milli,
-                unit_price_cents, tax_rate_bp, discount_bp)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                unit_price_cents, tax_rate_bp, discount_bp, product_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 invoice.id.to_string(),
                 position as i64,
@@ -89,6 +118,7 @@ fn insert_lines(conn: &Connection, invoice: &Invoice) -> CoreResult<()> {
                 line.unit_price.cents(),
                 line.tax_rate_bp,
                 line.discount_bp,
+                line.product_id.map(|id| id.to_string()),
             ],
         )?;
     }
@@ -105,7 +135,7 @@ pub fn update(conn: &Connection, invoice: &Invoice) -> CoreResult<()> {
         "UPDATE invoices SET number = ?2, contact_id = ?3, status = ?4, issued_at = ?5,
             due_at = ?6, currency_symbol = ?7, note = ?8, subject = ?9, sdi_format = ?10,
             sdi_recipient_code = ?11, sdi_pec = ?12, sdi_cig = ?13, sdi_cup = ?14,
-            sdi_bollo_virtuale = ?15, tax_total_override_cents = ?16 WHERE id = ?1",
+            sdi_bollo_virtuale = ?15, tax_total_override_cents = ?16, channel = ?17 WHERE id = ?1",
         params![
             invoice.id.to_string(),
             invoice.number,
@@ -123,6 +153,7 @@ pub fn update(conn: &Connection, invoice: &Invoice) -> CoreResult<()> {
             invoice.sdi.cup,
             invoice.sdi.bollo_virtuale as i64,
             invoice.tax_total_override_cents,
+            invoice.channel.as_str(),
         ],
     )?;
     if changed == 0 {
@@ -138,7 +169,109 @@ pub fn update(conn: &Connection, invoice: &Invoice) -> CoreResult<()> {
     Ok(())
 }
 
-/// Writes only the lifecycle state of an invoice.
+/// Reference of the stock booking of one invoice position.
+pub fn booking_reference(number: &str, position: usize) -> String {
+    format!("Rechnung {number} Pos {}", position + 1)
+}
+
+/// Reference of the stock return of one cancelled invoice position.
+pub fn return_reference(number: &str, position: usize) -> String {
+    format!("Storno Rechnung {number} Pos {}", position + 1)
+}
+
+/// Whether the stock journal already holds a row with this reference.
+fn journal_has(conn: &Connection, reference: &str) -> CoreResult<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM stock_journal_entries WHERE reference = ?1)",
+        params![reference],
+        |row| row.get(0),
+    )?)
+}
+
+/// Releases and posts an invoice: books every linked position out of the warehouse, once.
+///
+/// The booking is per position and idempotent: a second click finds the reference in the stock
+/// journal and books nothing again, while a position that was not booked yet (for example after an
+/// interrupted run) is still picked up. A paid or cancelled invoice cannot be posted.
+pub fn post(conn: &Connection, id: Uuid, now: i64) -> CoreResult<()> {
+    let invoice = find(conn, id)?.ok_or_else(|| CoreError::NotFound(id.to_string()))?;
+    if matches!(
+        invoice.status,
+        InvoiceStatus::Paid | InvoiceStatus::Cancelled
+    ) {
+        return Err(CoreError::Validation("invoice_not_postable".to_string()));
+    }
+    for (position, line) in invoice.lines.iter().enumerate() {
+        let Some(product_id) = line.product_id else {
+            continue;
+        };
+        let units = line.quantity_milli / 1_000;
+        if units <= 0 {
+            continue;
+        }
+        let reference = booking_reference(&invoice.number, position);
+        if journal_has(conn, &reference)? {
+            continue;
+        }
+        let entry = StockJournalEntry {
+            id: Uuid::new_v4(),
+            product_id,
+            product_name: None,
+            product_sku: None,
+            quantity: units,
+            source_location: StockLocation::Warehouse,
+            dest_location: StockLocation::Customers,
+            reference,
+            notes: Some(format!("Auslieferung zu Rechnung {}", invoice.number)),
+            created_at: now,
+        };
+        stock_journal::insert(conn, &entry)?;
+    }
+    set_status(conn, id, InvoiceStatus::Sent)
+}
+
+/// Cancels an invoice and returns the stock of every booked position to the warehouse, once.
+///
+/// Only a position that was booked by [`post`] is returned; a draft that was never posted has no
+/// booking, so a cancellation moves no stock. Repeating the cancel finds the return reference and
+/// books nothing again.
+pub fn cancel(conn: &Connection, id: Uuid, now: i64) -> CoreResult<()> {
+    let invoice = find(conn, id)?.ok_or_else(|| CoreError::NotFound(id.to_string()))?;
+    if invoice.status == InvoiceStatus::Cancelled {
+        return Ok(());
+    }
+    for (position, line) in invoice.lines.iter().enumerate() {
+        let Some(product_id) = line.product_id else {
+            continue;
+        };
+        let units = line.quantity_milli / 1_000;
+        if units <= 0 {
+            continue;
+        }
+        if !journal_has(conn, &booking_reference(&invoice.number, position))? {
+            continue;
+        }
+        let reference = return_reference(&invoice.number, position);
+        if journal_has(conn, &reference)? {
+            continue;
+        }
+        let entry = StockJournalEntry {
+            id: Uuid::new_v4(),
+            product_id,
+            product_name: None,
+            product_sku: None,
+            quantity: units,
+            source_location: StockLocation::Customers,
+            dest_location: StockLocation::Warehouse,
+            reference,
+            notes: Some(format!("Rückbuchung der Rechnung {}", invoice.number)),
+            created_at: now,
+        };
+        stock_journal::insert(conn, &entry)?;
+    }
+    set_status(conn, id, InvoiceStatus::Cancelled)
+}
+
 pub fn set_status(conn: &Connection, id: Uuid, status: InvoiceStatus) -> CoreResult<()> {
     let changed = conn.execute(
         "UPDATE invoices SET status = ?2 WHERE id = ?1",
@@ -281,7 +414,7 @@ pub fn delete(conn: &Connection, id: Uuid) -> CoreResult<()> {
 
 fn lines_for(conn: &Connection, invoice_id: Uuid) -> CoreResult<Vec<InvoiceLine>> {
     let mut statement = conn.prepare(
-        "SELECT description, quantity_milli, unit_price_cents, tax_rate_bp, discount_bp
+        "SELECT description, quantity_milli, unit_price_cents, tax_rate_bp, discount_bp, product_id
          FROM invoice_lines WHERE invoice_id = ?1 ORDER BY position",
     )?;
     let rows = statement.query_map(params![invoice_id.to_string()], |row| {
@@ -291,6 +424,9 @@ fn lines_for(conn: &Connection, invoice_id: Uuid) -> CoreResult<Vec<InvoiceLine>
             unit_price: Money::from_cents(row.get("unit_price_cents")?),
             tax_rate_bp: row.get("tax_rate_bp")?,
             discount_bp: row.get("discount_bp")?,
+            product_id: row
+                .get::<_, Option<String>>("product_id")?
+                .and_then(|value| Uuid::parse_str(&value).ok()),
         })
     })?;
 
@@ -325,6 +461,7 @@ fn map_row(row: &Row<'_>) -> rusqlite::Result<Invoice> {
             bollo_virtuale: row.get::<_, i64>("sdi_bollo_virtuale")? != 0,
         },
         tax_total_override_cents: row.get("tax_total_override_cents")?,
+        channel: InvoiceChannel::from_storage(&row.get::<_, String>("channel")?),
         lines: Vec::new(),
     })
 }

@@ -103,9 +103,14 @@ fn projects_roundtrip_persist_bill_and_export() {
     assert_eq!(overview.metrics.completed_tasks_count, 0);
     assert_eq!(overview.metrics.billable_revenue, 237.5);
 
+    // The board moves one column at a time: in progress goes to review, then to done.
+    let moved = state
+        .set_project_task_status(created.id, task.id, "review")
+        .expect("status review");
+    assert_eq!(moved.status, "review");
     let moved = state
         .set_project_task_status(created.id, task.id, "done")
-        .expect("status");
+        .expect("status done");
     assert_eq!(moved.status, "done");
     let overview = state.project_overview().expect("overview after done");
     assert_eq!(overview.metrics.completion_rate, 100);

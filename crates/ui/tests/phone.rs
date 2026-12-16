@@ -10,6 +10,7 @@ use socdof_core::domain::settings::Language;
 use socdof_core::store::Store;
 use socdof_ui::app_store::{self, AppStoreState};
 use socdof_ui::appointments::{self, AppointmentsState};
+use socdof_ui::calendar::CalendarState;
 use socdof_ui::dashboard::{self, DashboardData, DashboardState};
 use socdof_ui::documentation::{self, DocumentationState};
 use socdof_ui::editor::{self, EditorState};
@@ -186,6 +187,9 @@ fn the_appointment_detail_fits_the_phone_panel() {
     let texts = texts();
     let now = seeds_module(&store, &texts);
     let mut state = AppointmentsState::new();
+    // The calendar opens on today, the sample appointments live in the fixed sample month. Pin the
+    // month first, otherwise the list is empty as soon as the wall clock leaves the sample month.
+    state.calendar = CalendarState::from_millis(now);
     state.refresh(&store).expect("refresh");
     let id = state.appointments[0].id;
     state.select(id);
@@ -425,7 +429,7 @@ fn the_app_store_screen_fits_the_phone_panel() {
     let mut focus = FocusState::default();
     let theme = theme();
     let lines = render(|ctx| {
-        app_store::app_store(ctx, &theme, &texts, &mut focus, &mut state, &store);
+        app_store::app_store(ctx, &theme, &texts, &mut focus, &mut state, &store, &[]);
     });
     assert_inside("app store", &lines, texts.get("app_store_title"));
 }

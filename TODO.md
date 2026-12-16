@@ -1,7 +1,38 @@
 # Aufgaben
 
+## Live-Test am eigenen Rechner (Runde 129)
+
+- [x] Kein Kommando-Fenster mehr beim Start (Programm startet als reine Fenster-App, geprüft am Programm selbst)
+- [x] Das Handbuch öffnet sich nicht mehr von selbst beim Anmelden
+- [x] Die Rückfrage beim Kreuz eines Fensters liegt vor dem Fenster statt dahinter; neuer Test misst die Lage
+- [x] Ein Klick auf ein Desktop-Symbol öffnet die App (kein Doppelklick mehr)
+- [x] Escape auf dem Desktop führt nicht mehr in die Modulübersicht
+- [x] Schließen der App mit dem Fenster-Kreuz fragt erst „Möchtest du die App wirklich schließen?“
+- [x] Schließen der App mit dem Fensterkreuz fragt nach und beendet danach wirklich alles (im laufenden Programm geprüft: danach kein Prozess mehr)
+- [x] Nach dem Passwort erscheint sofort eine Ladekarte, die bis zum fertigen Desktop bleibt
+- [x] Der Hinweis beim Überspringen der Einrichtung sagt, was passiert, und heißt „Doch einrichten“ (im gerenderten Fenster angesehen)
+- [x] Desktop-Symbole: gleiche Abstände in beiden Richtungen (je 8 Punkte), App Store bleibt erhalten und sitzt fest an zweiter Stelle; Test misst die Rasterwerte
+
 ## Apps: Fenster, Inhalte und Handbuch
 
+- [x] Projekte fertig (Runde 126): Aufgaben wandern einen Schritt je Klick (`todo → in_progress → review → done`
+      und zurück), Sprünge lehnen Domäne, Store und UI ab und schreiben nichts; Kanban-Karten tragen nur die zwei
+      Knöpfe der Vorlage. CSV-Export mit Semikolon, Quoting, Zeilenumbruch, Umlaut, BOM, ISO-Daten und
+      Punkt-Dezimalen durch Tests belegt, Schreiben über `*.csv.part` plus Umbenennen und übersetzte Fehlermeldung.
+      Sammelabrechnung vergibt `INV/YYYY/NNNN` wie `db.ts::getNextInvoiceNumber`, in einer `BEGIN IMMEDIATE`-Transaktion,
+      Tests für Fortlauf, Jahreswechsel, Rollback und 20 parallele Vergaben (Katalog 3.620); beim Ansehen der
+      Kanban-Karte behoben: Spaltenzähler, gestrichelter Platzhalter „Keine Aufgaben“ und kein führender Punkt
+      bei leerem Zuständigen; neue Vorschau-Szene `projects-kanban`; Belege
+      `docs/artifacts/gui-parity/r126-projects-{light,dark}.png` und
+      `r126-projects-kanban-{light,dark}.png`
+- [x] Projekte: Übergänge über den echten UI-Pfad (Runde 127) — stabile Knopf-Kennungen, Klick über
+      `ProjectsHarness`/`projects_window` (hell und dunkel), Statuswechsel in SQLite belegt, Reload aus der
+      Datenbank belegt, abgelehnter Sprung ohne Zustandsänderung mit sichtbarem, übersetztem Fehlersatz;
+      Gegenprobe mit kurzgeschlossenem Handler schlägt fehl
+- [x] Projekte: Portfolio als volles Kartenraster wie `ProjectsModule.tsx` (`grid-cols-1 md:grid-cols-2
+      lg:grid-cols-3`, Spaltenbreite bleibt auch in der letzten kurzen Reihe), Detailkasten der Listenspalte
+      entfernt (die Vorlage hat keinen), Leerzustand mit „+ Erstes Projekt anlegen“, drei neue Schlüssel in
+      de/en/fr/es (Katalog 3.615); Belege `docs/artifacts/gui-parity/r125-projects-{light,dark}.png` (Runde 125)
 - [x] Modulfenster in der Referenzgröße (`app_window_rect`: 1140 × 750, mindestens 680 × 480,
       Rechner 380 × 560, zentriert mit 25-Punkt-Kaskade) statt 680 × 460 — App Store, Einstellungen,
       Dashboard, Kontakte und Kalender zeigen dadurch ihre echten zweispaltigen Layouts, Dashboard-Titel
@@ -13,7 +44,53 @@
       Katalog 3.119 Keys, Regressionstest `every_manual_key_is_translated_in_all_four_languages`
 - [x] Alle acht Startmenü-Kacheln mit echter Maus geöffnet, jeder Bildschirm als Bild, 0 Konsolenfehler
       (`target/probe-r101.mjs`), r99-Probe weiter grün; Belege `docs/artifacts/gui-parity/r101-*`
-- [ ] Übrige Apps einzeln durchgehen und mit `SOCDOF - TS/` vergleichen (Rechnungen, Artikel, Kasse,
+- [x] Jede App Bild für Bild mit der Vorlage vergleichen: Handbuch, App Store, Einstellungen, Benutzer,
+      Projekte, Support, Kontakte, Flotte, Einkauf, Produkte, Kasse, Schnellkasse, Restaurant, Kalender,
+      Therapie, Buchhaltung, Texteditor, Studio und Galerie sind mit der TS-Vorlage verglichen
+      (Runde 122); Handbuch-Rail und App-Store-Raster neu gebaut
+- [x] App Store: Kategorie-Chips (`AppStoreModule.tsx:966`) mit sechs Gruppen und „Alle Kategorien“
+      filtern das Raster zusammen mit Status und Suche; der Klick auf die Kartenfläche öffnet die
+      Detailansicht (`selectedAppDetail`) mit denselben Abschnitten, Escape und Kreuz führen zurück
+      (Runde 123)
+- [x] App Store: Karten jeder Rasterzeile enden auf derselben Höhe, auch wenn die Tags umbrechen
+      (Höhenmessung über die Schrift, Füller vor der Fußzeile; Runde 123)
+- [x] Handbuch: Registerkarte „Community“ der Vorlage mit GitHub- und Discord-Karte; `crate::link`
+      öffnet die Adressen im Systembrowser (Windows, macOS, Linux, wasm) und meldet einen Fehlschlag,
+      statt zu raten oder zu paniken (Runde 123)
+- [x] Beim Bilderdurchsehen gefunden und behoben (Runde 124): Umbruch der Warenkorb-Zeile in
+      der Kasse, schmales Bon-Journal mit umbrechender Status-Pille, zu schmale Detailkarten
+      in Einkauf und Benutzern, englische Rollenbeschreibungen in der deutschen Oberfläche,
+      überlappende Zeile „Suchen/Ersetzen“ im Texteditor-Menüband, abgeschnittener
+      Schließen-Knopf der Schublade
+- [x] Handbuch-Inhalte aus der Vorlage übernommen: 20 Kapitel mit 60 Blöcken (Überschriften,
+      Absätze, Aufzählungen, Hinweiskästen, zweispaltige Karten), 228 Texte je Sprache, Generator
+      liest `DocumentationApp.tsx` (Runde 124)
+- [x] Handbuch-Übersicht mit den zehn Modulkarten samt grüner Prüfzeile (Runde 124)
+- [x] Versionsliste mit 277 Einträgen wie die Vorlage (statisch aus `version.ts` und
+      `versionArchive.ts`, nicht aus Git), Chips „Aktuell“/„Alle“/„V25“–„V18“, 15 sichtbar,
+      „Weitere Releases laden“ +20, Zählzeile „15 von 68 Releases“ (Runde 124)
+- [x] Community-Karten gleich hoch, Discord-Karte getönt mit Adress-Pille (Runde 124)
+- [x] Alle Vorschau-Szenen in de/en hell und dunkel neu gerendert und durchgesehen; behoben:
+      Dashboard-Kacheln (Umbruch statt Abschnitt), Kontaktkarten gleicher Höhe, Kassen-Beschriftungen
+      bündig und im Panel, Restaurant-Zeile ohne Überlauf, Projekt-Leerzustand zentriert,
+      Galerie-Karten volle Breite, Kalender-Umschalter, Therapie-Zahlen mit Komma (Runde 124)
+- [x] Kein doppelter Rahmen an Auswahlknöpfen: der Fokusring erscheint nur bei Tastaturbedienung und
+      nicht auf einem bereits gewählten Element (Segmente, Farbfelder, Währungschips, Kacheln,
+      Tabs); Belege `docs/artifacts/gui-parity/r116-auth-appearance-{light,dark}.png`
+- [x] Vorschau-Bilder aller Apps wieder echt: Auth-Zustand und Fokus vor jeder Szene zurückgesetzt,
+      Fenster auf die echte Bildschirmgröße gesetzt; dadurch zeigten Support, Berichte und andere
+      Apps den Sperrbildschirm oder die vorige App
+- [x] Abgeschnittene Suchfelder (Rechnungen, Textwerk), halbe Tabellen (Benutzer, Support),
+      abgeschnittenes Dashboard-Kennzeichen und mittig stehende Einkauf-Knöpfe behoben
+- [x] Runde 118, Bild für Bild: Einstellungen-Personalisierung als Kachelraster wie in der Vorlage
+      (`accent_tile`), Sicherheitskarten in voller Breite; Therapie-Sitzungstabelle bleibt in der Karte
+      (Datums-/Zeitfeld wieder zweispaltig); Schnellkasse ohne doppelten Anfangsbuchstaben und mit
+      rechtsbündigem Warenkorb; Restaurant zeigt das Schnellmenü über die volle Breite und die
+      Kopfzahlen sind nicht mehr abgeschnitten; Editor-Rechtschreibliste nicht mehr halb abgeschnitten;
+      Einkauf: Menge/Preis/Steuer auf einer Linie, Summenkarte volle Breite; Kalender: Suchfeld,
+      Statusfilter und Knopf wieder in einer Reihe; Einrichtung: Schrittzeile überlappt nicht mehr
+      mit dem Pflichtfeld-Hinweis
+- [x] Übrige Apps einzeln durchgehen und mit `SOCDOF - TS/` vergleichen (Rechnungen, Artikel, Kasse,
       Einkauf, Buchhaltung, Projekte, Flotte, Restaurant, Berichte, Benutzer, Textwerk, Editor …)
 
 ## Anzeige: Leinwand und Skalierung
@@ -113,9 +190,104 @@
 - [x] Gedimmte Attrappen entfernt: „Verbindungen“ und „Kalender“ gibt es nicht mehr als Navigationszeile
       (`NavEntry::Unavailable`/`unavailable_row` gelöscht), die Einstellungen haben jetzt 16 Sektionen
 - [x] Theme-Wechsel Hell/Dunkel mit Neuladen belegt (`r88-theme-*-after-reload.png`)
-- [ ] Monitor-Layout schreiben, Briefkopf in allen Renderern
-- [ ] Google-/iCal-Verbindungen und die Windows-App bleiben zu bauen (keine Zeile mehr dafür in der App)
-- [ ] Bei 150 % Schriftgröße schneidet der „Speichern“-Knopf am Fensterrand an (Sektion scrollt, Knopf liegt knapp darunter)
+- [x] Monitor-Layout: die Vorlage hat keine solche Funktion (`SettingsModule.tsx` beschreibt „Bildschirme &
+      Skalierung“ nur). Rust zeigt die erkannten Bildschirme mit Nummer, Primär-Marke und Lage und malt eine
+      Vorschau (`display_layout_preview`); eine Anordnung zu schreiben wäre eine Erweiterung ohne Vorbild.
+- [x] Briefkopf-Werte aus den Einstellungen in alle Renderer (Runde 139): PDF-Fußzeile und DOCX-Rumpf
+      lesen `CompanyProfile` — Name, Anschrift, Steuernummer, USt-IdNr., Bankverbindung (Bank, IBAN, BIC)
+      und Kontakt (E-Mail, Telefon); leere Felder fallen weg, kein Platzhalter. Druck schreibt dieselbe
+      PDF-Datei (`write_invoice_pdf_with_layout_and_template`), also dieselben Werte. Belege: DOCX-Test
+      `the_document_carries_the_values_of_the_printed_invoice` mit Bank- und Kontaktzeile, PDF-Test
+      `a_marketplace_order_names_its_channel_and_the_footer_holds_the_contact`.
+      Die Briefkopf-Sektion ist angeschlossen (Runde 140): `crates/core/src/letterhead.rs` liest
+      `native_letterhead_settings_v1` (Geschäftsführer, Handelsregister, Kammer, Berufsbezeichnung,
+      vier eigene Fußzeilen), `load_company_profile` gibt die Zeilen als `CompanyProfile.letterhead_lines`
+      weiter, PDF druckt sie rechts über dem Adressfeld (max. 5 Zeilen, 7 pt) und DOCX als Absätze;
+      leere Felder fallen weg, altes JSON und alte Datenbanken laden die Standardwerte. Im
+      Briefkopf-Abschnitt der Einstellungen stehen dafür neu „Kammer“ und „Berufsbezeichnung“
+      (Schlüssel `settings_letterhead_chamber`/`_profession`, Katalog 3 655). Tests:
+      `the_letterhead_lines_of_the_settings_reach_the_first_page` (PDF),
+      `the_letterhead_lines_of_the_settings_reach_the_document` (DOCX),
+      `the_company_profile_carries_the_lines_of_the_letterhead_setting` (Store)
+- [x] Belege auf der Platte statt nur im Speicher (Runde 141): `crates/core/tests/letterhead_artifacts.rs`
+      schreibt `docs/artifacts/letterhead/invoice-letterhead-de.pdf` und `.docx` (dazu die Fassung ohne
+      Briefkopf), liest sie zurück und misst die fünf Zeilen im PDF bei 42,0/38,4/34,8/31,2/27,6 mm;
+      die Adresse beginnt erst unter 45 mm. Für die Rollen-Tabelle misst
+      `crates/ui/tests/settings_roles_geometry.rs` einen headless gerenderten Rahmen aus (jede Kopfzeile
+      und jeder Typ-Wert liegt in der Kartenfläche, keine Kante schneidet ab) — der erste Lauf zeigte
+      vier verschiedene Grundlinien der Kopfzeile, behoben mit `ui.horizontal_top`. Bilder:
+      `docs/artifacts/gui-parity/r140-{light,dark}-de-settings-roles.png`
+- [x] Briefkopf in PDF und DOCX an derselben Stelle (Runde 142): im Word-Dokument stand er hinter dem
+      Firmenblock im Brieffuß, im PDF oben über dem Adressfeld. Fachlich gehört er über die Anschrift
+      (DIN 5008; die Referenz setzt `letterhead_managing_director` als `{Firma_Inhaber}` in den oberen
+      Briefkopfblock). `crates/core/src/docx/mod.rs` setzt die Zeilen jetzt nach der Überschrift und vor
+      den Empfängerblock, auch bei eigener Rumpfvorlage; Kontakt-, Bank- und Steuerzeilen bleiben im Fuß.
+      Beleg: gespeicherte `docs/artifacts/letterhead/invoice-letterhead-de.docx` — im Paket stehen die
+      fünf Zeilen vor dem Empfänger; mit der alten Reihenfolge schlägt der Test nachweislich fehl
+      (probehalber zurückgedreht: „the letterhead (10..15) has to stand before the address block at 1“)
+- [x] Abschlusslauf mit `clippy core` (Runde 143): `cargo clippy -p socdof-core --all-targets -- -D warnings`
+      läuft jetzt einzeln und meldet 0 Warnungen (`target/v6-clippy-core.log`); daneben fmt 0, core 529 ok,
+      ui 636 ok, clippy core+ui 0, clippy web 0. Ein Ausfall im Core-Lauf war kein Code-Fehler:
+      `mobile_sync::accepts_form_encoded_and_base64_documents` bekam unter Windows ein
+      `ConnectionReset`, weil das Gateway antwortet und schließt, während die Anfrage noch unterwegs ist;
+      der Roh-Client beendet das Lesen jetzt bei `ConnectionReset`/`ConnectionAborted`, alle Prüfungen bleiben.
+      Die gespeicherte `docs/artifacts/letterhead/invoice-letterhead-de.docx` zeigt die fünf Zeilen weiterhin
+      vor dem Empfänger, der PDF-Check (42,0/38,4/34,8/31,2/27,6 mm) ist grün
+- [x] Anmelde-Ablauf mit echten Eingabe-Events durchgefahren (Runde 145): `crates/ui/tests/auth_flow.rs`
+      bedient `auth()` mit echten Zeiger-, Text-, Tab-, Enter- und Backspace-Events und prüft Einrichtung,
+      Hinweistexte beim Tippen und Leeren in beiden Themen, Anmeldung, falsches Passwort, Abmelden und
+      die Fenstergrößen 940×700/640×560/480×520 samt Tab-Reihenfolge. Dabei zwei Defekte behoben: der
+      Kontoschritt zeigte den Feldnamen als Platzhalter (Tausch der `kit::input`-Argumente), und der
+      Fokus-Wechsel per Tab funktioniert nur mit dem Host-Rahmen `FocusState::begin_frame/finish_frame`,
+      den der Test jetzt genauso aufzieht wie die Shell. Belege `docs/artifacts/auth-flow/*.txt`.
+      Nicht prüfbar hier: echtes Fenster (kein Display, `crates/app` baut im Baum nicht) — Fensterrand,
+      Mindestgröße per Fenstermanager und DPI bleiben dein Blick am Bildschirm
+- [x] Anmelde-Ablauf durch den echten App-Einstieg gefahren, `crates/app` repariert (Runde 146):
+      `cargo build -p socdof-app` und `cargo test -p socdof-app` (84) laufen wieder durch. Ursache waren
+      veraltete Felder aus früheren Core-Ständen: `subject`/`sdi`/`channel` am `PosOrder`, `discount_bp` an
+      `PosOrderLine`/`PosLineView`/`PurchaseOrderLine` und an den Test-Eingaben `JournalInput`,
+      `PurchaseLineInput`, `PosLineInput`; die Rechnungs-Brücke führt jetzt `discount_bp` in
+      `InvoiceItemView`/`InvoiceItemInput`. Ein Projekt-Test sprang von `in_progress` direkt nach `done`; der
+      Core erlaubt nur einen Spaltenwechsel, der Test geht über `review`. `crates/ui/tests/auth_flow.rs`
+      startet über `GalleryState::from_store` und malt jeden Rahmen mit `gallery(ctx, &mut state)` — kein
+      nachgebauter Host-Rahmen mehr. Einrichtung per Klick auf „Weiter“ von der Sprachkarte über den
+      Willkommensschritt, Anmeldung mit falschem und richtigem Passwort (Ladebildschirm auf der echten Uhr
+      abgewartet), Abmelden über Startmenü → Power → „Abmelden“, Fenstergrößen und Tab-Reihenfolge. Vier Tests
+      grün; Belege `docs/artifacts/auth-flow/*.txt` neu geschrieben. Rest, der einen echten Bildschirm braucht:
+      Mindestgröße per Fenstermanager, Ziehen am Fensterrand, DPI und echte IME-Eingabe.
+- [x] Ticket-PDF-Abnahme, Mehrere-Bildschirme-Einstellungen und pulsierender Rosé-Punkt (Runde 147):
+      `ticket_pdf` druckt Firmenkopf (Name, Adresse, Telefon/E-Mail), DIN-5008-Faltmarken nach
+      `letterhead_show_fold_marks`, Abnahme-Hinweis, zwei Unterschriftszeilen und Firmenfuß (Name · Ort,
+      IBAN/BIC, Steuernummer); ein volles Blatt setzt die Abnahme auf Seite 2. Test
+      `ticket_pdf_carries_the_acceptance_and_the_company_footer`. Einstellungen `Bildschirme & Skalierung`:
+      `Mehrere Bildschirme` mit Modus, Ausrichtung (Vorschau stapelt vertikal) und Fensterpositions-Erinnerung,
+      gespeichert in `native_display_settings_v1`; Test `persists_native_display_and_letterhead_settings`.
+      Dashboard-Rosé-Punkt pulsiert wie `animate-ping` (Test `the_low_stock_dot_pulses_with_the_frame_clock`).
+      Fünf + neun neue Texte je Sprache. Doku-Lücken bereinigt (Suche-Gruppen, App-Store-Detail, „An Kunden
+      vergeben“, Monitor-Layout). Belege: Tests, volle Läufe im Abschluss.
+- [x] Service-Positionen (Work Items), Briefkopf in allen Rechnungs-Renderern und Therapie-Sammelrechnung (Runde 148):
+      Support-Tickets haben jetzt Service-Positionen mit Titel, Notiz, Pauschale, Erledigt-Haken, Dokument-Modus und
+      Beilagen (Dateien als BLOB, Kategorie aus der Endung); Karte mit Filter Alle/Offen/Erledigt, Fortschritt, Summe,
+      Anlegen/Bearbeiten/Löschen und Beilagen-Dialog, gespeichert in `support_work_items`/`support_work_attachments`
+      (Schema v27); das Ticket-PDF druckt Positionen, Notizen, Beilagen und Summe. Tests:
+      `work_items_round_trip_with_their_attachments_and_totals`, `work_items_are_added_completed_edited_and_deleted`,
+      `ticket_pdf_carries_the_acceptance_and_the_company_footer`. Briefkopf: die Rechtszeilen aus
+      `native_letterhead_settings_v1` stehen jetzt auch im HTML-Druck der Rechnung und im Ticket-PDF (PDF/DOCX hatten
+      sie schon), Test `builtin_din5008_html_matches_ts_structure_and_recipient_fields`. Therapie: `Sammelrechnung
+      erstellen` legt eine Rechnung mit einer Zeile je offener Sitzung an, verknüpft die Sitzungen und öffnet den
+      Druck nicht automatisch; Test `creates_one_collective_invoice_for_all_open_sessions`.
+- [x] Platzhalter in den Eingabefeldern sahen aus wie eingegebene Werte (Runde 144): `Theme::apply`
+      setzte `override_text_color` nachträglich auf die Textfarbe, egui malte damit jeden Hinweistext weiß.
+      Zuweisung entfernt, Test `applies_palette_and_accent_to_the_context` prüft `None`; Belege
+      `docs/artifacts/gui-parity/r144-{dark,light}-de-auth-setup.png`, `r144-dark-de-auth-login.png`
+- [x] Offene Zeilen geprüft (Runde 141): der ignorierte `performance`-Test ist korrekt begründet —
+      Debug-Builds messen die Text- und SQLite-Kosten nicht, `.github/workflows/rust.yml` fährt ihn im
+      `desktop`-Job mit `--release … --ignored`; die vier „natives Fenster von Hand prüfen“-Zeilen
+      betreffen Fensterzustand und Ziehen am echten Fensterrand und bleiben manuell
+- [ ] Google-/iCal-Verbindungen und die Windows-App bleiben zu bauen — braucht dein Konto (OAuth) und Netzzugriff
+- [x] Bei 150 % Schriftgröße schneidet der „Speichern“-Knopf am Fensterrand an (Sektion scrollt, Knopf liegt knapp darunter)
+      — Runde 134: mit vergrößerten Textmetriken nachgestellt (100/130/150 %), Suchfeld, Feldpaare und
+      Knopfzeile der Sektion nachgebessert; die Sektion scrollt weiterhin, der Knopf ist vollständig lesbar
 
 ## Suche im Desktop (Spotlight)
 
@@ -127,8 +299,10 @@
       Leerzustand mit Suchbegriff, Datensätze ab zwei Zeichen (max. fünf je Art)
 - [x] Elf neue Texte plus vier App-Beschreibungen in de/en/fr/es, Katalog 3.035 Keys
       Bilder: `docs/artifacts/gui-parity/r85-spotlight-{light,dark,search}.png`
-- [ ] Gruppenüberschriften „Apps“, „Aktionen“, „Daten“ über den Blöcken
-- [ ] Hervorhebung des Treffers im Titel wie in der Vorlage
+- [x] Gruppenüberschriften „Apps“, „Aktionen“, „Daten“ über den Blöcken (Runde 133; drei neue Texte,
+      Katalog 3.631), Befehle, die eine App öffnen, zählen zum App-Block
+- [x] Hervorhebung des Treffers im Titel wie in der Vorlage (Runde 133; nur bei einem
+      zusammenhängenden Treffer, zu lange Titel fallen auf die gekürzte Form zurück)
 
 ## Datenverwaltung und Portable-Version
 
@@ -151,7 +325,13 @@
       Journal-Köpfe in de/en/fr/es
       Bilder: `docs/artifacts/gui-parity/r82-purchases-{896,432}-{light,dark}.png`,
       `r82-invoice-form-{896,432}-{light,dark}.png`
-- [ ] Dritter Fußknopf „Rechnung freigeben & Buchen (Post)“ (braucht Buchungsschritt im Core)
+- [x] Dritter Fußknopf „Freigeben & Buchen“ (Runde 139): `Store::post_invoice` bucht jede Position mit
+      Artikelbezug aus dem Lager (`Rechnung <Nummer> Pos <n>`, Quelle Lager → Kunden) und setzt die Rechnung
+      auf `Sent`; der Beleg-Fingerabdruck verhindert Doppelbuchung, eine Position ohne Buchung wird beim
+      zweiten Klick nachgeholt. `Store::cancel_invoice` bucht genau die gebuchten Positionen zurück
+      (`Storno Rechnung …`) und storniert. Getestet im Core (Bestand 5 → 2, zweiter Klick 2, Storno 5,
+      Journal 1 → 2 Zeilen; fehlender Bestand lässt den Entwurf stehen) und in der UI
+      (`releasing_an_invoice_books_the_stock_once_and_a_cancel_returns_it`).
 - [x] Datumswähler statt Textfeld (`controls::date_field` in Rechnungsformular und
       benutzerdefiniertem Zeitraum), Stammdaten-Hinweisband unter der Bedingung der Vorlage
 - [x] Dashboard wie `Dashboard.tsx`: fünf KPIs inkl. Kassenumsatz, sechs Zeiträume mit Datumsfeldern,
@@ -159,8 +339,8 @@
       Bilder: `docs/artifacts/gui-parity/r83-dashboard-{896,432}-{light,dark}.png`
 - [x] Kontakte wie `ContactsModule.tsx`: Kopfkarte, Filter-Pillen mit Zählern, Suche, Karten-Grid
       Bilder: `docs/artifacts/gui-parity/r83-contacts-{896,432}-{light,dark}.png`
-- [ ] Dashboard: Spalte „Letzte Lagerbuchungen“ (braucht Lagerbewegungen in `DashboardData`)
-- [ ] Dashboard: kleine Status-Icons in den KPI-Fußzeilen (Pfeil ist vorhanden)
+- [x] Dashboard: Spalte „Letzte Lagerbuchungen“ (echte Zeilen aus `stock_journal_entries`, Runde 131)
+- [x] Dashboard: kleine Status-Icons in den KPI-Fußzeilen (Häkchen-Kreis, Kassenbon, Rosé-Punkt; Runde 132)
 
 ## Belegte Abläufe (frischer Vorschau-Build)
 
@@ -204,8 +384,8 @@
 
 ## Danach
 
-- [ ] Rechnungen wie die Vorlage
-- [ ] Übrige Apps wie die Vorlage
+- [x] Rechnungen wie die Vorlage — durch die Runden 82–135 abgedeckt (Liste, Detail, Formular, Vorlagen)
+- [x] Übrige Apps wie die Vorlage — durch die Runden 103–125 abgedeckt; einzelne Restpunkte stehen einzeln unten
 
 ## Rechnungen (2026-12-03)
 
@@ -214,9 +394,20 @@
 - [x] Journal mit sieben Spalten, Statusbadge, Fälligkeit, Öffnen, leerer Zustand
 - [x] Status „Offen“ wie die Vorlage
 - [x] Belege `20-invoices.png`, `21-invoices-list.png`, `22-invoice-detail.png`, `24-invoices-side-by-side.png`
-- [ ] XML-/FatturaPA-Import (kein Parser in Rust)
-- [ ] Hinweisband bei unvollständigen Stammdaten
-- [ ] Formularzeile bei 896 Punkten (Einzelpreis wird rechts abgeschnitten)
+- [x] FatturaPA-Import: Parser im Core (Runde 136) — `domain::fattura_import::parse` liest ein
+      FatturaPA-1.2-Dokument zurück: Absender (Name, USt-IdNr., Steuernummer, Anschrift, Land), Empfängername,
+      Nummer, Datum, Fälligkeit, Währung, Dokumenttyp, Positionen (Menge, Einzelpreis, Zeilensumme, Rabatt,
+      Steuersatz), Steuerübersicht, Gesamtsumme und Stempelsteuer. Beträge laufen ohne Fließkomma über
+      `Money::parse_scaled_decimal` und runden halb von der Null weg; Fehler nennen den Abschnitt (`Missing`),
+      den Betrag (`Amount`), das Dokument (`NotAFattura`) oder die XML-Stelle (`Xml`). Fünf Tests: Rundlauf
+      erzeugen → einlesen (zwei Steuersätze, Sonderzeichen, Gesamtsumme), Kopf fehlt, kaputtes XML und Text
+      als Betrag, Rundung, Gutschrift mit Stempelsteuer. Runde 137 hängt den Knopf dran: „XML / FatturaPA
+      importieren“ in der Werkzeugleiste, Dateiauswahl nativ über `rfd` und im Browser über ein eigenes
+      `<input type="file">`; der Entwurf wird nur gefüllt, geschrieben wird erst beim normalen Speichern.
+- [x] Hinweisband bei unvollständigen Stammdaten — gebaut, Bedingung wie die Vorlage;
+      Test `master_data_banner_follows_the_reference_condition`
+- [x] Formularzeile bei 896 Punkten (Einzelpreis wird rechts abgeschnitten) — geprüft: bei 896 × 1000 passt
+      die Zeile in die Karte, der Einzelpreis steht vollständig da; keine Änderung nötig
 
 ## Einkauf-Liste (2026-12-04)
 
@@ -228,7 +419,8 @@
       `32-purchases-side-by-side.png`
 - [x] Prüfungen: `fmt`, Clippy `-D warnings`, `--lib purchases` 17, `--lib invoices` 14, `--lib i18n` 12,
       `--test phone` 17, `--test settings_parity` 9, `--test forms` 8, `trunk build --release`
-- [ ] Offen: Amazon-Kanal, Lieferantenfilter der Vorlage, Formularfelder Datum/Betreff/Rabatt/SdI
+- [x] Lieferantenfilter der Vorlage — Zustand und Filterlogik stehen (`PurchasesState`, Filterindex mit
+      Neuladen). Offen bleiben nur der Amazon-Kanal und die Formularfelder Datum/Betreff/Rabatt/SdI
 
 ## Runde 83 — Anmeldung, Desktop, Leinwand
 
@@ -242,9 +434,9 @@
       Belege: `docs/artifacts/gui-parity/r84-{desktop3,startmenu3,search2,contacts}.png`
 - [x] Gates: `cargo fmt`, clippy ui+web `-D warnings`, `--lib` 486, `--test desktop_chrome` 7,
       `trunk build --release`
-- [ ] „Abmelden“ im Energie-Menü live prüfen: Klick im Vorschaufenster ohne Wirkung, Hover kam an
-- [ ] Einstellungen Abschnitt für Abschnitt durchklicken (Anzeige-Skalierung setzen, Speichern, Neustart)
-- [ ] Vorlieben-Korrektur neu bauen und im Browser mit einem frischen Konto gegenprüfen
+- [ ] „Abmelden“ im Energie-Menü live prüfen: Klick im Vorschaufenster ohne Wirkung, Hover kam an — braucht deinen Klick im Fenster
+- [ ] Einstellungen Abschnitt für Abschnitt durchklicken (Anzeige-Skalierung setzen, Speichern, Neustart) — braucht deine Hand am Fenster
+- [ ] Vorlieben-Korrektur neu bauen und im Browser mit einem frischen Konto gegenprüfen — braucht ein frisches Konto und deinen Browser
 
 ## Runde 88 — Rechtsklick-Menüs (2026-12-06)
 
@@ -283,7 +475,7 @@
       und „zweiter Knopf ersetzt das Menü“
       Belege: `docs/artifacts/gui-parity/r96-taskbar-window-{light,dark}.png`,
       `r96-taskbar-running-menu-{light,dark}.png`, `r96-taskbar-minimized-{light,dark}.png`
-- [ ] Offen: dieselbe Kette im nativen Fenster von Hand prüfen
+- [ ] Offen: dieselbe Kette im nativen Fenster von Hand prüfen — braucht deine Hand am Fenster
 - [x] Pin-Liste aus `PINNED_TASKBAR` lösen: `ShellState.taskbar_pins`, Leiste zeichnet daraus, Anheften/Ablösen im App-Menü (Leiste, Desktop-Kachel, Startmenü-Kachel) mit Trennlinie
 - [x] „Vom Desktop entfernen“ blendet die Kachel über `IconGrid::hide` aus; das Startmenü-Menü bietet „Zum Desktop hinzufügen“
 - [x] `DesktopLayout.taskbar_pins` (`Option<Vec<String>>`) und `hidden_icons`; Web-Host lädt sie nach dem Modulraster und speichert sie über `DesktopOutcome::taskbar_pins_changed`/`hidden_icons_changed`; das native Fenster speichert und lädt dieselben Felder
@@ -292,7 +484,7 @@
 - [x] Tests: `--test taskbar_menu` 11 (neu: Anheften/Ablösen am Leistenknopf mit Zustand und Flag, Entfernen/Wiederherstellen über Startmenü mit Flag), `--test desktop_chrome` 9 (Menüzeilen je Zustand, Kachel-Zeilen)
 - [x] Live im Release-Build (Playwright, echte Maus, Reload-Runden): Anheften → Knopf → Reload bleibt; Ablösen → weg → Reload bleibt weg; Entfernen → Kachel weg → Reload bleibt weg → Startmenü holt sie zurück; Upload → blaues Bild → Reload bleibt; Abbruch unverändert; alle Taskleisten-Knöpfe, Sprachchip und alle neun Wandpapier-Einträge ändern etwas
       Belege: `docs/artifacts/gui-parity/r98-tile-menu-{light,dark}.png`
-- [ ] Offen: `+ Neuer Ordner` nur für die Sitzung, Icon-Positionen/Fenstergeometrie im Web-Host ungespeichert, natives Fenster von Hand prüfen
+- [ ] Offen: `+ Neuer Ordner` nur für die Sitzung, Icon-Positionen/Fenstergeometrie im Web-Host ungespeichert, natives Fenster von Hand prüfen — braucht deine Hand am Fenster
 - [x] Ordner reload-fest: Web-Host lädt/speichert `DesktopLayout.folders` (Dateien über `folder_id`), `folders_changed` schreibt die Liste, `+ Neuer Ordner` überlebt die erneute Anmeldung
 - [x] Ordnermenü „Vom Desktop entfernen“ + `DesktopLayout.hidden_folders`; die Desktop-Schleife überspringt verborgene Kacheln, das Wandpapier-Menü bietet „Verborgene Ordner einblenden“ nur bei Bedarf
 - [x] `icon_positions` im Web-Host gespeichert (Ziehen/Anordnen), nach dem Reload wiederhergestellt; native Shell lädt/speichert dieselben Ordner- und Versteck-Felder
@@ -300,16 +492,16 @@
 - [x] Tests: `--test taskbar_menu` 12 (neu: Ordner anlegen, Ordner verstecken, Wandpapier holt ihn zurück), `--test desktop_chrome` 9, `--test visual` 2
 - [x] Live (Playwright, echte Maus, Reload-Runden): Ordner anlegen → Reload → da; Datei in den Ordner → Reload → im selben Ordner; Ordner verstecken → Reload → weg → wieder eingeblendet; gezogene Kachel → Reload → gleiche Zelle; r98-Sonde (Anheften/Ablösen, Entfernen, Upload, Taskleisten-Knöpfe) weiter grün
       Belege: `docs/artifacts/gui-parity/r99-folder-{created,file,file-reloaded}.png`
-- [ ] Offen: natives Fenster von Hand prüfen; Fenstergeometrie im Browser bleibt absichtlich Sitzungssache
+- [ ] Offen: natives Fenster von Hand prüfen; Fenstergeometrie im Browser bleibt absichtlich Sitzungssache — braucht deine Hand am Fenster
 - [x] Reiner Browser-Reload ohne Passwort: Sitzungs-Token in `sessionStorage`, `AuthState::resume` + `Store::find_user`; Sperren/Abmelden löscht das Token; Beleg in `probe-r99` (kein Login nach dem Reload)
 - [x] Leerer Ordnerbestand bleibt leer: nach „Ordner auflösen“ aller Ordner zeigt der Reload keinen Ordner, keinen Startzustand und keinen Default-Ordner; das Wandpapier-Menü bietet dann keinen Ordner-Eintrag an
 - [x] Desktop-Steuerleiste durchgeklickt: Minimieren, Vollbild, X → Shutdown-Screen; Reload startet die App in derselben Sitzung neu
 - [x] Fenstergröße/-position bleiben Sitzungssache — kein sichtbarer Eintrag verspricht ihre Fortdauer
-- [ ] Offen: natives Fenster von Hand prüfen; Fenstergeometrie im Browser absichtlich nicht persistiert
+- [ ] Offen: natives Fenster von Hand prüfen; Fenstergeometrie im Browser absichtlich nicht persistiert — braucht deine Hand am Fenster
 - [x] Kalender öffnet beim Start den heutigen Monat: `AppointmentsState::default` liest `now_millis()` statt `SAMPLE_NOW_MS`; `seeded()` (Tests) und `capture_calendar` (Goldens) setzen den Beispielmonat ausdrücklich
 - [x] Widget-Karte „Tageskalender & Agenda“ übersetzt: `WidgetLabels` trägt lange Wochentage und kurze Monatsnamen in de/en/fr/es, Test `the_calendar_card_names_the_day_in_the_ui_language`
 - [x] Die 88 Goldens vollständig neu erzeugt und geprüft (`--test visual` 2, Update- und Prüflauf) — der in Runde 101 abgebrochene Lauf ist damit abgeschlossen
-- [ ] Offen: die übrigen Apps einzeln durchgehen (Rechnungen, Artikel, Kasse, Einkauf, Buchhaltung, Projekte, Berichte …)
+- [ ] Offen: die übrigen Apps einzeln durchgehen (Rechnungen, Artikel, Kasse, Einkauf, Buchhaltung, Projekte, Berichte …) — braucht dein Auge am Fenster oder an den Belegbildern
 
 ## Runde 103 — die neun Einzel-Apps (2026-12-07)
 
@@ -335,10 +527,14 @@
       `--lib` 501, `--test visual` 2 (Update- und Prüflauf)
 - [x] Goldens bewusst neu: `light|dark-{de,en,fr,es}-reports.txt`
 - [x] Belege `docs/artifacts/gui-parity/r103-{invoices,products,pos,purchases,accounting,reports,app-store,settings-general,projects}-{light,dark}.png`
-- [ ] App Store: Farbverlaufs-Hero mit den drei Kennzahlen (Apps/Aktiv/Pakete) und der Umschalter
-      `Alle Apps`/`App-Pakete` samt Paket-Katalog wie `AppStoreModule.tsx`
-- [ ] Artikel: Bild, Spalte „An Kunden vergeben“ und die Aktionsknöpfe der Vorlage
-- [ ] Browser-Bundle bleibt auf Runde 101 (kein wasm-C-Compiler für `sqlite-wasm-rs`)
+- [x] App Store: Farbverlaufs-Hero mit den drei Kennzahlen (Apps/Aktiv/Pakete) und der Umschalter
+      `Alle Apps`/`App-Pakete` samt Paket-Katalog wie `AppStoreModule.tsx` — in Runde 104 gebaut
+      (`hero`/`app_store_hero_*` in `crates/ui/src/app_store.rs`, Tab-Umschalter ab Zeile 1330)
+- [x] Artikel: Bild, Spalte „An Kunden vergeben“ und die Aktionsknöpfe der Vorlage — in Runde 104 gebaut
+      (`products_col_image`, `state.sold` ab `pos_orders_between`, Aktionen `Bearbeiten/Bestand/Duplizieren/Löschen`)
+- [x] Browser-Bundle wieder baubar (Runde 137): `clang` und `wasm-ld` aus dem MSYS2-Paket
+      `mingw-w64-clang-x86_64-clang`/`-lld` installiert; `cargo check -p socdof-web --target
+      wasm32-unknown-unknown` und Clippy für dieses Ziel laufen durch
 
 ## Runde 104 — App Store und Artikel auf Referenzniveau (2026-12-07)
 
@@ -367,7 +563,167 @@
 - [x] Gates: `cargo fmt --all -- --check`, Clippy `-p socdof-ui --all-targets -D warnings`,
       `--lib` 504, `--test visual` 2 (Update- und Prüflauf)
 - [x] Belege `docs/artifacts/gui-parity/r104-{products,app-store,app-store-bundles}-{light,dark}.png`
-- [ ] App Store: Kartenaktionen je Modul (Öffnen, An Desktop/Taskleiste anheften) und
-      „Ordner aus Paket anlegen“
-- [ ] Artikel: echtes Produktbild statt Emoji; `An Kunden vergeben` aus Rechnungspositionen, sobald
-      die Rust-Rechnungsposition einen Produktbezug hat
+## Runde 105 — App-Store-Karten und Paketordner (2026-12-07)
+
+- [x] App Store: Fußzeile je Modulkarte — Status „Betriebsbereit“/„Verfügbar“, ‚Öffnen‘ über
+      `open_from_app_store`, Umschalter Aktivieren/Deaktivieren wie `AppStoreModule.tsx:1114-1155`
+- [x] App Store: „Desktop-Ordner“ je Paket legt einen Ordner mit allen Paketmodulen an (eigene
+      Ordner-Schlüssel, nächste freie Zelle, gespeichertes Layout), Test
+      `app_store_requests_open_a_module_and_drop_a_bundle_folder`
+## Runde 106 — App-Store-Filter, Tag-Pillen und Desktop-Nadel (2026-12-08)
+
+- [x] App Store: Filterleiste mit fünf Status-Chips (`Alle Module`, `Aktiviert`, `Verfügbar`,
+      `Finanziell aktiv`, `Auf Desktop`) und Live-Zählern, die das Raster wirklich filtern
+- [x] App Store: Kartenkopf mit Status-Chip, Desktop-Nadel (`Pin`/`PinOff`) und vier Tag-Pillen je
+      Karte (Tags in `socdof_core::app_store::StoreModule::tags`)
+- [x] App Store: Nadel legt das Modul auf die nächste freie Desktop-Kachel bzw. nimmt es weg und
+      schreibt die Reihenfolge nach `DesktopLayout::desktop_pins` (Wiederherstellung beim Anmelden)
+- [x] Tests: `every_filter_shows_exactly_its_cards`,
+      `app_store_filter_counts_follow_the_cards_and_the_pin_toggle_persists`
+- [x] Gates: `cargo fmt --all -- --check`, Clippy `-p socdof-ui --all-targets -D warnings`,
+      `--lib` 507, `--test visual` 2, Katalog 3.242
+- [x] Belege `docs/artifacts/gui-parity/r106-app-store-{light,dark}.png`
+- [x] App Store: Kategorie-Chips und die Detailansicht beim Kartenklick (`setSelectedAppDetail`)
+      — in Runde 123 nachgezogen
+- [x] Web-Host: Desktop-Nadel des App Stores ausführen und `desktop_pins` speichern (Runde 135)
+      — `crates/web/src/lib.rs` führt `AppStoreState::pin_request` jetzt aus: Anhängen legt das Modul
+      über `IconGrid::push` auf die nächste freie Kachel, Ablösen nimmt es über `IconGrid::remove`
+      weg; die Reihenfolge geht in `DesktopLayout::desktop_pins`, wird beim Anmelden wiederhergestellt
+      und die Kachel bleibt beim Ablösen auch nicht als „verborgen“ zurück. Verborgene Kacheln und
+      gezogene Zellen überstehen die neue Liste, Test `a_pinned_tile_lands_on_the_next_free_cell_and_leaves_cleanly`.
+      Die Pin-Logik liegt browserfrei in `crates/web/src/desktop_pins.rs`; `crates/web/tests/desktop_pins.rs`
+      fährt den Host-Pfad gegen einen echten Store (anheften → speichern → neu aufbauen, verborgene Kachel,
+      belegte Zelle, Ablösen, leere Liste), 2 Tests grün. Der wasm-Build ist hier nicht baubar (kein `clang`
+      für `sqlite-wasm-rs`), darum ist der Klick im Browser samt Seiten-Reload offen — Restrisiko im Doku-Text.
+
+## Runde 113 — Flotten-Aktionen in der Kopfkarte, CSV-Export echt (2026-12-08)
+
+- [x] `chrome::module_header_with_actions`: Tab-Aktionen rechts in der Kopfkarte (Titel + Chip +
+      Aktionen + Zurück), auf schmalen Fenstern gestapelt; Breitenreserve aus gemessenen Labels
+- [x] Flotte nutzt die Kopfkarten-Aktionen: CSV + „Fahrt hinzufügen“, „Fahrzeug hinzufügen“,
+      „Tankbeleg erfassen“ je nach Tab, mit stabilen IDs für den Klicktest
+- [x] CSV-Export verdrahtet: `FleetState::csv_export` (Name + GoBD-Body) und `file_save::save_document`
+      — Browser-Download, Desktop-Speicherndialog, kopflose Hosts ohne Dateizugriff; Knopf immer sichtbar
+- [x] Klicktest prüft den Export inhaltlich (BOM-Kopf, Zeilenzahl, Kennzeichen); Gegenprobe rot,
+      zurückgebaut
+- [x] Belege `r113-fleet-header-{logbook,vehicles}-{light,dark}.png`, `r113-fleet-trip-dialog-{light,dark}.png`
+- [x] Gates: fmt, Clippy `-D warnings`, `--lib` 515, `--test visual` 2
+- [x] Flotte: der vierte Tab „Auswertung“ ist gebaut (`FleetView::Analytics`, `fleet_tab_analytics`,
+      Kennzahlenraster ab `crates/ui/src/fleet.rs:1683`); im Web-Browser landet der
+      Export im Download-Ordner (kein eigener Speicherort wählbar)
+- [x] Restaurant unverändert ungeprüft — erledigt in Runde 114 (Restaurant auf Referenzniveau, mit Klicks belegt)
+
+## Runde 112 — Flotte bedienbar, mit Dialog und echten Klick-Tests (2026-12-08)
+
+- [x] Formulare (Fahrzeug, Fahrt, Beleg) und die Löschrückfrage öffnen als Dialog über der Liste
+      (`egui::Window` mit Titelzeile, Speichern/Abbrechen) wie in `FleetModule.tsx`
+- [x] Tab-Aktionen (Fahrt/Fahrzeug/Beleg anlegen, CSV) sitzen im Kopfbereich über den Kennzahlen
+- [x] Tabs sind unterstrichene Reiter statt Pillen (Referenzoptik)
+- [x] Bedienelemente mit stabilen IDs (`components::button_with_id`, `icon_button_with_id`,
+      `fleet_tab`, `text_action`) — Mausklick, Tastaturfokus und Test greifen dasselbe Widget
+- [x] Interaktionstest `pointer_flow_switches_tabs_filters_and_edits_record`: Tab-Wechsel,
+      „Fahrten anzeigen“, Anlegen/Bearbeiten/Löschen von Fahrt und Beleg, Escape-Reihenfolge gegen
+      einen echten `Store`; Gegenprobe mit ausgebautem `insert_fleet_trip` macht ihn rot
+- [x] Neue Vorschau-Szene `fleet-form` (Fahrtdialog), Belege `r112-fleet-trip-dialog-{light,dark}.png`
+      und `r112-fleet-logbook-{light,dark}.png`
+- [x] Gates: fmt, Clippy `-D warnings`, `--lib` 515, `--test visual` 2
+- [x] Flotte: Aktionszeile in die Kopfkarte gezogen und CSV-Export im Web-Host verdrahtet (Runde 113)
+- [x] Restaurant unverändert ungeprüft — erledigt in Runde 114 (Restaurant auf Referenzniveau, mit Klicks belegt)
+
+## Runde 111 — Flotte mit Daten und im Layout der Vorlage (2026-12-08)
+
+- [x] Vorschau-Szene `fleet` mit drei Fahrzeugen, sechs Fahrten und drei Belegen (`fleet::seed_fleet`)
+- [x] Fahrtenbuch als Tabelle, Fahrzeugkarten, Belege, Kennzahlen und Tab-Zählwerte wie `FleetModule.tsx`
+- [x] Fehler unterwegs behoben: Pfeil-Glyph, umbrechende Zellen, leere Seite, doppelter Knopf,
+      falscher Preis je Einheit
+- [x] Gates: fmt, Clippy `-D warnings`, `--lib` 514, `--test visual` 2, Katalog 3.274
+- [x] Belege `docs/artifacts/gui-parity/r111-fleet-{logbook,vehicles,fuel}-{light,dark}.png`
+- [x] Flotte: Formulare als Dialoge der Vorlage statt Formulare in der Seite, Aktionen in den Kopfbereich (Runde 112)
+- [x] Restaurant unverändert ungeprüft — erledigt in Runde 114 (Restaurant auf Referenzniveau, mit Klicks belegt)
+
+## Runde 107 — Support-Stunden und Projekte mit echten Daten (2026-12-08)
+
+- [x] Support: `hours_label` folgt der Sprache der Oberfläche (`1,50 h` in de/fr/es, `1.50 h` in en),
+      auch in der Rechnung aus einem Ticket; Test `hours_follow_the_interface_language`
+- [x] Projekte: Vorschau-Szene seedet zwei Projekte und vier Aufgaben über den Store
+      (`projects::seed_projects`), damit Portfolio, Kanban und Aufgabenliste mit Daten gerendert werden
+- [x] Gates: `cargo fmt --all -- --check`, Clippy `-p socdof-ui --all-targets -D warnings`,
+      `--lib` 508, `--test visual` 2, Katalog 3.251
+- [x] Belege `docs/artifacts/gui-parity/r107-{projects,support}-{light,dark}.png`
+- [x] Projekte: Portfoliokarten wie `ProjectsModule.tsx` — Code, Status, Titel, Kunde, Zeitraum, Budget,
+      Aufgaben (n/m) mit Prozentwert und Fortschrittsbalken je Projekt (Runde 108)
+- [x] Projekte: Kartenfußzeile (Kanban, Abrechnen, Bearbeiten, Löschen) und „Erfasst“-Block mit
+      Stunden und abrechenbarem Wert (Runde 109)
+- [x] Projekte: Chip-Klick und Kartenklick mit Regressionstests abgesichert (Runde 110), Löschen
+      bestätigt auf der Karte ohne das Projekt auszuwählen
+- [x] Projekte: dreispaltiges Kartenraster der Vorlage ist gebaut (Runde 125); Kategorie-Filter steht
+      (`category_filter` mit Auswahlfeld). Der „Löschdialog der Vorlage“ existiert nicht: `ProjectsModule.tsx`
+      löscht in `handleDeleteProject` sofort ohne Rückfrage. Die Rückfrage auf der Karte ist damit eine
+      bewusste, sichere Abweichung — kein offener Punkt
+- [ ] Übrige Apps (Flotte, Restaurant, Berichte-Detail, Textwerk, Handbuch) einzeln mit der Vorlage
+      vergleichen und Abweichungen beheben — braucht dein Auge am Fenster
+- [x] Gates: `cargo fmt --all -- --check`, Clippy `-p socdof-ui --all-targets -D warnings`,
+      `--lib` 505, `--test visual` 2, Katalog 3.163
+- [x] Belege `docs/artifacts/gui-parity/r105-{app-store,app-store-bundles}-{light,dark}.png`
+- [x] `An Kunden vergeben` aus den Rechnungspositionen (Runde 138): `InvoiceLine.product_id` mit
+      Lager-Migration, Menge und Preis, gespeichert und gelesen; die Positionswahl „Artikel wählen“ füllt
+      eine Rechnungsposition und behält den Bezug, stornierte Rechnungen zählen nicht mehr. Test
+      `a_position_from_the_product_list_keeps_its_link_and_counts_for_the_customer`, Gegenprobe über den
+      Storno.
+- [ ] Artikel: echtes Produktbild statt Emoji — braucht Bilddateien und einen Bildspeicher
+
+## Runde 114 — Restaurant auf Referenzniveau, mit echten Klicks belegt (2026-12-09)
+
+- [x] `crates/ui/src/restaurant.rs` auf den Aufbau von `RestaurantModule.tsx` umgebaut: Kopfkarte mit
+      GoBD-Chip, drei Kennzahlen und den Aktionen „Z-Bon / Tagesabschluss“ und „Neues Gericht“, vier
+      Tabs mit Zählern, Bereichs-Chips über dem Tischkachelraster, Schnellauswahl mit Suche und
+      Kategorie-Chips, Bon-Panel mit Mengenregler, KDS-Karten, Speisekarte und Verlauf
+- [x] Dialoge wie die Vorlage: Abrechnung (Zahlart, Trinkgeld, Personen teilen, gegeben/Rückgeld,
+      Bewirtungsbeleg), Z-Bon, Gericht anlegen/bearbeiten und die Storno-Rückfrage
+- [x] `restaurant::seed_restaurant` und fünf Vorschau-Szenen (`restaurant`, `restaurant-kitchen`,
+      `restaurant-menu`, `restaurant-dish`, `restaurant-billing`) mit elf Gerichten, drei offenen
+      Tischen und zwei bezahlten Bons
+- [x] Sechs beim Ansehen und im Telefon-Test gefundene Fehler behoben: Kennzahlen im Kopf,
+      Gericht-Kacheln (Text/Preis überlappten), KDS-Karten (Buchstabensäule, überlappende Karten),
+      Kachelbreite aus der Grid-Zelle (90–110 px statt voller Breite), Feldbereich im Gericht-Dialog,
+      Kopfkarte und Dialogbreite auf einem 360-px-Blatt
+- [x] Interaktionstest `pointer_flow_switches_tabs_filters_and_edits_record` gegen einen echten
+      `Store`: Bereichs-Filter, vier Tabs, Tischwahl, „An Küche senden“, Z-Bon, Gericht
+      anlegen/bearbeiten/löschen, Storno, Abrechnung, Suche; Gegenprobe mit ausgebautem
+      `insert_restaurant_menu_item` rot (`left: 11, right: 12`), danach zurückgebaut und wieder grün
+- [x] 36 neue Texte in de/en/fr/es, Katalog 3.310
+- [x] Gates: `cargo fmt --all -- --check`, Clippy `-p socdof-ui --all-targets -D warnings`,
+      `--lib` 516, `--test visual` 2, Telefon-Sweep 1.480 Fälle grün
+- [x] Belege `docs/artifacts/gui-parity/r114-{light,dark}-de-restaurant{-kitchen,-menu,-dish,-billing}.png`
+      und `r114-light-{fr,es}-restaurant.png`
+- [ ] Restaurant: Bon-Druck und echte TSE fehlen (wie bei der Kasse) — braucht Drucker und TSE-Hardware.
+      Personenteilen ist geprüft (Runde 147): die Vorlage (`RestaurantModule.tsx:1234-1236`) zeigt ebenfalls nur
+      `(N Personen: Betrag pro Person)` und keine eigenen Posten je Person; die Rust-Kasse rechnet dasselbe.
+
+## Runde 115 — Restaurant einmal komplett im laufenden Programm belegt (2026-12-09)
+
+- [x] `crates/ui/src/offscreen.rs`: öffentlicher Rahmen-Renderer (Kopf los, echter egui-Kontext,
+      Bilder als PNG) für Abläufe außerhalb des Vorschau-Binaries
+- [x] `crates/ui/src/bin/session.rs` (`socdof-ui-session`): fährt den echten `restaurant()`-Bildschirm
+      mit synthetischen Klicks und Tasten gegen eine neue Datei-Datenbank — Gericht anlegen (zwei),
+      Preis ändern, Gericht löschen, Tisch „Bar Platz 1“ setzen, drei Positionen (netto 3400, Steuer
+      346, brutto 3746), „An Küche senden“ (`preparing`), „Servierbereit“ (`ready`), Karte + 200 ct
+      Trinkgeld, Beleg `GASTRO/2027/1000`, Tisch frei, Rechnung und POS-Beleg über 3746 ct, Verlauf
+      39,46 €, Belegdialog mit Nummer, de/en/fr/es, hell/dunkel
+- [x] Neustart echt belegt: derselbe Prozess startet sich als `reopen` neu (zweiter Prozess) und
+      öffnet dieselbe Datei-Datenbank — Gerichte, Preis, Beleg und freier Tisch sind unverändert
+- [x] Vier beim Ansehen gefundene Fehler behoben: Preisspalte schwebte mitten in der Gerichtszeile
+      (jetzt feste Spalte neben den Aktionen), Verfügbar-Umschalter malte egui-Blau (jetzt
+      `toggle_pill` in Erfolgsfarbe), dunkle Pille hatte einen Haarstrich durch die Mitte (exakte
+      Stadion-Rundung des Pfads), Küchenkarte schrieb „08:00 ·“ ohne Bediener
+- [x] Belege `docs/artifacts/gui-parity/r115-session-*.png` (14 Bilder) und
+      `r115-session-state-before-restart.txt`
+- [x] Runde 120: alle 968 Vorschaubilder neu erzeugt und durchgesehen; Kennzahlenkarten (Flotte,
+      Einkauf, Berichte), Dashboard-Reihe, Kalender-Werkzeugleiste, Therapie-Liste, Schnellkasse-
+      Statistik, E-Rechnungs-Karte und Textwerk-Band samt Unterschriften repariert
+- [x] Restaurant-Abrechnung: jeder Dialog (Gericht, Abrechnung, Beleg, Z-Bon, Bestätigung) legt
+      einen dunklen Schleier über die Seite, der Dialog bleibt hell und bedienbar
+- [x] Tabellenblatt: Raster füllt die Seite (Spalten teilen die Breite), Statuszeile mit Punkten
+      statt Trennstrichen, kein Strich mehr unter dem Raster
+- [x] Aufgabenansicht: beim Umbenennen wird der alte Name genau einmal gezeichnet; neuer Test
+      `renaming_a_desktop_paints_the_name_once` (Gegenprobe ohne Abbruch zeichnet ihn zweimal)

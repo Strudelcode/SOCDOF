@@ -832,6 +832,7 @@ impl PosState {
             tax_total_override_cents: None,
             subject: None,
             sdi: Default::default(),
+            channel: Default::default(),
             lines: order
                 .lines
                 .iter()
@@ -841,6 +842,7 @@ impl PosState {
                     unit_price: line.unit_price,
                     tax_rate_bp: line.tax_rate_bp,
                     discount_bp: 0,
+                    product_id: line.product_id,
                 })
                 .collect(),
         });
@@ -1537,12 +1539,10 @@ fn register_catalog(
                     if index > 0 && index % columns == 0 {
                         ui.end_row();
                     }
-                    let emoji = product
-                        .image_emoji
-                        .clone()
-                        .unwrap_or_else(|| "•".to_string());
+                    // No icon glyph: the stored emoji has no font glyph, and a monogram repeated
+                    // the first letter of the name ("K Kaffee 1 kg").
                     let label = format!(
-                        "{emoji}  {}\n{}",
+                        "{}\n{}",
                         truncate(&product.name, 16),
                         money("€", product.price)
                     );
@@ -1615,22 +1615,31 @@ fn register_cart(
             let mut plus = false;
             let mut drop = false;
             ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
+            // The description block must not eat the whole row: a bare `vertical` takes every
+            // remaining point, which pushed the right-aligned total onto a second line and left the
+            // minus and plus buttons of the next position under the quantity.
+            ui.horizontal(|ui| {
                 minus = button(ui, theme, focus, "−", ButtonVariant::Ghost).activated;
                 ui.label(format!("{}×", milli_text(line.quantity_milli)));
                 plus = button(ui, theme, focus, "+", ButtonVariant::Ghost).activated;
-                ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new(truncate(&line.description, 24))
-                            .strong()
-                            .size(FONT_SMALL),
-                    );
-                    ui.label(
-                        RichText::new(money("€", line.unit_price))
-                            .size(FONT_SMALL)
-                            .color(theme.palette.text_muted),
-                    );
-                });
+                let reserved = 96.0;
+                let name_width = (ui.available_width() - reserved).max(48.0);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(name_width, 36.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.label(
+                            RichText::new(truncate(&line.description, 24))
+                                .strong()
+                                .size(FONT_SMALL),
+                        );
+                        ui.label(
+                            RichText::new(money("€", line.unit_price))
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                        );
+                    },
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     drop = button(ui, theme, focus, "×", ButtonVariant::Ghost).activated;
                     ui.label(RichText::new(money("€", line.gross())).strong());
@@ -1657,11 +1666,18 @@ fn register_cart(
                 .unwrap_or_else(|| contact.id.to_string())
         }));
         let labels: Vec<&str> = names.iter().map(String::as_str).collect();
-        ui.horizontal_wrapped(|ui| {
-            ui.label(
-                RichText::new(texts.get("pos_customer"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
+        ui.horizontal(|ui| {
+            // The select keeps its 220 px; on a 360 px panel a fixed 104 px label pushed the
+            // control 12 px past the card edge. The label shrinks first.
+            let label_width = (ui.available_width() - 236.0).clamp(56.0, 104.0);
+            ui.add_sized(
+                [label_width, 18.0],
+                egui::Label::new(
+                    RichText::new(texts.get("pos_customer"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                )
+                .truncate(true),
             );
             select(
                 ui,
@@ -1689,11 +1705,18 @@ fn register_cart(
             .map(|method| texts.get(payment_key(*method)).to_string())
             .collect();
         let labels: Vec<&str> = names.iter().map(String::as_str).collect();
-        ui.horizontal_wrapped(|ui| {
-            ui.label(
-                RichText::new(texts.get("pos_payment"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
+        ui.horizontal(|ui| {
+            // The select keeps its 220 px; on a 360 px panel a fixed 104 px label pushed the
+            // control 12 px past the card edge. The label shrinks first.
+            let label_width = (ui.available_width() - 236.0).clamp(56.0, 104.0);
+            ui.add_sized(
+                [label_width, 18.0],
+                egui::Label::new(
+                    RichText::new(texts.get("pos_payment"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                )
+                .truncate(true),
             );
             select(
                 ui,

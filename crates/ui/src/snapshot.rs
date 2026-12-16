@@ -743,6 +743,9 @@ fn capture_app_store(language: Language, appearance: Appearance) -> Vec<String> 
     let mut state = AppStoreState::new();
     state.refresh(&store).expect("load catalogue");
 
+    // The desktop filter counts the tiles of the account's start table, so the scene shows the
+    // same numbers a signed-in business desktop would show.
+    let on_desktop = crate::gallery::pinned_desktop(crate::auth::SetupAccountType::Business);
     let mut output = None;
     for _ in 0..2 {
         let input = RawInput {
@@ -758,7 +761,7 @@ fn capture_app_store(language: Language, appearance: Appearance) -> Vec<String> 
                 &mut focus,
                 crate::chrome::app_chrome("app-store"),
                 |focus| {
-                    app_store(ctx, &theme, &texts, focus, &mut state, &store);
+                    app_store(ctx, &theme, &texts, focus, &mut state, &store, &on_desktop);
                 },
             );
         }));

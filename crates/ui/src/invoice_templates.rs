@@ -1052,9 +1052,10 @@ fn editor(
         texts.get("invoices_template_tax_hint"),
         None,
     );
-    ui.horizontal(|ui| {
+    // Equal columns: the first `text_field` of a plain row took the whole width.
+    ui.columns(2, |columns| {
         text_field(
-            ui,
+            &mut columns[0],
             theme,
             focus,
             &mut state.draft.primary_color,
@@ -1064,7 +1065,7 @@ fn editor(
         );
         let before_due = state.due_days_input.clone();
         text_field(
-            ui,
+            &mut columns[1],
             theme,
             focus,
             &mut state.due_days_input,

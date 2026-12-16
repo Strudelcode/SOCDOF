@@ -240,6 +240,26 @@ pub fn set_task_status(
             "Unbekannter Aufgabenstatus: {status}"
         )));
     }
+    // The reference moves a task one column at a time; read the stored status first so a jump is
+    // rejected before anything is written.
+    let current: Option<String> = conn
+        .query_row(
+            "SELECT status FROM project_tasks WHERE id = ?1 AND project_id = ?2",
+            params![task_id.to_string(), project_id.to_string()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(current) = current else {
+        return Err(CoreError::NotFound(task_id.to_string()));
+    };
+    if current == status {
+        return Ok(());
+    }
+    if !crate::domain::project::allowed_task_transition(&current, status) {
+        return Err(CoreError::Validation(format!(
+            "Ungueltiger Aufgaben-Uebergang: {current} -> {status}"
+        )));
+    }
     let changed = conn.execute(
         "UPDATE project_tasks SET status = ?3 WHERE id = ?1 AND project_id = ?2",
         params![task_id.to_string(), project_id.to_string(), status],
