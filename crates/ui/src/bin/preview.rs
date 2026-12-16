@@ -127,6 +127,16 @@ enum Scene {
     RestaurantBilling,
     Therapie,
     TherapieList,
+    /// Practice dashboard (round 149), at the desktop viewport.
+    TherapieOverview,
+    /// Appointments tab (round 149), at the desktop viewport.
+    TherapieAppointments,
+    /// Practice dashboard at the compact 432 × 771 phone viewport.
+    TherapieOverviewCompact,
+    /// Appointments tab at the compact 432 × 771 phone viewport.
+    TherapieAppointmentsCompact,
+    /// Calendar with the mobile quick-create bottom sheet (round 150) at 432 × 771.
+    CalendarQuickSheetCompact,
     AuthLogin,
     AuthLoginOther,
     AuthLoginLocked,
@@ -245,6 +255,11 @@ impl Scene {
             Scene::RestaurantBilling => "restaurant-billing".to_string(),
             Scene::Therapie => "therapy".to_string(),
             Scene::TherapieList => "therapy-list".to_string(),
+            Scene::TherapieOverview => "therapy-overview".to_string(),
+            Scene::TherapieAppointments => "therapy-appointments".to_string(),
+            Scene::TherapieOverviewCompact => "therapy-overview-compact".to_string(),
+            Scene::TherapieAppointmentsCompact => "therapy-appointments-compact".to_string(),
+            Scene::CalendarQuickSheetCompact => "calendar-quick-sheet-compact".to_string(),
             Scene::ProductsForm => "products-form".to_string(),
             Scene::ProductsLink => "products-link".to_string(),
             Scene::AuthLogin => "auth-login".to_string(),
@@ -360,6 +375,11 @@ impl Scene {
             Scene::RestaurantBilling => "Restaurant · Billing dialog".to_string(),
             Scene::Therapie => "Therapy · Client detail".to_string(),
             Scene::TherapieList => "Therapy · Clients".to_string(),
+            Scene::TherapieOverview => "Therapy · Overview".to_string(),
+            Scene::TherapieAppointments => "Therapy · Appointments".to_string(),
+            Scene::TherapieOverviewCompact => "Therapy · Overview (compact)".to_string(),
+            Scene::TherapieAppointmentsCompact => "Therapy · Appointments (compact)".to_string(),
+            Scene::CalendarQuickSheetCompact => "Calendar · Quick add (compact)".to_string(),
             Scene::AuthLogin => "Login".to_string(),
             Scene::AuthLoginOther => "Login · other account".to_string(),
             Scene::AuthLoginLocked => "Login · lockout countdown".to_string(),
@@ -445,7 +465,10 @@ impl Scene {
             }
             Scene::DesktopFoldersCompact
             | Scene::DesktopFolderFilesCompact
-            | Scene::DesktopTaskViewCompact => (COMPACT_WIDTH, COMPACT_HEIGHT),
+            | Scene::DesktopTaskViewCompact
+            | Scene::TherapieOverviewCompact
+            | Scene::TherapieAppointmentsCompact
+            | Scene::CalendarQuickSheetCompact => (COMPACT_WIDTH, COMPACT_HEIGHT),
             _ => (1180.0, 1500.0),
         }
     }
@@ -1242,6 +1265,23 @@ impl Scene {
                 }
                 state.therapie_open = true;
             }
+            Scene::TherapieOverview | Scene::TherapieOverviewCompact => {
+                let _ = state.therapie.reset_for_open(&state.store);
+                state.therapie_open = true;
+            }
+            Scene::TherapieAppointments | Scene::TherapieAppointmentsCompact => {
+                let _ = state.therapie.reset_for_open(&state.store);
+                let _ = state.therapie.open_appointments(&state.store);
+                state.therapie_open = true;
+            }
+            Scene::CalendarQuickSheetCompact => {
+                state.appointments_open = true;
+                state.appointments.screen = socdof_ui::appointments::AppointmentsDetail::Calendar;
+                let _ = state.appointments.refresh(&state.store);
+                state
+                    .appointments
+                    .start_quick_sheet(socdof_ui::appointments::SAMPLE_NOW_MS);
+            }
             Scene::AuthLogin => {
                 state.auth.show_login();
                 state.auth_open = true;
@@ -1577,6 +1617,7 @@ fn scenes() -> Vec<Scene> {
         Scene::CalendarWeek,
         Scene::CalendarWorkWeek,
         Scene::CalendarForm,
+        Scene::CalendarQuickSheetCompact,
         Scene::Users,
         Scene::UserDetail,
         Scene::Editor,
@@ -1604,6 +1645,10 @@ fn scenes() -> Vec<Scene> {
         Scene::RestaurantBilling,
         Scene::Therapie,
         Scene::TherapieList,
+        Scene::TherapieOverview,
+        Scene::TherapieAppointments,
+        Scene::TherapieOverviewCompact,
+        Scene::TherapieAppointmentsCompact,
         Scene::AuthLogin,
         Scene::AuthLoginOther,
         Scene::AuthLoginLocked,

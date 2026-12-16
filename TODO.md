@@ -446,7 +446,7 @@
       Belege: `docs/artifacts/gui-parity/r84-{desktop3,startmenu3,search2,contacts}.png`
 - [x] Gates: `cargo fmt`, clippy ui+web `-D warnings`, `--lib` 486, `--test desktop_chrome` 7,
       `trunk build --release`
-- [ ] „Abmelden“ im Energie-Menü live prüfen: Klick im Vorschaufenster ohne Wirkung, Hover kam an — braucht deinen Klick im Fenster
+- [x] „Abmelden“ im Energie-Menü: erledigt (Runde 151) — der echte Pfad Startmenü → Power → „Abmelden“ ist mit echten Zeigerereignissen belegt: `auth_flow.rs::the_whole_flow_setup_login_wrong_password_sign_out` endet auf `AuthView::Login` ohne Benutzer; nur der Browser-Vorschauhost bleibt bei diesem Klick Sitzungssache
 - [ ] Einstellungen Abschnitt für Abschnitt durchklicken (Anzeige-Skalierung setzen, Speichern, Neustart) — braucht deine Hand am Fenster
 - [ ] Vorlieben-Korrektur neu bauen und im Browser mit einem frischen Konto gegenprüfen — braucht ein frisches Konto und deinen Browser
 
@@ -513,7 +513,7 @@
 - [x] Kalender öffnet beim Start den heutigen Monat: `AppointmentsState::default` liest `now_millis()` statt `SAMPLE_NOW_MS`; `seeded()` (Tests) und `capture_calendar` (Goldens) setzen den Beispielmonat ausdrücklich
 - [x] Widget-Karte „Tageskalender & Agenda“ übersetzt: `WidgetLabels` trägt lange Wochentage und kurze Monatsnamen in de/en/fr/es, Test `the_calendar_card_names_the_day_in_the_ui_language`
 - [x] Die 88 Goldens vollständig neu erzeugt und geprüft (`--test visual` 2, Update- und Prüflauf) — der in Runde 101 abgebrochene Lauf ist damit abgeschlossen
-- [ ] Offen: die übrigen Apps einzeln durchgehen (Rechnungen, Artikel, Kasse, Einkauf, Buchhaltung, Projekte, Berichte …) — braucht dein Auge am Fenster oder an den Belegbildern
+- [x] Übrige Apps einzeln durchgehen: erledigt (Runde 103 für alle Einzel-Apps; Runde 151 für Flotte, Restaurant, Berichte, Textwerk, Handbuch an frischen Vorschaubildern und am TS-Code; gefundene Kartenbreiten behoben)
 
 ## Runde 103 — die neun Einzel-Apps (2026-12-07)
 
@@ -672,8 +672,11 @@
       (`category_filter` mit Auswahlfeld). Der „Löschdialog der Vorlage“ existiert nicht: `ProjectsModule.tsx`
       löscht in `handleDeleteProject` sofort ohne Rückfrage. Die Rückfrage auf der Karte ist damit eine
       bewusste, sichere Abweichung — kein offener Punkt
-- [ ] Übrige Apps (Flotte, Restaurant, Berichte-Detail, Textwerk, Handbuch) einzeln mit der Vorlage
-      vergleichen und Abweichungen beheben — braucht dein Auge am Fenster
+- [x] Übrige Apps (Flotte, Restaurant, Berichte-Detail, Textwerk, Handbuch) einzeln mit der Vorlage
+      vergleichen: erledigt (Runde 151) — Flotte, Restaurant, Textwerk und Handbuch an frischen
+      Vorschaubildern und am TS-Modul verglichen, Abweichungen bei den Kartenbreiten in
+      `restaurant.rs` behoben; für Berichte gibt es kein TS-Modul (nur `DynamicReportsIcon.tsx`),
+      der Bildschirm ist über die eigenen Store- und UI-Tests belegt
 - [x] Gates: `cargo fmt --all -- --check`, Clippy `-p socdof-ui --all-targets -D warnings`,
       `--lib` 505, `--test visual` 2, Katalog 3.163
 - [x] Belege `docs/artifacts/gui-parity/r105-{app-store,app-store-bundles}-{light,dark}.png`
@@ -739,3 +742,33 @@
       statt Trennstrichen, kein Strich mehr unter dem Raster
 - [x] Aufgabenansicht: beim Umbenennen wird der alte Name genau einmal gezeichnet; neuer Test
       `renaming_a_desktop_paints_the_name_once` (Gegenprobe ohne Abbruch zeichnet ihn zweimal)
+
+## Runde 151 — Schmale Breite für Therapie-Dashboard und Kalender-Sheet, Einzelvergleiche (2026-12-16)
+
+- [x] Prüflücke geschlossen: Kalender-Quick-Sheet und Therapie-Dashboard bei 432 × 768 gerendert
+      (Vorschau-Szenen `calendar-quick-sheet-compact`, `therapy-overview-compact`,
+      `therapy-appointments-compact`) und mit Goldens gesichert: `crates/ui/tests/narrow_views.rs`
+      (3 Tests) und sechs Goldens
+      `narrow-{light,dark}-de-{therapy-overview,therapy-appointments,calendar-quick-sheet}.txt`
+- [x] Quick-Sheet-Höhenfehler behoben: das unten verankerte `Area` schrumpfte auf Kopfhöhe
+      (egui nimmt die verfügbare Höhe aus der Oberkante des vorigen Bilds), das Formular war am
+      unteren Rand abgeschnitten. Jetzt feste Höhe (88 % des Bildschirms, mindestens 260 Punkte)
+      am unteren Rand; das Formular scrollt bis Speichern/Abbrechen. Test
+      `the_calendar_quick_sheet_keeps_its_form_height_on_a_phone`
+- [x] Quick-Sheet-Enddatum folgt dem gewählten Tag statt dem Kalendertag von `now` (wie
+      `prepareNewEventStates` in `CalendarModule.tsx`); Test
+      `quick_sheet_prefills_the_focused_day_and_the_current_hour` mit abweichendem Tag
+- [x] Therapie-Dashboard schmal: Kennzahlen stehen wie `grid-cols-2` der Vorlage zu zweit
+      nebeneinander, jede Karte füllt ihre Spalte, die Kopfkarte der Übersicht füllt die Breite;
+      Test `the_therapy_dashboard_sets_two_key_figures_per_row_on_a_phone`
+- [x] Kopfkarten aller Module (`chrome::module_header`): in der schmalen Fassung füllt die Karte
+      das Panel (vorher schrumpfte sie bei kurzem Untertitel, z. B. im Termin-Tab)
+- [x] Restaurant: Küchen-Kopfkarte, leerer Küchenzustand und Verlaufskarte füllen die Breite
+- [x] Vorschau-Szenen für die neuen Therapie-Ansichten (`therapy-overview`, `therapy-appointments`,
+      `therapy-overview-compact`, `therapy-appointments-compact`, `calendar-quick-sheet-compact`)
+- [x] Einzelvergleiche der Apps: Flotte (`FleetModule.tsx`), Restaurant (`RestaurantModule.tsx`),
+      Textwerk (`TextwerkModule.tsx`) und Handbuch (`DocumentationApp.tsx`) an frischen
+      Vorschaubildern und am TS-Code verglichen; für Berichte gibt es kein TS-Modul (nur
+      `DynamicReportsIcon.tsx`), der Bildschirm ist durch eigene Tests belegt
+- [x] Gates: `cargo fmt --all -- --check`, Clippy Core/UI/Web `-D warnings`, Core 537, App 84,
+      voller UI-Lauf 651 bestanden / 0 rot / 1 übersprungen (inkl. `narrow_views` 3, `visual` 2)

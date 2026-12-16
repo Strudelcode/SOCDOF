@@ -526,6 +526,9 @@ pub fn module_header_with_actions(
         if narrow {
             // On a 360 px phone the reserved back button left the title ~150 px; "Benutzerkonto"
             // and the admin badges then painted under the button. The header stacks instead.
+            // The card keeps the full panel width: without the minimum it shrank to the length of
+            // the title and left an empty band to the right whenever the subtitle was short.
+            ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
                 let (tile, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
                 ui.painter().rect(

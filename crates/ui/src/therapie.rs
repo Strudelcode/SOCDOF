@@ -1137,6 +1137,9 @@ fn messages(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &TherapieS
 
 fn kpi(ui: &mut egui::Ui, theme: &Theme, label: &str, value: &str) {
     card(ui, theme, |ui| {
+        // In a phone column the card shrank to the width of its value and left the rest of the
+        // panel empty; the minimum keeps it as wide as the column.
+        ui.set_min_width(ui.available_width());
         ui.label(
             RichText::new(label)
                 .size(FONT_SMALL)
@@ -1215,6 +1218,7 @@ fn overview_view(
     let mut new_client = false;
     let mut new_appointment = false;
     card(ui, theme, |ui| {
+        ui.set_min_width(ui.available_width());
         ui.label(
             RichText::new(texts.get("therapie_dashboard_title"))
                 .size(FONT_TITLE)
@@ -1288,8 +1292,13 @@ fn overview_view(
         ("therapie_kpi_billed", money(billed)),
     ];
     if ui.available_width() < crate::components::FORM_STACK_WIDTH {
-        for (label, value) in &kpis {
-            kpi(ui, theme, texts.get(label), value);
+        // Like `grid-cols-2` in TherapyDashboard.tsx: two cards per row on the phone.
+        for row in kpis.chunks(2) {
+            ui.columns(2, |columns| {
+                for (index, (label, value)) in row.iter().enumerate() {
+                    kpi(&mut columns[index], theme, texts.get(label), value);
+                }
+            });
             ui.add_space(6.0);
         }
     } else {
@@ -1507,6 +1516,7 @@ fn appointments_view(
     let appointments = state.filtered_appointments(texts);
     if appointments.is_empty() {
         card(ui, theme, |ui| {
+            ui.set_min_width(ui.available_width());
             empty_state(
                 ui,
                 theme,

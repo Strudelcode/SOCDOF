@@ -5997,3 +5997,33 @@ current time from `now` and +60 minutes as end. The dark scrim sits behind the s
 New catalogue key `appointments_quick_add` in de/en/fr/es (catalogue 3,740).
 Tests: `quick_sheet_prefills_the_focused_day_and_the_current_hour`,
 `the_appointments_quick_sheet_fits_the_phone_panel`.
+
+## Round 151 — narrow therapy dashboard and calendar sheet, app comparison (2026-12-16)
+
+**Calendar quick-create sheet.** The bottom sheet was a bottom-anchored `egui::Area` without an
+explicit height. egui derives the available height from the previous frame's top edge, so the
+area stayed at header height and the form was cut off at the screen edge. It now has an explicit
+height (88 % of the screen, at least 260 points), is fixed to the bottom edge and scrolls the
+whole form including the action buttons. The end date follows the focused day like
+`prepareNewEventStates` in `CalendarModule.tsx`, not the calendar day of `now`.
+
+**Therapy dashboard.** On the phone the five key figures sit two per row like `grid-cols-2` in
+`TherapyDashboard.tsx`; every card fills its column and the overview header card fills the panel
+width. `chrome::module_header` keeps its card at full panel width in the narrow layout for every
+module (it used to shrink to the title when the subtitle was short).
+
+**Restaurant.** Kitchen header, empty kitchen state and history card fill the panel width.
+
+**Preview scenes.** `therapy-overview`, `therapy-appointments`, `therapy-overview-compact`,
+`therapy-appointments-compact` and `calendar-quick-sheet-compact` render the round 149/150
+screens (compact at 432 × 771).
+
+**Tests and goldens.** `crates/ui/tests/narrow_views.rs` renders the therapy overview, the
+appointments tab and the calendar quick sheet at 432 × 768 in light and dark and compares them
+with six narrow goldens. It also asserts the two-per-row key figures and that the quick-sheet
+form reaches the location field. `quick_sheet_prefills_the_focused_day_and_the_current_hour`
+now pages to another focused day before opening the sheet.
+
+**App comparison.** Fleet, Restaurant, Textwerk and the manual were compared against their TS
+modules with fresh preview renders and sources; reports has no TS module (only
+`DynamicReportsIcon.tsx`) and is covered by its own tests.

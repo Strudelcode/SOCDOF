@@ -1379,6 +1379,7 @@ pub fn restaurant_window(
                 }
                 RestaurantView::Kitchen => {
                     crate::components::card(ui, theme, |ui| {
+                        ui.set_min_width(ui.available_width());
                         ui.label(
                             RichText::new(texts.get("restaurant_kitchen_title"))
                                 .strong()
@@ -1423,6 +1424,7 @@ pub fn restaurant_window(
                     }
                     if orders.is_empty() {
                         crate::components::card(ui, theme, |ui| {
+                            ui.set_min_width(ui.available_width());
                             ui.vertical_centered(|ui| {
                                 ui.label(
                                     RichText::new(texts.get("restaurant_kitchen_empty"))
@@ -1613,6 +1615,7 @@ pub fn restaurant_window(
                 }
                 RestaurantView::History => {
                     crate::components::card(ui, theme, |ui| {
+                        ui.set_min_width(ui.available_width());
                         ui.label(
                             RichText::new(texts.get("restaurant_history_title"))
                                 .strong()

@@ -848,9 +848,12 @@ impl AppointmentsState {
         let end = now + 60 * MINUTE_MS;
         self.draft = AppointmentDraft {
             title: String::new(),
-            date: day,
+            date: day.clone(),
             start: format_time(now),
-            end_date: format_date(end),
+            // Like `prepareNewEventStates` in CalendarModule.tsx, the end date is the focused day,
+            // not the calendar day of `now`: on another focused day the form started with a
+            // different end date than start date.
+            end_date: day,
             end: format_time(end),
             all_day: false,
             location: String::new(),
@@ -2515,14 +2518,20 @@ fn quick_sheet(
     }
     let screen = ctx.screen_rect();
     let width = screen.width();
-    let max_scroll = (screen.height() * 0.88 - 180.0).max(160.0);
+    // A bottom-anchored auto-sized area never grows past its header: egui derives the next
+    // frame's available height from the previous frame's top edge, so a scroll area inside a
+    // `CENTER_BOTTOM` area stayed at header height and the form was cut off at the screen edge.
+    // The sheet therefore gets its height up front: at most 88 % of the screen, like
+    // `max-h-[88vh]` in CalendarModule.tsx.
+    let height = (screen.height() * 0.88).max(260.0).min(screen.height());
+    let inner_height = height - 28.0;
     crate::components::modal_scrim(ctx);
     let mut save = false;
     let mut cancel = false;
     let mut quick: Option<i64> = None;
     egui::Area::new(egui::Id::new("socdof-appointments-quick-sheet"))
         .order(egui::Order::Foreground)
-        .anchor(egui::Align2::CENTER_BOTTOM, egui::Vec2::ZERO)
+        .fixed_pos(egui::pos2(screen.left() + 1.0, screen.bottom() - height))
         .show(ctx, |ui| {
             egui::Frame::none()
                 .fill(theme.palette.surface)
@@ -2541,6 +2550,7 @@ fn quick_sheet(
                 })
                 .show(ui, |ui| {
                     ui.set_width((width - 34.0).max(220.0));
+                    ui.set_height(inner_height);
                     ui.vertical_centered(|ui| {
                         let (handle, _) =
                             ui.allocate_exact_size(egui::vec2(40.0, 6.0), egui::Sense::hover());
@@ -2565,7 +2575,7 @@ fn quick_sheet(
                     messages(ui, theme, texts, state);
                     egui::ScrollArea::vertical()
                         .id_source("socdof-appointments-quick-sheet-scroll")
-                        .max_height(max_scroll)
+                        .max_height(ui.available_height().max(80.0))
                         .show(ui, |ui| {
                             quick = draft_fields(ui, theme, texts, focus, state);
                             ui.add_space(12.0);
@@ -2947,12 +2957,16 @@ mod tests {
     fn quick_sheet_prefills_the_focused_day_and_the_current_hour() {
         let (store, mut state, _texts) = seeded();
         let now = day_start(state.calendar) + 20 * 60 * MINUTE_MS;
+        // Page to another day than the calendar day of `now`: both dates must follow the focused
+        // day, not the wall clock day.
+        state.calendar.day = 12;
+        let focused = state.calendar.formatted();
         let before = store.list_appointments().expect("list").len();
         state.start_quick_sheet(now);
         assert!(state.quick_sheet);
-        assert_eq!(state.draft.date, state.calendar.formatted());
+        assert_eq!(state.draft.date, focused);
         assert_eq!(state.draft.start, format_time(now));
-        assert_eq!(state.draft.end_date, state.draft.date);
+        assert_eq!(state.draft.end_date, focused);
         assert_eq!(state.draft.end, format_time(now + 60 * MINUTE_MS));
         assert_eq!(state.draft.title, "");
 
