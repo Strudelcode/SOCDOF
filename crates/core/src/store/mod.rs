@@ -60,7 +60,7 @@ pub mod users;
 pub mod workspace;
 
 /// Schema version written to `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 28;
+pub const SCHEMA_VERSION: i64 = 29;
 
 const SCHEMA_V10: &str = r#"
 -- Contact persons of a company ("sub-contacts" in the legacy application). They belong to exactly
@@ -813,6 +813,11 @@ impl Store {
         if version < 28 {
             self.conn.execute_batch(SCHEMA_V28)?;
             version = 28;
+        }
+
+        if version < 29 {
+            self.conn.execute_batch(SCHEMA_V29)?;
+            version = 29;
         }
 
         self.conn.pragma_update(None, "user_version", version)?;
@@ -2523,6 +2528,11 @@ const SCHEMA_V26: &str = r#"
 ALTER TABLE invoices ADD COLUMN channel TEXT NOT NULL DEFAULT 'own';
 "#;
 
+/// Schema v29: uploaded product picture as an image data URL.
+const SCHEMA_V29: &str = r#"
+ALTER TABLE products ADD COLUMN image_url TEXT;
+"#;
+
 /// Schema v28: planned practice appointments of the therapy appointments tab.
 const SCHEMA_V28: &str = r#"
 CREATE TABLE IF NOT EXISTS therapy_appointments (
@@ -2984,6 +2994,33 @@ mod tests {
     fn migrates_to_current_schema_version() {
         let store = Store::open_in_memory().expect("store");
         assert_eq!(store.schema_version().expect("version"), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn roundtrips_product_image_url_and_clears_it() {
+        let store = Store::open_in_memory().expect("store");
+        let mut product = Product::new("Kaffee", 0);
+        product.price = Money::from_cents(900);
+        let data_url = "data:image/png;base64,iVBORw0KGgo=".to_string();
+        product.image_url = Some(data_url.clone());
+        store.insert_product(&product).expect("insert");
+
+        let loaded = store
+            .find_product(product.id)
+            .expect("find")
+            .expect("product");
+        assert_eq!(loaded.image_url.as_deref(), Some(data_url.as_str()));
+        assert!(loaded.has_image());
+        assert_eq!(store.list_products().expect("list")[0], loaded);
+
+        product.image_url = None;
+        store.update_product(&product).expect("update");
+        let cleared = store
+            .find_product(product.id)
+            .expect("find")
+            .expect("product");
+        assert_eq!(cleared.image_url, None);
+        assert!(!cleared.has_image());
     }
 
     #[test]

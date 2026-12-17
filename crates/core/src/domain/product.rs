@@ -5,6 +5,9 @@ use uuid::Uuid;
 
 use crate::money::Money;
 
+/// Largest product image accepted by the form, matching the reference upload limit of 2 MB.
+pub const MAX_IMAGE_BYTES: usize = 2 * 1024 * 1024;
+
 /// An article that can be sold, purchased and kept in stock.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Product {
@@ -42,6 +45,11 @@ pub struct Product {
     pub description: Option<String>,
     /// Emoji used as the legacy catalog preview.
     pub image_emoji: Option<String>,
+    /// Uploaded product picture as an image data URL (`data:image/png;base64,...`).
+    ///
+    /// Stored offline in the database; when set it replaces the emoji preview in the catalogue.
+    #[serde(default)]
+    pub image_url: Option<String>,
     /// Whether the product is active in the catalog.
     pub active: bool,
     /// Whether the product is excluded from reorder suggestions.
@@ -78,6 +86,7 @@ impl Product {
             source_domain: None,
             description: None,
             image_emoji: None,
+            image_url: None,
             active: true,
             exclude_from_reorder: false,
             legacy_id: None,
@@ -85,6 +94,13 @@ impl Product {
             created_at: now,
             updated_at: now,
         }
+    }
+
+    /// Whether the product carries an uploaded picture instead of the emoji fallback.
+    pub fn has_image(&self) -> bool {
+        self.image_url
+            .as_deref()
+            .is_some_and(|value| !value.trim().is_empty())
     }
 
     /// Whether the current stock is at or below the reorder level.

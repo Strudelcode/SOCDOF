@@ -7,8 +7,8 @@
 //! The reference generates random SKU numbers and fallback names. Here the SKU is derived
 //! deterministically from the URL (the same link always produces the same SKU), and the fallback
 //! names live in the UI catalogue instead of this module, because core code carries no visible
-//! strings. The reference's `image_url` has no counterpart: the native catalogue has no image
-//! backend and uses the emoji preview instead.
+//! strings. The reference's `image_url` comes from a web fetch there; this offline host has no
+//! network access and keeps pictures the user picks locally instead.
 
 /// Marketplace or shop a link points to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

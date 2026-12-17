@@ -847,6 +847,25 @@ pub fn encode_png_data_url(width: u32, height: u32, rgba: &[u8]) -> CoreResult<S
     ))
 }
 
+/// Encodes readable image bytes (PNG, JPEG, GIF, WebP, BMP, ICO) as a data URL for SQLite.
+///
+/// The MIME type comes from the file signature; content the decoders cannot read is rejected.
+pub fn encode_image_data_url(bytes: &[u8]) -> CoreResult<String> {
+    let format = image::guess_format(bytes)
+        .map_err(|_| CoreError::Validation("image_decode_failed".to_string()))?;
+    let mime = match format {
+        image::ImageFormat::Png => "image/png",
+        image::ImageFormat::Jpeg => "image/jpeg",
+        image::ImageFormat::Gif => "image/gif",
+        image::ImageFormat::WebP => "image/webp",
+        image::ImageFormat::Bmp => "image/bmp",
+        image::ImageFormat::Ico => "image/x-icon",
+        _ => return Err(CoreError::Validation("image_decode_failed".to_string())),
+    };
+    decode_image_rgba(bytes)?;
+    Ok(format!("data:{mime};base64,{}", base64_encode_bytes(bytes)))
+}
+
 /// Decodes a stored image data URL (`data:image/...;base64,...`) into RGBA pixels.
 pub fn decode_data_url_rgba(data_url: &str) -> Option<(usize, usize, Vec<u8>)> {
     let encoded = data_url
@@ -1549,5 +1568,27 @@ mod tests {
 
         save_user_avatar(&store, user_id, None).expect("clear avatar");
         assert_eq!(user_avatar(&store, user_id).expect("cleared"), None);
+    }
+
+    #[test]
+    fn encodes_readable_image_bytes_and_rejects_other_data() {
+        let mut png_bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png_bytes, 2, 1);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().expect("header");
+            writer
+                .write_image_data(&[255, 0, 0, 255, 0, 0, 255, 255])
+                .expect("pixels");
+        }
+        let data_url = encode_image_data_url(&png_bytes).expect("encode image");
+        assert!(data_url.starts_with("data:image/png;base64,"));
+        let (width, height, rgba) = decode_data_url_rgba(&data_url).expect("decode image");
+        assert_eq!((width, height), (2, 1));
+        assert_eq!(&rgba[..4], &[255, 0, 0, 255]);
+
+        assert!(encode_image_data_url(b"kein Bild").is_err());
+        assert!(encode_image_data_url(&[0u8; 0]).is_err());
     }
 }

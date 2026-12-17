@@ -296,7 +296,6 @@
       Debug-Builds messen die Text- und SQLite-Kosten nicht, `.github/workflows/rust.yml` fährt ihn im
       `desktop`-Job mit `--release … --ignored`; die vier „natives Fenster von Hand prüfen“-Zeilen
       betreffen Fensterzustand und Ziehen am echten Fensterrand und bleiben manuell
-- [ ] Google-/iCal-Verbindungen und die Windows-App bleiben zu bauen — braucht dein Konto (OAuth) und Netzzugriff
 - [x] Bei 150 % Schriftgröße schneidet der „Speichern“-Knopf am Fensterrand an (Sektion scrollt, Knopf liegt knapp darunter)
       — Runde 134: mit vergrößerten Textmetriken nachgestellt (100/130/150 %), Suchfeld, Feldpaare und
       Knopfzeile der Sektion nachgebessert; die Sektion scrollt weiterhin, der Knopf ist vollständig lesbar
@@ -685,7 +684,14 @@
       eine Rechnungsposition und behält den Bezug, stornierte Rechnungen zählen nicht mehr. Test
       `a_position_from_the_product_list_keeps_its_link_and_counts_for_the_customer`, Gegenprobe über den
       Storno.
-- [ ] Artikel: echtes Produktbild statt Emoji — braucht Bilddateien und einen Bildspeicher
+- [x] Artikel: echtes Produktbild statt Emoji (Runde 152): lokale Bilddatei (PNG/JPEG/GIF/WebP/BMP/ICO,
+      max. 2 MB) wird als Base64-Daten-URL in `products.image_url` gespeichert (Schema v29), Vorschau
+      und „Bild entfernen“ im Formular, Liste und Detailansicht zeigen die Bildtextur, Emoji bleibt
+      Fallback; ohne Dateidialoge (Web-Host) bleibt die Auswahl ausgeblendet. Tests
+      `stores_an_uploaded_product_image_offline_and_removes_it`,
+      `rejects_oversized_and_unreadable_product_images`,
+      `roundtrips_product_image_url_and_clears_it`,
+      `encodes_readable_image_bytes_and_rejects_other_data`
 
 ## Runde 114 — Restaurant auf Referenzniveau, mit echten Klicks belegt (2026-12-09)
 
@@ -772,3 +778,25 @@
       `DynamicReportsIcon.tsx`), der Bildschirm ist durch eigene Tests belegt
 - [x] Gates: `cargo fmt --all -- --check`, Clippy Core/UI/Web `-D warnings`, Core 537, App 84,
       voller UI-Lauf 651 bestanden / 0 rot / 1 übersprungen (inkl. `narrow_views` 3, `visual` 2)
+
+## Runde 152 — Produktbild offline, Drittanbieter aus offenen Listen gestrichen (2026-12-16)
+
+- [x] Entscheidung festgehalten: vorerst keine Drittanbieter und keine Netzdienste. Die Zeile
+      „Google-/iCal-Verbindungen und die Windows-App“ ist aus der offenen Liste gestrichen:
+      Google/OAuth/Discord sind bewusst nicht geplant (offline-first); der lokale iCal-Export bleibt,
+      die native Windows-App ist der bestehende `window`-Host
+- [x] Artikel: echtes Produktbild statt Emoji (Runde 152): lokale Bilddatei wählen (PNG/JPEG/GIF/WebP/
+      BMP/ICO, max. 2 MB), als Base64-Daten-URL in `products.image_url` gespeichert (Schema v29),
+      Vorschau im Formular, „Bild entfernen“; Liste und Detailansicht zeigen die Bildtextur, Emoji
+      bleibt Fallback; ohne Dateidialoge (Web-Host) bleibt die Auswahl ausgeblendet. Tests
+      `stores_an_uploaded_product_image_offline_and_removes_it`,
+      `rejects_oversized_and_unreadable_product_images`,
+      `roundtrips_product_image_url_and_clears_it`,
+      `encodes_readable_image_bytes_and_rejects_other_data`
+- [x] Katalog um sechs Schlüssel `products_image_*` in de/en/fr/es ergänzt (Katalog 3.746)
+- [x] Doku nachgezogen (`docs/feature-status.md`, `docs/rust-parity-status.md`, `RUST_MIGRATION.md`):
+      Googlesync/„Feedback (Discord)“ als bewusst zurückgestellt bzw. gestrichen geführt, Produktbild
+      als lokale Base64-Datei beschrieben
+- [x] Gates: `cargo fmt --all -- --check`, Clippy Core/UI `--features dialogs`/Web wasm `-D warnings`,
+      Core 539, App 84, UI 560 Lib (inkl. `products` 18) + 93 Integration = 653 bestanden / 0 rot /
+      1 übersprungen

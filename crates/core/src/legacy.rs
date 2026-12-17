@@ -327,6 +327,7 @@ fn parse_products(values: &[Value], now: i64) -> CoreResult<Vec<Product>> {
         product.source_domain = text(object.get("source_domain"));
         product.description = text(object.get("description"));
         product.image_emoji = text(object.get("image_emoji"));
+        product.image_url = text(object.get("image_url"));
         product.active = object
             .get("active")
             .and_then(Value::as_bool)
@@ -503,6 +504,7 @@ fn export_products(products: &[Product]) -> Vec<Value> {
         );
         set_optional(&mut object, "description", product.description.as_deref());
         set_optional(&mut object, "image_emoji", product.image_emoji.as_deref());
+        set_optional(&mut object, "image_url", product.image_url.as_deref());
         if object.contains_key("exclude_from_reorder")
             || product.legacy_json.is_none()
             || product.exclude_from_reorder

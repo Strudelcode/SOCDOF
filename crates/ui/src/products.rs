@@ -107,6 +107,8 @@ pub struct ProductDraft {
     pub source_domain: String,
     /// Free-form description.
     pub description: String,
+    /// Uploaded product picture as an image data URL; empty uses the emoji preview.
+    pub image_url: String,
 }
 
 impl Default for ProductDraft {
@@ -128,6 +130,7 @@ impl Default for ProductDraft {
             web_link: String::new(),
             source_domain: String::new(),
             description: String::new(),
+            image_url: String::new(),
         }
     }
 }
@@ -152,6 +155,7 @@ impl ProductDraft {
             web_link: product.web_link.clone().unwrap_or_default(),
             source_domain: product.source_domain.clone().unwrap_or_default(),
             description: product.description.clone().unwrap_or_default(),
+            image_url: product.image_url.clone().unwrap_or_default(),
         }
     }
 
@@ -188,6 +192,7 @@ impl ProductDraft {
         product.web_link = optional(&self.web_link);
         product.source_domain = optional(&self.source_domain);
         product.description = optional(&self.description);
+        product.image_url = optional(&self.image_url);
         product.updated_at = now;
 
         Ok(product)
@@ -541,6 +546,39 @@ impl ProductsState {
         }
         self.link_note = Some("products_link_applied");
         self.error = None;
+    }
+
+    /// Stores picked image bytes as the draft picture after the checks of the reference upload.
+    ///
+    /// Rejects files above [`socdof_core::domain::product::MAX_IMAGE_BYTES`] and content the decoders
+    /// cannot read; returns whether the picture was accepted.
+    pub fn set_image_bytes(&mut self, bytes: &[u8]) -> bool {
+        if bytes.len() > socdof_core::domain::product::MAX_IMAGE_BYTES {
+            self.error = Some("products_image_too_large");
+            return false;
+        }
+        match socdof_core::settings_service::encode_image_data_url(bytes) {
+            Ok(data_url) => {
+                self.draft.image_url = data_url;
+                self.error = None;
+                true
+            }
+            Err(_) => {
+                self.error = Some("products_image_invalid");
+                false
+            }
+        }
+    }
+
+    /// Removes the draft picture so the form falls back to the emoji preview.
+    pub fn clear_image(&mut self) {
+        self.draft.image_url.clear();
+        if matches!(
+            self.error,
+            Some("products_image_too_large" | "products_image_invalid")
+        ) {
+            self.error = None;
+        }
     }
 
     /// Leaves the form without writing.
@@ -1414,6 +1452,105 @@ fn icon_action(ui: &mut egui::Ui, theme: &Theme, icon: Icon, tip: &str) -> egui:
     response.on_hover_text(tip)
 }
 
+/// Texture of a stored product picture, decoded once and cached in the context.
+///
+/// The handle lives in egui's temporary data under a hash of the data URL, so the screen state
+/// stays plain data and two products never share a picture.
+fn product_image_texture(ctx: &Context, data_url: &str) -> Option<egui::TextureHandle> {
+    use std::hash::{Hash, Hasher};
+    let data_url = data_url.trim();
+    if data_url.is_empty() {
+        return None;
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    data_url.hash(&mut hasher);
+    let hash = hasher.finish();
+    let id = egui::Id::new(("socdof-product-image", hash));
+    if let Some(handle) = ctx.data(|data| data.get_temp::<egui::TextureHandle>(id)) {
+        return Some(handle);
+    }
+    let (width, height, pixels) = socdof_core::settings_service::decode_data_url_rgba(data_url)?;
+    let image = egui::ColorImage::from_rgba_unmultiplied([width, height], &pixels);
+    let handle = ctx.load_texture(
+        format!("socdof-product-image-{hash}"),
+        image,
+        egui::TextureOptions::LINEAR,
+    );
+    ctx.data_mut(|data| data.insert_temp(id, handle.clone()));
+    Some(handle)
+}
+
+/// Paints a product picture into a tile: `cover` crops to fill the square like the reference
+/// table, otherwise the whole picture fits with a small padding like the form preview.
+fn paint_product_image(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    texture: &egui::TextureHandle,
+    cover: bool,
+    rounding: f32,
+    background: egui::Color32,
+) {
+    painter.rect_filled(rect, egui::Rounding::same(rounding), background);
+    let size = texture.size_vec2();
+    if size.x <= 0.0 || size.y <= 0.0 || rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let clip = painter.with_clip_rect(rect);
+    if cover {
+        let rect_ratio = rect.width() / rect.height();
+        let texture_ratio = size.x / size.y;
+        let uv = if texture_ratio > rect_ratio {
+            let fraction = rect_ratio / texture_ratio;
+            let offset = (1.0 - fraction) * 0.5;
+            egui::Rect::from_min_max(egui::pos2(offset, 0.0), egui::pos2(offset + fraction, 1.0))
+        } else {
+            let fraction = texture_ratio / rect_ratio;
+            let offset = (1.0 - fraction) * 0.5;
+            egui::Rect::from_min_max(egui::pos2(0.0, offset), egui::pos2(1.0, offset + fraction))
+        };
+        clip.image(texture.id(), rect, uv, egui::Color32::WHITE);
+    } else {
+        let available = rect.shrink(4.0).size();
+        if available.x <= 0.0 || available.y <= 0.0 {
+            return;
+        }
+        let scale = (available.x / size.x).min(available.y / size.y);
+        let draw_rect = egui::Rect::from_center_size(rect.center(), size * scale);
+        clip.image(
+            texture.id(),
+            draw_rect,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            egui::Color32::WHITE,
+        );
+    }
+}
+
+/// Opens the native file picker for a product picture; only hosts with dialogs can pick a file.
+#[cfg(feature = "dialogs")]
+fn choose_product_image(state: &mut ProductsState) {
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter(
+            "Images",
+            &["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico"],
+        )
+        .pick_file()
+    else {
+        return;
+    };
+    match std::fs::read(&path) {
+        Ok(bytes) => {
+            state.set_image_bytes(&bytes);
+        }
+        Err(_) => {
+            state.error = Some("products_image_invalid");
+        }
+    }
+}
+
+/// Without the dialog feature the picker button stays inert; tests call `set_image_bytes`.
+#[cfg(not(feature = "dialogs"))]
+fn choose_product_image(_state: &mut ProductsState) {}
+
 fn list_view(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -1632,22 +1769,37 @@ fn list_view(
                 crate::components::table_cell(ui, widths[0], |ui| {
                     let (rect, _) =
                         ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
-                    ui.painter().rect_filled(
-                        rect,
-                        egui::Rounding::same(8.0),
-                        theme.palette.surface_muted,
-                    );
-                    let emoji = crate::components::tile_glyph(
-                        product.image_emoji.as_deref().unwrap_or_default(),
-                        &product.name,
-                    );
-                    ui.painter().text(
-                        rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        emoji,
-                        egui::FontId::proportional(16.0),
-                        theme.palette.text,
-                    );
+                    let picture = product
+                        .image_url
+                        .as_deref()
+                        .and_then(|data_url| product_image_texture(ui.ctx(), data_url));
+                    if let Some(texture) = picture {
+                        paint_product_image(
+                            ui.painter(),
+                            rect,
+                            &texture,
+                            true,
+                            8.0,
+                            theme.palette.surface_muted,
+                        );
+                    } else {
+                        ui.painter().rect_filled(
+                            rect,
+                            egui::Rounding::same(8.0),
+                            theme.palette.surface_muted,
+                        );
+                        let emoji = crate::components::tile_glyph(
+                            product.image_emoji.as_deref().unwrap_or_default(),
+                            &product.name,
+                        );
+                        ui.painter().text(
+                            rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            emoji,
+                            egui::FontId::proportional(16.0),
+                            theme.palette.text,
+                        );
+                    }
                 });
                 crate::components::table_cell(ui, widths[1], |ui| {
                     if button(ui, theme, focus, &product.name, ButtonVariant::Ghost).activated {
@@ -1783,6 +1935,22 @@ fn detail_view(
     ui.add_space(6.0);
 
     card(ui, theme, |ui| {
+        if let Some(texture) = product
+            .image_url
+            .as_deref()
+            .and_then(|data_url| product_image_texture(ui.ctx(), data_url))
+        {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(72.0, 72.0), egui::Sense::hover());
+            paint_product_image(
+                ui.painter(),
+                rect,
+                &texture,
+                false,
+                12.0,
+                theme.palette.surface_muted,
+            );
+            ui.add_space(8.0);
+        }
         // A long product name pushed its badges past the phone panel; wrapping keeps them on the
         // next line.
         ui.horizontal_wrapped(|ui| {
@@ -2021,6 +2189,8 @@ fn form_view(
     let mut save = false;
     let mut cancel = false;
     let mut import_link = false;
+    let mut choose_image = false;
+    let mut remove_image = false;
     card(ui, theme, |ui| {
         // Optional link import: the reference fills title, category, ASIN and shop from a pasted
         // marketplace or shop URL.
@@ -2054,6 +2224,78 @@ fn form_view(
                 };
                 badge(ui, theme, texts.get(key), tone);
             }
+        });
+        ui.add_space(10.0);
+        let has_picture = !state.draft.image_url.trim().is_empty();
+        let picture = if has_picture {
+            product_image_texture(ui.ctx(), &state.draft.image_url)
+        } else {
+            None
+        };
+        let fallback_glyph = crate::components::tile_glyph("", &state.draft.name);
+        ui.label(
+            RichText::new(texts.get("products_image_label"))
+                .size(FONT_SMALL)
+                .strong(),
+        );
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
+            if let Some(texture) = &picture {
+                paint_product_image(
+                    ui.painter(),
+                    rect,
+                    texture,
+                    false,
+                    12.0,
+                    theme.palette.surface_muted,
+                );
+            } else {
+                ui.painter().rect_filled(
+                    rect,
+                    egui::Rounding::same(12.0),
+                    theme.palette.surface_muted,
+                );
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    &fallback_glyph,
+                    egui::FontId::proportional(24.0),
+                    theme.palette.text,
+                );
+            }
+            ui.vertical(|ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("products_image_choose"),
+                        ButtonVariant::Secondary,
+                    )
+                    .activated
+                    {
+                        choose_image = true;
+                    }
+                    if has_picture
+                        && button(
+                            ui,
+                            theme,
+                            focus,
+                            texts.get("products_image_remove"),
+                            ButtonVariant::Ghost,
+                        )
+                        .activated
+                    {
+                        remove_image = true;
+                    }
+                });
+                ui.label(
+                    RichText::new(texts.get("products_image_hint"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+            });
         });
         ui.add_space(10.0);
         text_field(
@@ -2245,6 +2487,12 @@ fn form_view(
         });
     });
 
+    if choose_image {
+        choose_product_image(state);
+    }
+    if remove_image {
+        state.clear_image();
+    }
     if import_link {
         state.import_link(texts);
     }
@@ -2708,5 +2956,81 @@ mod tests {
             products.iter().map(|product| product.stock).sum::<i64>(),
             62
         );
+    }
+
+    fn sample_png() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, 2, 2);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().expect("header");
+            writer
+                .write_image_data(&[
+                    255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+                ])
+                .expect("pixels");
+        }
+        bytes
+    }
+
+    #[test]
+    fn stores_an_uploaded_product_image_offline_and_removes_it() {
+        let (store, mut state, _texts) = seeded();
+        state.start_new();
+        state.draft.name = "Bildartikel".to_string();
+        state.draft.sku = "IMG-1".to_string();
+        state.draft.price = "9,90".to_string();
+        assert!(state.set_image_bytes(&sample_png()));
+        assert!(state.error.is_none());
+        assert!(state.draft.image_url.starts_with("data:image/png;base64,"));
+
+        state.save(&store, SAMPLE_NOW_MS).expect("save");
+        assert_eq!(state.view, ProductsView::Detail);
+        let stored = state.current().cloned().expect("saved");
+        assert!(stored.has_image());
+        assert_eq!(
+            stored.image_url.as_deref(),
+            Some(state.draft.image_url.as_str())
+        );
+        assert_eq!(
+            store
+                .find_product(stored.id)
+                .expect("find")
+                .expect("product")
+                .image_url,
+            stored.image_url
+        );
+
+        // Reopening the form shows the stored picture; removing it clears the column.
+        state.start_edit();
+        assert_eq!(state.draft.image_url, stored.image_url.clone().unwrap());
+        state.clear_image();
+        assert!(state.draft.image_url.is_empty());
+        assert!(state.error.is_none());
+        state.save(&store, SAMPLE_NOW_MS + 1).expect("save cleared");
+        let cleared = store
+            .find_product(stored.id)
+            .expect("find")
+            .expect("product");
+        assert_eq!(cleared.image_url, None);
+        assert!(!cleared.has_image());
+    }
+
+    #[test]
+    fn rejects_oversized_and_unreadable_product_images() {
+        let (_store, mut state, _texts) = seeded();
+        state.start_new();
+        let oversized = vec![0u8; socdof_core::domain::product::MAX_IMAGE_BYTES + 1];
+        assert!(!state.set_image_bytes(&oversized));
+        assert_eq!(state.error, Some("products_image_too_large"));
+        assert!(state.draft.image_url.is_empty());
+
+        assert!(!state.set_image_bytes(b"kein Bild"));
+        assert_eq!(state.error, Some("products_image_invalid"));
+        assert!(state.draft.image_url.is_empty());
+
+        state.clear_image();
+        assert_eq!(state.error, None);
     }
 }

@@ -10,7 +10,7 @@ use crate::money::Money;
 
 const COLUMNS: &str = "id, sku, name, category, unit, price_cents, cost_price_cents, tax_rate_bp, \
                        stock, reorder_level, target_stock, barcode, asin, web_link, source_domain, \
-                       description, image_emoji, active, exclude_from_reorder, legacy_id, \
+                       description, image_emoji, image_url, active, exclude_from_reorder, legacy_id, \
                        legacy_json, created_at, updated_at";
 
 /// Inserts a product.
@@ -20,10 +20,10 @@ pub fn insert(conn: &Connection, product: &Product) -> CoreResult<()> {
     conn.execute(
         "INSERT INTO products (id, sku, name, category, unit, price_cents, cost_price_cents,
             tax_rate_bp, stock, reorder_level, target_stock, barcode, asin, web_link, source_domain,
-            description, image_emoji, active, exclude_from_reorder, legacy_id, legacy_json,
+            description, image_emoji, image_url, active, exclude_from_reorder, legacy_id, legacy_json,
             created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-            ?18, ?19, ?20, ?21, ?22, ?23)",
+            ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
         params![
             product.id.to_string(),
             product.sku,
@@ -42,6 +42,7 @@ pub fn insert(conn: &Connection, product: &Product) -> CoreResult<()> {
             product.source_domain,
             product.description,
             product.image_emoji,
+            product.image_url,
             product.active,
             product.exclude_from_reorder,
             product.legacy_id,
@@ -62,8 +63,8 @@ pub fn update(conn: &Connection, product: &Product) -> CoreResult<()> {
         "UPDATE products SET sku = ?2, name = ?3, category = ?4, unit = ?5, price_cents = ?6,
             cost_price_cents = ?7, tax_rate_bp = ?8, stock = ?9, reorder_level = ?10,
             target_stock = ?11, barcode = ?12, asin = ?13, web_link = ?14, source_domain = ?15,
-            description = ?16, image_emoji = ?17, active = ?18, exclude_from_reorder = ?19,
-            legacy_id = ?20, legacy_json = ?21, updated_at = ?22
+            description = ?16, image_emoji = ?17, image_url = ?18, active = ?19,
+            exclude_from_reorder = ?20, legacy_id = ?21, legacy_json = ?22, updated_at = ?23
          WHERE id = ?1",
         params![
             product.id.to_string(),
@@ -83,6 +84,7 @@ pub fn update(conn: &Connection, product: &Product) -> CoreResult<()> {
             product.source_domain,
             product.description,
             product.image_emoji,
+            product.image_url,
             product.active,
             product.exclude_from_reorder,
             product.legacy_id,
@@ -233,6 +235,7 @@ fn map_row(row: &Row<'_>) -> rusqlite::Result<Product> {
         source_domain: row.get("source_domain")?,
         description: row.get("description")?,
         image_emoji: row.get("image_emoji")?,
+        image_url: row.get("image_url")?,
         active: row.get("active")?,
         exclude_from_reorder: row.get("exclude_from_reorder")?,
         legacy_id: row.get("legacy_id")?,

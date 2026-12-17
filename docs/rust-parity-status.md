@@ -161,8 +161,6 @@ aus `stock_journal_entries`). Bewusst offen: die kleinen Status-Icons der KPI-Fu
 - [ ] Benutzer-Avatare, Kontotyp-Anzeige, Wiederherstellungsfragen pro Benutzer
 - [ ] Eigene Sprachpakete / Sprachpaket-Import
 - [ ] Vollständiger System-Reset (destruktiver Reset aller Daten)
-- [ ] Google-Calendar-/iCal-Verbindungen (nur lokaler iCal-Export vorhanden; die Navigationszeile der
-      Vorlage ist deshalb entfernt statt gedimmt stehen gelassen)
 - [ ] Schriftgröße 150 %: der Speichern-Knopf der Sektion liegt knapp unter dem Fensterrand
 
 ### Module
@@ -201,7 +199,7 @@ Farbfelder, Währungschips, Sprachzeilen, Tabs); jetzt versteckt `FocusState.poi
       Bezeichner wie in der Vorlage (UI `crates/ui/src/auth_screens.rs`), Beleg `rust-53`
 - [x] **Einkauf** ist im Browser belegt: Seed-Abbild, Beleg-Vorschau, PDF-Download und `mailto`-Entwurf
       laufen live (`docs/artifacts/gui-parity/purchase-sheet-60-side-by-side.png`). **Einkauf** ist portiert (`crates/ui/src/purchases.rs`, `purchase_sheet.rs`): Duplizieren, Bestell-KPIs, DIN-A4-Belegdruck und E-Mail-Entwurf; offen bleibt nur der Browser-Druckdialog der Vorlage (ersetzt durch die PDF-Datei)
-- [x] **Kalender & Termine** sind portiert (`crates/ui/src/appointments.rs`, Schema v23, Beleg `rust-49`); offen bleiben Google-Sync, Browser-Druck und die mobilen Sheets
+- [x] **Kalender & Termine** sind portiert (`crates/ui/src/appointments.rs`, Schema v23, Beleg `rust-49`); offen bleiben Browser-Druck und die mobilen Sheets (Drittanbieter-Sync bewusst nicht geplant, Runde 152)
 - [x] **Tabellenkalkulation `table`** ist portiert (`crates/ui/src/table.rs`, Schema v22, Beleg `rust-48`); offen bleibt nur der in der Vorlage ungenutzte Vorlagen-Speicher
 
 ### Übergreifend
@@ -224,7 +222,7 @@ Farbfelder, Währungschips, Sprachzeilen, Tabs); jetzt versteckt `FocusState.poi
 | POS-Zahlungsterminal | Karte/NFC werden nur als Zahlart erfasst | kein Terminal- oder Netzwerk-Backend, die Vorlage hat ebenfalls keins |
 | POS-Z-Bericht | Rust-Erweiterung mit `.txt`-Export | die Vorlage hat keinen Z-Bericht; `window.print()` hat kein Desktop-Pendant |
 | POS-Rechnung | Rechnung nur bei gewähltem Kunden | die Vorlage fällt auf Kontakt 1 zurück; Rust legt sonst nur den Beleg an |
-| Produktbild | kein Bild-Upload, nur Emoji-Vorschau | die native Edition hat kein Bild-Backend; die Vorlage speichert `image_url` als Base64 |
+| Produktbild | kein Upload in die Cloud; lokale Datei als Base64-Daten-URL in `products.image_url` (max. 2 MB), Emoji bleibt Fallback | die Vorlage speichert `image_url` als Base64; Rust speichert die lokale Bilddatei genauso in SQLite (Schema v29, Runde 152) |
 | Produkt-SKU beim Link-Import | deterministisch aus der URL | die Vorlage würfelt (`Math.random`); Rust will reproduzierbare Importe und stabile Tests |
 | Produktfilter `inaktiv`/`ausgeschlossen` | nicht als Chip vorhanden | die Vorlage wertet die Zustände aus, setzt aber nirgends eine Schaltfläche dafür |
 | Ersteinrichtungs-Karte | inhaltsgesteuerte Höhe: der Kartenkörper wird vor dem Zeichnen offscreen gemessen, die Karte wächst und schrumpft mit ihm (Deckel `screen_height - 48`) | die Vorlage scrollt die Seite (`max-h-[calc(100vh-3rem)]`), Rust scrollt nur den Körper und hält Kopf- und Fußzeile im Rahmen |
@@ -291,7 +289,7 @@ Portiert aus `SOCDOF - TS/src/components/sales/ProductsModule.tsx` und
 - **Verifikation**: `cargo fmt -p socdof-core -p socdof-ui -- --check`, clippy core+ui
   `-D warnings`, Core **446**, UI **476** (drei neue Tests: Filter, Duplizieren, Link-Import),
   Visual 2, Backoffice 4, Telefon-Sweep **1.464** Fälle grün.
-- **Bewusste Unterschiede**: kein Produktbild (kein Bild-Backend, Emoji-Vorschau); SKU-Nummern des
+- **Bewusste Unterschiede** (Produktbild ist seit Runde 152 als lokale Base64-Datei umgesetzt): SKU-Nummern des
   Imports deterministisch statt zufällig; die Filter `inaktiv`/`ausgeschlossen` der Vorlage haben
   dort keine Schaltfläche und sind deshalb nicht als Chip portiert.
 
@@ -411,7 +409,7 @@ Google-Konto und ohne Netzwerk läuft.
 - **Belege**: `docs/artifacts/gui-parity/rust-49-calendar-{light,dark}.png`,
   `rust-49-calendar-workweek-{light,dark}.png`, `rust-49-calendar-form-{light,dark}.png`.
 
-**Offen:** Google-Sync, Drucken, mobile Sheets; Pixelvergleich (dieser Block prüft Funktion).
+**Offen:** Drucken, mobile Sheets (Drittanbieter-Sync bewusst nicht geplant, Runde 152); Pixelvergleich (dieser Block prüft Funktion).
 
 ## Ersteinrichtung: System-Theme und Abgleich mit der Vorlage (2026-11-28)
 
@@ -1416,7 +1414,7 @@ Werten.
   (`ALTER TABLE invoice_lines ADD COLUMN product_id TEXT`), die Kasse reicht ihren Artikel weiter, und
   das Rechnungsformular fügt über „Artikel wählen“ eine verknüpfte Position an. Test
   `a_position_from_the_product_list_keeps_its_link_and_counts_for_the_customer` (der Storno gibt die
-  Einheit zurück), `--lib products` angepasst. Offen bleibt nur ein echtes Produktbild statt Emoji.
+  Einheit zurück), `--lib products` angepasst. Das echte Produktbild statt Emoji ist in Runde 152 umgesetzt.
 - **Erledigt (2026-12-07, Runde 104)**: Die beiden offenen Lücken aus Runde 103 sind geschlossen.
   Der **App Store** beginnt jetzt mit dem farbigen Kopffeld der Vorlage (dunkles Indigo-Feld, mittlerer Ton des Referenzverlaufs)
   samt Titel, Beschreibung und den drei Kennzahlen Apps, Aktiv und
@@ -1511,7 +1509,7 @@ Werten.
   landet der Export im Download-Ordner (kein eigener Speicherort wählbar), und ein Wartungsmodul   gibt es in der Vorlage wie hier nur als HU-Datum. Restaurant ist in Runde 114 nachgezogen.
 - **Offen**: Projekt-Portfolio ohne das dreispaltige Kartenraster der Vorlage, ohne den Löschdialog der
   Vorlage (die Rückfrage steht auf der Karte) und ohne Kategorie-Chips über der Liste. Der Web-Host
-  führt die Desktop-Nadel des App Stores noch nicht aus. Produktbild als Datei statt Emoji.
+  führt die Desktop-Nadel des App Stores noch nicht aus. Das Produktbild als Datei statt Emoji ist in Runde 152 umgesetzt.
 - **Erledigt (2026-12-11, Runde 124)**: **Handbuch, Übersicht und Versionsliste** zeigen die
   Inhalte der Vorlage statt kurzer Nacherzählungen. Ein Generator liest die 20 Kapitel aus
   `DocumentationApp.tsx` und schreibt `documentation_content.rs` (60 Blöcke: Überschriften, Absätze

@@ -64,6 +64,7 @@ fn product_input(name: &str, sku: &str) -> ProductInput {
         source_domain: String::new(),
         description: "Ganze Bohne".to_string(),
         image_emoji: "☕".to_string(),
+        image_url: String::new(),
         exclude_from_reorder: false,
     }
 }

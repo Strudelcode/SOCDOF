@@ -534,6 +534,9 @@ pub struct ProductInput {
     /// Emoji preview.
     #[serde(default)]
     pub image_emoji: String,
+    /// Uploaded product picture as an image data URL.
+    #[serde(default)]
+    pub image_url: String,
     /// Exclude from reorder suggestions.
     #[serde(default)]
     pub exclude_from_reorder: bool,
@@ -2921,6 +2924,7 @@ fn build_product(input: &ProductInput, existing: Option<&Product>) -> CoreResult
     product.source_domain = non_empty(&input.source_domain);
     product.description = non_empty(&input.description);
     product.image_emoji = non_empty(&input.image_emoji);
+    product.image_url = non_empty(&input.image_url);
     product.exclude_from_reorder = input.exclude_from_reorder;
     product.updated_at = now;
     if existing.is_none() {

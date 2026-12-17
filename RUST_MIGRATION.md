@@ -1208,7 +1208,7 @@ visual reference.
 | Dashboard, CalculatorModule, DesktopCalculatorWidget, DesktopWidgetsLayer, DesktopWidgetsModal, WidgetSettingsModal, WidgetsModule, WidgetsIcon | **done** | The webview dashboard loads real store aggregates through `dashboard`; `crates/app/ui/src/workspace_tools.ts` adds the integer-thousandths calculator with persisted history, the clock/date/notes/KPI widget layer with visibility settings, and TaskView with virtual desktops. The egui widgets remain in `crates/ui/src/widgets.rs`. |
 | Sidebar, TopBar, CommandPalette, CommandPaletteModal, DesktopWindowWorkspace, AppLauncher, AppLocationPickerModal, DynamicCalendarIcon, DynamicReportsIcon, SocdofLogo, FlagIcon | **partial** | The webview top bar has wrapped module tabs and Command/Tasks/Widgets/Calculator actions, and `command_palette.ts` searches modules, actions, contacts, products and invoices and runs the selected item; this is the launcher path. The legacy location picker has no Rust data model and stays out of scope. Desktop window chrome is native Tauri. |
 | AccountingModule, PurchasesModule, ReportsModule | **done** | Tauri commands `journal_entries`, `journal_summary`, `journal_cash_book`, `save_journal_entry`, `delete_journal_entry`, `export_journal_csv`, `purchase_orders`, `save_purchase_order`, `set_purchase_order_status`, `receive_purchase_order` and `report`; webview tabs for journal/cash book/BWA with real sums and CSV export, purchase orders with supplier/product validation and goods receipt, and period reports with invoice/status totals. Tests `journal_entries_summarise_cash_book_and_reject_invalid_values`, `purchase_orders_validate_references_and_receive_stock`; reply of invalid amount, kind, channel, vendor or product is rejected. |
-| CalendarModule, TaskViewModal | **partial** | Webview appointments have month/agenda CRUD and conflict rejection. TaskView (open modules, virtual desktops, direct switching) is in `workspace_tools.ts`. Google Calendar/iCal sync remains environment-bound (OAuth/network service). |
+| CalendarModule, TaskViewModal | **partial** | Webview appointments have month/agenda CRUD and conflict rejection. TaskView (open modules, virtual desktops, direct switching) is in `workspace_tools.ts`. Third-party sync (Google/iCal OAuth) is deliberately out of scope (no third-party services for now, Runde 152); the local `.ics` export stays. |
 | TherapyPracticeModule, `therapy/`, therapy invoice templates | **present** | `crates/ui/src/therapie.rs`, core therapy modules. |
 | StudioDrawer, AccountScopedWorkspace | **present** | `crates/ui/src/studio.rs`; the Tauri window stays single-workspace. |
 | SupportServicesModule, SupportDocumentViewerModal, SupportTicketPrintModal, SupportTimesheetModal, SupportWorkItemModal | **present** | `crates/ui/src/support.rs`. |
@@ -1281,7 +1281,7 @@ listed as the next work in 18.5, not as an open parity gap.
   the documented `SOCDOF_SMOKE_DIALOG_CONFIRM` fixture for the decision path.
 - **SdI transmission and signature:** needs an accredited SdI channel, credentials and a signature
   key/certificate. The XML generation and validation are implemented; sending/signing is not.
-- **Google Calendar / iCal sync:** needs the owner's OAuth client, consent and the remote service.
+- **Google Calendar / iCal sync (deliberately dropped, Runde 152):** would need the owner's OAuth client, consent and the remote service. No third-party services for now; the local `.ics` export stays.
 - **Discord bot / webhook feedback:** needs a bot token or webhook URL and the external Discord
   service.
 - **Signed updater feed:** needs release signing keys and a published signed feed; the update check
@@ -1360,7 +1360,7 @@ Functional parity is being completed before GUI polish. The native Restaurant, P
   (`crates/ui/src/{pos,support,therapie,studio}.rs`); POS is also available in the Tauri webview.
 - [ ] Installer/bundling verification for `.deb`/AppImage and the Windows bundles — this Linux VM has
   no packaging toolchain/root and no Windows runner; the CI desktop job owns those builds.
-- [ ] Environment-bound items in 18.4 (SdI/signature, OAuth/iCal, Discord, signed updater feed,
+- [ ] Environment-bound items in 18.4 (SdI/signature, Discord, signed updater feed,
   real GPU, mobile companion) and the owner decisions in §17 remain outside repository-only work.
 
 Feature work from the previous passes is closed: dashboard, contact detail/picker,
@@ -6027,3 +6027,25 @@ now pages to another focused day before opening the sheet.
 **App comparison.** Fleet, Restaurant, Textwerk and the manual were compared against their TS
 modules with fresh preview renders and sources; reports has no TS module (only
 `DynamicReportsIcon.tsx`) and is covered by its own tests.
+
+## Round 152 — Offline product image, third-party items dropped from open lists (2026-12-16)
+
+**Third-party decision.** No third-party services or network services for now. The open TODO line
+"Google-/iCal-Verbindungen und die Windows-App" is removed: Google/OAuth and Discord feedback are
+deliberately not planned (the native edition stays offline-first), the local `.ics` export remains,
+and the native Windows app is the existing `window` host. `docs/feature-status.md` marks Discord
+feedback as `zurückgestellt`; the open Google/iCal checklist items and the Google sync notes in
+`docs/rust-parity-status.md` are removed.
+
+**Product image.** `products.image_url` (schema v29, `images` encoded by `encode_image_data_url` in
+`crates/core/src/settings_service.rs`) stores a local image file (PNG/JPEG/GIF/WebP/BMP/ICO, max
+2 MB / `MAX_IMAGE_BYTES`) as a Base64 data URL, like `image_url` in `ProductsModule.tsx`. The form
+offers "Bild wählen" / "Bild entfernen" with a preview, the list shows a cover-cropped 28 px
+thumbnail, the detail view a 72 px image, and the emoji stays as fallback. Without the `dialogs`
+feature (web host) the file picker is hidden; the legacy import/export carries `image_url`. Six
+`products_image_*` keys were added to de/en/fr/es and `UI_KEYS` (catalogue 3.746).
+
+**Tests.** `encodes_readable_image_bytes_and_rejects_other_data`,
+`roundtrips_product_image_url_and_clears_it`, `stores_an_uploaded_product_image_offline_and_removes_it`,
+`rejects_oversized_and_unreadable_product_images`; gates: fmt, clippy core/UI (`--features dialogs`)
+and web wasm with `-D warnings`, core 539, app 84, UI 653 passed / 0 failed / 1 ignored.
