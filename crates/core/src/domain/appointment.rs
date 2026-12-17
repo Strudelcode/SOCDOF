@@ -350,7 +350,7 @@ fn push_ical_line(output: &mut String, line: &str) {
 /// Due date of an invoice as a read-only calendar entry.
 ///
 /// The screen merges these entries with the stored appointments the same way the TypeScript
-/// template merges invoice due dates, local events and Google events into one list.
+/// template merges invoice due dates, local events and external calendar events into one list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvoiceEvent {
     /// Invoice the entry belongs to.

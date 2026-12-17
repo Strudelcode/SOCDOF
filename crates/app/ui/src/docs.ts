@@ -209,9 +209,9 @@ const FEATURES: FeatureCard[] = [
   {
     tone: "blue",
     icon: "calendar",
-    title: "Kalender & Live Sync",
-    body: "Nahtlose Integration von Google Calendar, Anzeige von Rechnungsfälligkeiten, Terminerstellung und Agenda.",
-    badge: "Google Calendar & Offline-Agenda",
+    title: "Kalender & Offline-Agenda",
+    body: "Anzeige von Rechnungsfälligkeiten, lokale Terminerstellung und Agenda – vollständig offline.",
+    badge: "Offline-Kalender & iCal-Export",
   },
   {
     tone: "teal",

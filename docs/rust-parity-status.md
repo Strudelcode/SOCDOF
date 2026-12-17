@@ -144,6 +144,8 @@ aus `stock_journal_entries`). Bewusst offen: die kleinen Status-Icons der KPI-Fu
 
 ## 3. Was noch offen ist
 
+Bewusst nicht geplant: Drittanbieter- und Netzdienste (offline-first, Runde 152).
+
 ### Shell / Desktop
 
 - [ ] Taskbar-Hintergrund-Blur (siehe Abweichungen)
@@ -157,15 +159,10 @@ aus `stock_journal_entries`). Bewusst offen: die kleinen Status-Icons der KPI-Fu
       nicht sinnvoll (Abweichung)
 - [ ] Monitor-Layout bearbeiten, Auflösung/Ausrichtung/Primärmonitor setzen (nur Erkennung + Anzeige)
 - [ ] Nachtlicht als echte OS-Farbtemperatur
-- [ ] Briefkopf-Werte in allen PDF/DOCX/Druck-Renderern
-- [ ] Benutzer-Avatare, Kontotyp-Anzeige, Wiederherstellungsfragen pro Benutzer
-- [ ] Eigene Sprachpakete / Sprachpaket-Import
-- [ ] Vollständiger System-Reset (destruktiver Reset aller Daten)
-- [ ] Schriftgröße 150 %: der Speichern-Knopf der Sektion liegt knapp unter dem Fensterrand
 
 ### Module
 
-- [ ] Therapie: exakte Alt-Datums-/Default-Semantik, Löschbestätigung, Rechnungsdruck-Details
+- [ ] Therapie: exakte Alt-Datums-/Default-Semantik
 - [ ] Buchhaltung: exakte CSV/Excel-Bytes, Teilzahlungs-Sonderfälle, Zeitzonengrenzen
 - [ ] Kontakte: exakte Dateinamen/MIME/Byte-Ausgabe, weitere Header-Varianten, Fehlerfälle
 - [~] Flotte: Dialoge, Tab-Wechsel, Fahrzeugfilter, Anlegen/Bearbeiten/Löschen sind mit Klicks belegt (Runde 112); offen: Formular-Sonderfälle, Rechnungsübergabe, CSV-Dateinamen
@@ -378,8 +375,8 @@ Tabellenkalkulation (kein Tischplan); Tisch-Lebenszyklus, Reservierung und Storn
 ## Kalender & Termine (2026-11-27)
 
 Die Vorlage verteilt den Kalender auf `CalendarModule.tsx` (Ansichten, Filter, Formulare) und
-`lib/googleCalendar.ts` (vereinigte Ereignisliste und `.ics`-Export). Portiert ist alles, was ohne
-Google-Konto und ohne Netzwerk läuft.
+`lib/googleCalendar.ts` (vereinigte Ereignisliste und `.ics`-Export). Portiert ist der lokale Teil
+(vereinigte Ereignisliste und `.ics`-Export); Drittanbieter-Sync ist bewusst nicht geplant (Runde 152).
 
 - **Domäne** `crates/core/src/domain/appointment.rs`: `AppointmentCategory` (Rechnung, Kunde,
   Meeting, Frist, Privat, Allgemein), `Appointment::all_day`, `day_count`, iCalendar-Export mit
@@ -397,8 +394,9 @@ Google-Konto und ohne Netzwerk läuft.
 - **Verdrahtung**: keine neues Modul nötig (Kalender war bereits als 8. Modul verdrahtet);
   Vorschau-Szene `calendar-workweek`, Kalender-Fixtures mit Kategorien und einem Ganztagstermin,
   App-Demo-Seed ebenso. 23 neue i18n-Keys in de/en/fr/es (Katalog **2.701**).
-- **Bewusste Abweichungen**: Google-Kalender-Sync (OAuth, Google-API, Push der Rechnungen) fehlt –
-  der Rust-Kalender arbeitet ausschließlich auf der lokalen Datenbank; `window.print()` der Vorlage
+- **Bewusste Abweichungen**: Drittanbieter-Kalender-Sync (OAuth, fremde API, Push der Rechnungen)
+  ist bewusst nicht geplant (Runde 152) – der Rust-Kalender arbeitet ausschließlich auf der lokalen
+  Datenbank; `window.print()` der Vorlage
   hat kein Desktop-Pendant, der `.ics`-Export deckt den Austausch ab; die mobilen Bottom-Sheets
   ersetzen die gestapelten Formulare der Telefonbreite. Wiederholungen und `.ics`-Import gibt es in
   der Vorlage nicht und daher auch nicht in Rust.
@@ -904,7 +902,8 @@ eingefrorene Uhr `2026-11-30T02:52:33Z`, Zeitzone `America/New_York`, gleicher S
   `index()` läuft 0..14. Die sechs Gruppen liegen als `settings_nav()` mit `NavEntry::Tab` /
   `NavEntry::Unavailable` vor; `settings_sections()` liefert die Sektionen in derselben Reihenfolge.
 - **Drei Sektionen der Referenz sind in diesem Host nicht leistbar**: `settings_nav_connections`
-  (Google-/iCal-Sync braucht einen OAuth-Rundlauf), `settings_nav_windows` (beschreibt die native
+  (Drittanbieter-Sync braucht einen OAuth-Rundlauf und ist bewusst nicht geplant, Runde 152),
+  `settings_nav_windows` (beschreibt die native
   Windows-App) und `settings_nav_reset` (Werksreset). Sie stehen als gedimmte Zeilen in der
   Navigation, ohne Klickpfad und mit dem Tooltip `settings_unavailable_hint` („In dieser Edition
   nicht verfügbar.“) — der Test schliesst aus, dass eine davon über eine andere Route erreichbar ist.

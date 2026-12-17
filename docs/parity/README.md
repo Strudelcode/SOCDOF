@@ -305,7 +305,7 @@ The concrete deltas, taken from the two captures of each pair:
   **Plus Jakarta Sans**; the money cells had to print `499,00 €` (`de-DE`, as `formatMoney` does here)
   while the surrounding modules keep `toFixed(2)`; the row separators were slate-200 instead of
   slate-100; and the stock column lost 2 px per low-stock row because the warning glyph was missing
-  from the pill. The bundled face is now the same static Google instance the reference loads, so the
+  from the pill. The bundled face is now the same static font instance the reference loads, so the
   pill row, header and card head land on the TS pixels (header row 192–272, first row 273–353, later
   rows within 1 px). The remaining distance is glyph advance: the reference's name/description cells
   are rendered by Chromium, ours by WebKitGTK, and the two hint the same file ~2 % apart inside those
@@ -315,7 +315,7 @@ The concrete deltas, taken from the two captures of each pair:
 - **Calendar** — rebuilt as a port of `CalendarModule.tsx`: a 94 px command header with two rows
   (sidebar toggle, indigo icon tile and title, *Neuer Termin*, the *Heute* group with ‹ ›, the
   *November 2026* period label and the 384 px search field; then the Tag/Arbeitswoche/Woche/Monat/
-  Agenda pill bar, the print action, `.ICS` and Google Sync), a 256 px rail with the mini month and
+  Agenda pill bar, the print action and `.ICS`; the reference's third-party sync action is deliberately not ported, Runde 152), a 256 px rail with the mini month and
   the seven-category "MEINE KALENDER" list with its counters, the month card with a 33 px weekday band
   and the 6 × 7 grid at 91 px rows clipped at the card edge, and the 28 px footer (event count,
   double-click hint, offline badge). Geometry, radii, borders, weekend amber and the category dots

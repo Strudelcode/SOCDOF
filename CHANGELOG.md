@@ -99,7 +99,7 @@
   The view was not retouched but rebuilt as a port of `SOCDOF - TS/src/components/apps/
   CalendarModule.tsx`: the two-row command header (sidebar toggle, indigo tile and title, *Neuer
   Termin*, the *Heute* group with ‹ ›, the period label, the 384 px search field, then the
-  Tag/Arbeitswoche/Woche/Monat/Agenda pill bar, print, `.ICS` and Google Sync), the 256 px rail with
+  Tag/Arbeitswoche/Woche/Monat/Agenda pill bar, print and `.ICS`; third-party sync is deliberately not ported, Runde 152), the 256 px rail with
   the mini month and the seven-category "MEINE KALENDER" list with counters, the month card with its
   33 px weekday band and 6 × 7 grid on 91 px rows clipped at the card edge, and the 28 px status
   footer. Every box was measured off the reference capture rather than guessed: header rows
@@ -192,7 +192,7 @@
   `Aktionen`) with the TS titles, widths, 16 px cell padding, 40 px thumbnails, slate-100 row rules
   and the stock pill/note stack. Four real causes were fixed instead of restyling: the shell's
   global `font-family` rule forced the system stack onto a module the reference renders in Plus
-  Jakarta Sans (the bundled static Google instances now match the reference face), the money cells
+  Jakarta Sans (the bundled static font instances now match the reference face), the money cells
   print `de-DE` (`499,00 €`) like `formatMoney`, the row separators are slate-100 instead of
   slate-200, and the low-stock pill regained its warning icon so those rows stop being 2 px tall.
   All 22 pairs were re-captured from the current release binary in the data state their TS reference
@@ -348,7 +348,7 @@ the tag is cut. The workspace, Tauri and UI manifests are already aligned at `26
 
 ### Added
 
-- Native Contacts workflow: batch creation with atomic multi-row persistence, CSV import with an editable preview and category assignment, Outlook/Google/Apple-style header recognition, vCard 2.1/3.0/4.0 import, and CSV/vCard export through native file dialogs. vCard parsing now handles grouped properties, quoted-printable values and soft line breaks with UTF-8/ISO-8859-1/Windows-1252 decoding, URI telephone values, truncated final cards, malformed email rejection and fallback across multiple EMAIL/TEL properties; export folds long UTF-8 lines safely. The import/export engine is in the Rust core with parser and round-trip tests; all new UI labels are translated in DE/EN/FR/ES.
+- Native Contacts workflow: batch creation with atomic multi-row persistence, CSV import with an editable preview and category assignment, common Outlook, Apple and web-mail contact header recognition, vCard 2.1/3.0/4.0 import, and CSV/vCard export through native file dialogs. vCard parsing now handles grouped properties, quoted-printable values and soft line breaks with UTF-8/ISO-8859-1/Windows-1252 decoding, URI telephone values, truncated final cards, malformed email rejection and fallback across multiple EMAIL/TEL properties; export folds long UTF-8 lines safely. The import/export engine is in the Rust core with parser and round-trip tests; all new UI labels are translated in DE/EN/FR/ES.
 
 ### Fixed
 

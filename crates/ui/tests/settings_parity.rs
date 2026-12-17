@@ -3,7 +3,7 @@
 //! The reference (`SettingsModule.tsx`) groups its sections in six navigation groups, shows the
 //! overview above every caption, carries a breadcrumb with a section search in its toolbar and has
 //! no position badge. Every entry of the navigation opens a working section; the reference areas
-//! this host cannot offer (Google/iCal connections, the Windows desktop app) are not listed at all.
+//! this host cannot offer (third-party connections, the Windows desktop app) are not listed at all.
 //! These tests pin that structure, the texts every entry resolves, the personalisation controls and
 //! the reset section, and the fact that each section renders with its own description.
 

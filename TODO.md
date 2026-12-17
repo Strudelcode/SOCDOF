@@ -495,7 +495,7 @@
 - [x] Tests: `--test taskbar_menu` 11 (neu: Anheften/Ablösen am Leistenknopf mit Zustand und Flag, Entfernen/Wiederherstellen über Startmenü mit Flag), `--test desktop_chrome` 9 (Menüzeilen je Zustand, Kachel-Zeilen)
 - [x] Live im Release-Build (Playwright, echte Maus, Reload-Runden): Anheften → Knopf → Reload bleibt; Ablösen → weg → Reload bleibt weg; Entfernen → Kachel weg → Reload bleibt weg → Startmenü holt sie zurück; Upload → blaues Bild → Reload bleibt; Abbruch unverändert; alle Taskleisten-Knöpfe, Sprachchip und alle neun Wandpapier-Einträge ändern etwas
       Belege: `docs/artifacts/gui-parity/r98-tile-menu-{light,dark}.png`
-- [ ] Offen: `+ Neuer Ordner` nur für die Sitzung, Icon-Positionen/Fenstergeometrie im Web-Host ungespeichert, natives Fenster von Hand prüfen — braucht deine Hand am Fenster
+- [ ] Offen: natives Fenster von Hand prüfen — braucht deine Hand am Fenster
 - [x] Ordner reload-fest: Web-Host lädt/speichert `DesktopLayout.folders` (Dateien über `folder_id`), `folders_changed` schreibt die Liste, `+ Neuer Ordner` überlebt die erneute Anmeldung
 - [x] Ordnermenü „Vom Desktop entfernen“ + `DesktopLayout.hidden_folders`; die Desktop-Schleife überspringt verborgene Kacheln, das Wandpapier-Menü bietet „Verborgene Ordner einblenden“ nur bei Bedarf
 - [x] `icon_positions` im Web-Host gespeichert (Ziehen/Anordnen), nach dem Reload wiederhergestellt; native Shell lädt/speichert dieselben Ordner- und Versteck-Felder
@@ -781,10 +781,10 @@
 
 ## Runde 152 — Produktbild offline, Drittanbieter aus offenen Listen gestrichen (2026-12-16)
 
-- [x] Entscheidung festgehalten: vorerst keine Drittanbieter und keine Netzdienste. Die Zeile
-      „Google-/iCal-Verbindungen und die Windows-App“ ist aus der offenen Liste gestrichen:
-      Google/OAuth/Discord sind bewusst nicht geplant (offline-first); der lokale iCal-Export bleibt,
-      die native Windows-App ist der bestehende `window`-Host
+- [x] Entscheidung festgehalten: vorerst keine Drittanbieter und keine Netzdienste. Die Zeile zu
+      Drittanbieter-/iCal-Verbindungen und der Windows-App ist aus der offenen Liste gestrichen:
+      OAuth- und Drittanbieter-Dienste sind bewusst nicht geplant (offline-first); der lokale
+      iCal-Export bleibt, die native Windows-App ist der bestehende `window`-Host
 - [x] Artikel: echtes Produktbild statt Emoji (Runde 152): lokale Bilddatei wählen (PNG/JPEG/GIF/WebP/
       BMP/ICO, max. 2 MB), als Base64-Daten-URL in `products.image_url` gespeichert (Schema v29),
       Vorschau im Formular, „Bild entfernen“; Liste und Detailansicht zeigen die Bildtextur, Emoji
@@ -795,8 +795,31 @@
       `encodes_readable_image_bytes_and_rejects_other_data`
 - [x] Katalog um sechs Schlüssel `products_image_*` in de/en/fr/es ergänzt (Katalog 3.746)
 - [x] Doku nachgezogen (`docs/feature-status.md`, `docs/rust-parity-status.md`, `RUST_MIGRATION.md`):
-      Googlesync/„Feedback (Discord)“ als bewusst zurückgestellt bzw. gestrichen geführt, Produktbild
+      Drittanbieter-Sync/„Feedback (Discord)“ als bewusst zurückgestellt bzw. gestrichen geführt, Produktbild
       als lokale Base64-Datei beschrieben
 - [x] Gates: `cargo fmt --all -- --check`, Clippy Core/UI `--features dialogs`/Web wasm `-D warnings`,
       Core 539, App 84, UI 560 Lib (inkl. `products` 18) + 93 Integration = 653 bestanden / 0 rot /
       1 übersprungen
+
+
+## Runde 153 — Google aus aktiven Anbindungen und offenen Listen entfernt (2026-12-17)
+
+- [x] Webview-Oberfläche ohne Google: Kategorie „Google Kalender“, Sync-Knopf, Marke und
+      zugehöriges CSS aus `calendar.ts`/`parity.css` entfernt; Texte in `settings_text.ts`,
+      `command_text.ts` und `docs.ts` sowie in den Webview- und UI-Sprachdateien (de/en/fr/es)
+      beschreiben nur noch lokalen Kalender und iCal-Export; Verbindungen heißen neutral
+      „Verbindungen“; Key-Parität in beiden Katalogen erhalten
+- [x] Status- und To-do-Dateien bereinigt: `AGENTS.md`, `STATUS.md`, `TODO.md`, `CHANGELOG.md`,
+      `docs/rust-parity-status.md`, `docs/rust-functional-parity-inventory.md`,
+      `docs/rust-ci-knowledge-base.md`, `docs/settings-rust-parity.md`, `docs/parity/README.md`,
+      `docs/feature-status.md`, `docs/contacts-rust-parity.md` und `RUST_MIGRATION.md`; veraltete
+      erledigte Einträge (Briefkopf, Avatare/Kontotyp/Recovery, Sprachpakete, System-Reset,
+      Schriftgröße 150 %, Werksreset) aus den offenen Listen entfernt; Notiz festgehalten:
+      bewusst keine Drittanbieter- und Netzdienste (offline-first); `freebuff-status/index.html`
+      neu erzeugt (0 Google, 7 offen, 361 erledigt)
+- [x] Behalten: „Apple / Google Pay“ als NFC-Zahlungsart-Label, Kontakt-CSV-Header-Kompatibilität,
+      historisches Release-Archiv im Handbuch, Referenz-Dateiname `lib/googleCalendar.ts` in der
+      Parity-Doku; `SOCDOF - TS/` bleibt nur Referenz
+- [x] Gates: `cargo fmt --all -- --check`, Clippy Core/UI `--features dialogs`/App/Web wasm
+      `-D warnings`, Core 539, App 84, UI 653 bestanden / 0 rot / 1 übersprungen, Webview-Build
+      (`npm run build` in `crates/app`) grün

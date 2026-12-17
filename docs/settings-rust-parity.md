@@ -19,13 +19,13 @@
 
 ## Explicit product scope decisions
 
-- Google account connections and Google Calendar synchronization are intentionally out of scope. Do not add Google OAuth, Google Calendar API clients, Google connection screens or background sync jobs as part of the native migration unless the product owner explicitly reopens this decision.
-- The local/native Calendar app remains a separate product feature; excluding Google sync does not mean removing the Calendar app.
+- Third-party account connections and external calendar synchronization are intentionally out of scope. Do not add third-party OAuth, external calendar API clients, connection screens or background sync jobs as part of the native migration unless the product owner explicitly reopens this decision (no third-party services, Runde 152).
+- The local/native Calendar app remains a separate product feature; excluding third-party sync does not mean removing the Calendar app.
 
 ## Explicitly not claimed as complete
 
 - Native display enumeration, monitor arrangement, virtual displays, primary-monitor switching, HDR and hardware night-light control require OS-specific Windows/Linux/macOS integrations. The current Display page persists only application scale and a night-light preference; it does not detect or rearrange monitors or change hardware/OS color temperature. The night-light switch must not be presented as an active hardware control until the OS integration exists.
-- Letterhead metadata is persisted but is not yet wired into every invoice, PDF, DOCX, email and print renderer. In particular, PDF/DIN 5008 rendering is not yet complete. That is the next document-rendering parity task.
+- Letterhead metadata is persisted and wired into PDF, DOCX and HTML print renderers (Runde 148); see `docs/feature-status.md` for the evidence.
 - TypeScript has additional Display fields and letterhead options; this commit is a functional native foundation, not a 95% parity sign-off.
 
 ## Verification gate

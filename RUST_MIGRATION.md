@@ -1208,7 +1208,7 @@ visual reference.
 | Dashboard, CalculatorModule, DesktopCalculatorWidget, DesktopWidgetsLayer, DesktopWidgetsModal, WidgetSettingsModal, WidgetsModule, WidgetsIcon | **done** | The webview dashboard loads real store aggregates through `dashboard`; `crates/app/ui/src/workspace_tools.ts` adds the integer-thousandths calculator with persisted history, the clock/date/notes/KPI widget layer with visibility settings, and TaskView with virtual desktops. The egui widgets remain in `crates/ui/src/widgets.rs`. |
 | Sidebar, TopBar, CommandPalette, CommandPaletteModal, DesktopWindowWorkspace, AppLauncher, AppLocationPickerModal, DynamicCalendarIcon, DynamicReportsIcon, SocdofLogo, FlagIcon | **partial** | The webview top bar has wrapped module tabs and Command/Tasks/Widgets/Calculator actions, and `command_palette.ts` searches modules, actions, contacts, products and invoices and runs the selected item; this is the launcher path. The legacy location picker has no Rust data model and stays out of scope. Desktop window chrome is native Tauri. |
 | AccountingModule, PurchasesModule, ReportsModule | **done** | Tauri commands `journal_entries`, `journal_summary`, `journal_cash_book`, `save_journal_entry`, `delete_journal_entry`, `export_journal_csv`, `purchase_orders`, `save_purchase_order`, `set_purchase_order_status`, `receive_purchase_order` and `report`; webview tabs for journal/cash book/BWA with real sums and CSV export, purchase orders with supplier/product validation and goods receipt, and period reports with invoice/status totals. Tests `journal_entries_summarise_cash_book_and_reject_invalid_values`, `purchase_orders_validate_references_and_receive_stock`; reply of invalid amount, kind, channel, vendor or product is rejected. |
-| CalendarModule, TaskViewModal | **partial** | Webview appointments have month/agenda CRUD and conflict rejection. TaskView (open modules, virtual desktops, direct switching) is in `workspace_tools.ts`. Third-party sync (Google/iCal OAuth) is deliberately out of scope (no third-party services for now, Runde 152); the local `.ics` export stays. |
+| CalendarModule, TaskViewModal | **partial** | Webview appointments have month/agenda CRUD and conflict rejection. TaskView (open modules, virtual desktops, direct switching) is in `workspace_tools.ts`. Third-party sync (external account OAuth) is deliberately out of scope (no third-party services for now, Runde 152); the local `.ics` export stays. |
 | TherapyPracticeModule, `therapy/`, therapy invoice templates | **present** | `crates/ui/src/therapie.rs`, core therapy modules. |
 | StudioDrawer, AccountScopedWorkspace | **present** | `crates/ui/src/studio.rs`; the Tauri window stays single-workspace. |
 | SupportServicesModule, SupportDocumentViewerModal, SupportTicketPrintModal, SupportTimesheetModal, SupportWorkItemModal | **present** | `crates/ui/src/support.rs`. |
@@ -1281,7 +1281,7 @@ listed as the next work in 18.5, not as an open parity gap.
   the documented `SOCDOF_SMOKE_DIALOG_CONFIRM` fixture for the decision path.
 - **SdI transmission and signature:** needs an accredited SdI channel, credentials and a signature
   key/certificate. The XML generation and validation are implemented; sending/signing is not.
-- **Google Calendar / iCal sync (deliberately dropped, Runde 152):** would need the owner's OAuth client, consent and the remote service. No third-party services for now; the local `.ics` export stays.
+- **Third-party calendar sync (deliberately dropped, Runde 152):** would need an external account, OAuth consent and a remote service. No third-party services for now; the local `.ics` export stays.
 - **Discord bot / webhook feedback:** needs a bot token or webhook URL and the external Discord
   service.
 - **Signed updater feed:** needs release signing keys and a published signed feed; the update check
@@ -1297,7 +1297,7 @@ listed as the next work in 18.5, not as an open parity gap.
 - **Projects module (first functional app port, 2026-11-13):** added `AppModule::Projects` to the permission matrix and App Store; native egui project/task CRUD uses the persistent SQLite store and core validation/metrics. It supports contact linking, budget/hourly rate, project/task statuses and priorities, billable logged hours, CSV export via the native save dialog, and draft invoice creation from billable logged tasks using the active invoice template. The created invoice opens in the native Invoices screen. Added DE/EN/FR/ES catalogues and regression tests for CRUD, validation, billing totals and legacy built-in-role upgrades. Remaining parity review: edge-case comparison of project filters, task transitions, CSV output and invoice numbering against the Tauri command path.
 - **Fleet module (second functional app port, 2026-11-13):** registered `AppModule::Fleet` in the 18-module permission/App Store catalogue and native desktop launcher. The native egui app now manages vehicles, trips and fuel/charging receipts with the shared SQLite APIs and core validation, automatically advances vehicle odometers for new trips, computes business/private/commute kilometres and the €0.30/km allowance, and exports the logbook CSV with a native save dialog. CRUD, validation and persistence regression tests are included; DE/EN/FR/ES labels are present. Vehicle, purpose and inclusive date filters are now present; remaining work is side-by-side verification of filter behavior, edit edge cases and CSV output.
 
-- **Contacts module (2026-11-13):** added native batch creation with atomic persistence, CSV and vCard import, a removable import preview with category assignment, and native CSV/vCard export through save dialogs. The Rust core includes RFC 4180-style quoted-field parsing, separator detection, common Outlook/Google/Apple/German headers, UTF-8 BOM CSV output, vCard 2.1/3.0/4.0 parsing, grouped properties, folded-line handling, URI telephone normalization, truncated final-card recovery and UTF-8-safe 75-octet vCard export folding. Regression tests cover duplicate/blank rows, malformed quoted tails, 5,000-row CSV input, vCard variants and round trips. Remaining: quoted-printable/charset support, multiple EMAIL/TEL property scanning, cancellation/unreadable-file platform checks and exact TypeScript output parity. DE/EN/FR/ES labels are registered in the catalogue inventory.
+- **Contacts module (2026-11-13):** added native batch creation with atomic persistence, CSV and vCard import, a removable import preview with category assignment, and native CSV/vCard export through save dialogs. The Rust core includes RFC 4180-style quoted-field parsing, separator detection, common Outlook, Apple, web-mail and German headers, UTF-8 BOM CSV output, vCard 2.1/3.0/4.0 parsing, grouped properties, folded-line handling, URI telephone normalization, truncated final-card recovery and UTF-8-safe 75-octet vCard export folding. Regression tests cover duplicate/blank rows, malformed quoted tails, 5,000-row CSV input, vCard variants and round trips. Remaining: quoted-printable/charset support, multiple EMAIL/TEL property scanning, cancellation/unreadable-file platform checks and exact TypeScript output parity. DE/EN/FR/ES labels are registered in the catalogue inventory.
 - **Native macOS host build:** temporarily gated in the desktop matrix. The current egui 0.27/winit 0.29 stack resolves `objc2 0.4.1`, which fails to compile with the current Rust toolchain. Linux and Windows native builds remain enabled; a framework/dependency upgrade is still required before macOS native parity can be claimed.
 - **Accounting and tax-advisor ledger (2026-11-13):** the native Accounting screen loads a core aggregate across sent/paid/overdue invoices, non-draft purchases and completed POS receipts. It presents BWA revenue/cost/result, 7% and 19% VAT bases, output/input VAT and liability, open receivables and POS Z-report tender totals. Today and inclusive custom date ranges are supported. The tax-advisor ledger now exports twelve monthly Excel-compatible sheets with formulas and DE/EN/FR/ES labels plus a selected-month CSV, with selectable years, separate cash/bank totals, sequential carry-over, editable persisted opening balances and transaction sources from practice billing items, paid invoice payments, POS receipts, non-draft purchases and manual journal entries. Linked invoices are suppressed when billing items already represent them. Remaining: therapy practice trips with their per-trip rates, formula/layout and exact byte parity against the legacy workbook, local-timezone boundaries and full cross-platform CI; see `docs/accounting-rust-parity.md`.
 - **Native Rust desktop host (first integration pass, 2026-11-13):** `cargo run -p socdof-ui --features window --bin socdof-ui-desktop` now starts the egui shell with the persistent SQLite database, the shared `network_session.lock`, saved language/theme/accent and real setup/login. `GalleryState::from_store` deliberately skips all sample records and demo credentials; `GalleryState::new` remains the isolated fixture path for visual tests. Lock/sign-out/account-switch actions return to the authentication screen. The Tauri webview and its installer are retained until native parity and OS integrations are proven.
@@ -1360,8 +1360,8 @@ Functional parity is being completed before GUI polish. The native Restaurant, P
   (`crates/ui/src/{pos,support,therapie,studio}.rs`); POS is also available in the Tauri webview.
 - [ ] Installer/bundling verification for `.deb`/AppImage and the Windows bundles — this Linux VM has
   no packaging toolchain/root and no Windows runner; the CI desktop job owns those builds.
-- [ ] Environment-bound items in 18.4 (SdI/signature, Discord, signed updater feed,
-  real GPU, mobile companion) and the owner decisions in §17 remain outside repository-only work.
+- [ ] Environment-bound items in 18.4 (SdI/signature, signed updater feed, real GPU, mobile
+  companion) and the owner decisions in §17 remain outside repository-only work.
 
 Feature work from the previous passes is closed: dashboard, contact detail/picker,
 calculator/widgets, command palette, TaskView, auth/users/language, manual and storage inspector.
@@ -2976,10 +2976,10 @@ none) and the visual pixel comparison — this block targets functional parity o
 ## 16.28 Calendar & appointments parity (2026-11-27)
 
 `CalendarModule.tsx` renders a merged event list: local events from `localStorage`, invoice due
-dates built by `buildUnifiedCalendarEvents` and Google events from `lib/googleCalendar.ts`. This
-block ports the local half and keeps the Google half out of scope: OAuth, the Google Calendar API
-and the invoice push need credentials and a network backend that the Rust build deliberately does
-not have.
+dates built by `buildUnifiedCalendarEvents` and external calendar events from `lib/googleCalendar.ts`.
+This block ports the local half and keeps third-party sync out of scope: external-account OAuth, a
+remote calendar API and the invoice push need credentials and a network backend that the Rust build
+deliberately does not have (no third-party services, Runde 152).
 
 **Domain** `crates/core/src/domain/appointment.rs`:
 - `AppointmentCategory` with the six reference categories (invoice, customer, meeting, deadline,
@@ -3024,7 +3024,7 @@ overflows (search field wider than the phone row, long invoice titles in the age
 **Evidence:** `docs/artifacts/gui-parity/rust-49-calendar-{light,dark}.png`,
 `rust-49-calendar-workweek-{light,dark}.png`, `rust-49-calendar-form-{light,dark}.png`.
 
-**Still open:** Google Calendar sync (OAuth/API/invoice push), `window.print()` (no desktop
+**Still open:** `window.print()` (no desktop
 equivalent; the ICS export covers exchange), the reference's mobile bottom sheets (the Rust form
 stacks on phone widths) and the pixel comparison. Recurrence and ICS import do not exist in the
 reference, so they are not gaps.
@@ -3891,8 +3891,8 @@ reference build itself, measured through the browser DOM.
   Audio, Users, Roles, Security, Updates, Backup, Portable) and `index()` runs 0..14. The six groups
   are exposed as `settings_nav()` with `NavEntry::Tab` / `NavEntry::Unavailable`, and
   `settings_sections()` returns the sections in navigation order.
-- **Three reference sections this host cannot deliver** — `settings_nav_connections` (Google/iCal
-  sync needs an OAuth round trip), `settings_nav_windows` (describes the native Windows app) and
+- **Three reference sections this host cannot deliver** — `settings_nav_connections` (third-party
+  sync needs an OAuth round trip and is deliberately not planned, Runde 152), `settings_nav_windows` (describes the native Windows app) and
   `settings_nav_reset` (factory reset) — are dimmed sidebar rows without a click path and with the
   `settings_unavailable_hint` tooltip, so no silent control exists. A test rules out that any of them
   is reachable through another route.
@@ -6031,11 +6031,11 @@ modules with fresh preview renders and sources; reports has no TS module (only
 ## Round 152 — Offline product image, third-party items dropped from open lists (2026-12-16)
 
 **Third-party decision.** No third-party services or network services for now. The open TODO line
-"Google-/iCal-Verbindungen und die Windows-App" is removed: Google/OAuth and Discord feedback are
-deliberately not planned (the native edition stays offline-first), the local `.ics` export remains,
-and the native Windows app is the existing `window` host. `docs/feature-status.md` marks Discord
-feedback as `zurückgestellt`; the open Google/iCal checklist items and the Google sync notes in
-`docs/rust-parity-status.md` are removed.
+about third-party/iCal connections and the Windows app is removed: external-account OAuth and
+Discord feedback are deliberately not planned (the native edition stays offline-first), the local
+`.ics` export remains, and the native Windows app is the existing `window` host.
+`docs/feature-status.md` marks Discord feedback as `zurückgestellt`; the open third-party calendar
+checklist items and notes in `docs/rust-parity-status.md` are removed.
 
 **Product image.** `products.image_url` (schema v29, `images` encoded by `encode_image_data_url` in
 `crates/core/src/settings_service.rs`) stores a local image file (PNG/JPEG/GIF/WebP/BMP/ICO, max
@@ -6049,3 +6049,33 @@ feature (web host) the file picker is hidden; the legacy import/export carries `
 `roundtrips_product_image_url_and_clears_it`, `stores_an_uploaded_product_image_offline_and_removes_it`,
 `rejects_oversized_and_unreadable_product_images`; gates: fmt, clippy core/UI (`--features dialogs`)
 and web wasm with `-D warnings`, core 539, app 84, UI 653 passed / 0 failed / 1 ignored.
+
+
+## Round 153 — Google removed from active integrations and open lists (2026-12-17)
+
+**Webview UI.** The Tauri webview no longer has a "Google Kalender" category, a "Google Sync"
+button, a Google mark or the related CSS (`crates/app/ui/src/{calendar.ts,parity.css}`). The
+calendar descriptions in `command_text.ts`, `docs.ts` and `settings_text.ts` (connections label
+now "Verbindungen" / "Connections" / "Connexions" / "Conexiones") and the matching keys in
+`crates/app/ui/locales/*.json` and `crates/ui/locales/*.json` describe only the local calendar and
+the iCal export. Key parity was checked for both catalogues (1148 and 3746 keys).
+
+**Status and open lists.** Google is no longer named as an open task or planned feature in
+`AGENTS.md`, `STATUS.md`, `TODO.md`, `CHANGELOG.md`, `docs/rust-parity-status.md`,
+`docs/rust-functional-parity-inventory.md`, `docs/rust-ci-knowledge-base.md`,
+`docs/settings-rust-parity.md`, `docs/parity/README.md`, `docs/feature-status.md`,
+`docs/contacts-rust-parity.md` and `RUST_MIGRATION.md`. Outdated finished entries (letterhead,
+avatars/contact type/recovery, language packs, system reset, 150 % font size) were removed from the
+open lists. `docs/rust-parity-status.md` records "no third-party or network services (offline
+first)" as a deliberate decision. `freebuff-status/index.html` was regenerated (0 Google mentions,
+7 open, 361 done).
+
+**Kept for compatibility.** The NFC payment label "Apple / Google Pay", the Google Contacts CSV
+header compatibility in `crates/core/src/contact_import_export.rs` and `crates/core/src/csv.rs`
+(with the `contains("google")` NFC detection in `crates/core/src/domain/payment.rs`), the historical
+release archive in `crates/ui/src/documentation_releases.rs`, the `docs/baseline.md` reference
+dependency list and the reference file name `lib/googleCalendar.ts` in the parity docs.
+`SOCDOF - TS/` remains reference only.
+
+**Verification.** fmt, clippy core/UI (`--features dialogs`)/app/web wasm with `-D warnings`, core
+539, app 84, UI 653 passed / 0 failed / 1 ignored, `npm run build` in `crates/app` green.

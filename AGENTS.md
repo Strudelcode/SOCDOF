@@ -60,20 +60,20 @@ Overview (details, code paths and evidence are in the status file):
 |---|---|
 | Shell, taskbar, windows, virtual desktops | `teilweise` — blur, OS tray and the studio/widget module remain |
 | Auth, setup wizard, users & roles | `fertig` — the web host follows the browser theme on `System` (`rust-53`) |
-| Settings | `teilweise` — factory reset, monitor layout, letterhead in every renderer; navigation and overview follow `SettingsModule.tsx` (15 sections, 6 groups, 3 dimmed unavailable entries) |
-| Flotte | `fertig` — Tabelle, Fahrzeugkarten, Belege, Kennzahlen und Tabs folgen `FleetModule.tsx`; Formulare und Löschrückfrage sind Dialoge, die Aktionen sitzen **in der Kopfkarte** (`module_header_with_actions`), der CSV-Export läuft über `file_save` auch im Browser, und `pointer_flow_switches_tabs_filters_and_edits_record` klickt Anlegen, Bearbeiten, Löschen, Fahrzeugfilter, Tab-Wechsel und CSV-Export gegen einen echten Store durch (Belege `r112-fleet-*`, `r113-fleet-*`); Restaurant bleibt ungeprüft |
-| App Store, contacts, accounting, projects, restaurant, textwerk, editor, reports, users | `fertig` (Restaurant in Runde 114 auf `RestaurantModule.tsx` gebracht: vier Tabs mit Zählern, Tischkacheln, Schnellauswahl, Bon-Panel, KDS, Speisekarte, Verlauf, Dialoge für Abrechnung/Z-Bon/Gericht; `pointer_flow_switches_tabs_filters_and_edits_record` klickt Anlegen, Bearbeiten, Löschen, Storno, Abrechnung, Filter und Tabs gegen einen echten Store durch, Gegenprobe rot, Belege `r114-*`; Runde 115 fährt jeden Ablauf im laufenden Programm gegen eine neue Datei-Datenbank und belegt den Neustart im zweiten Prozess (`cargo run -p socdof-ui --bin socdof-ui-session`, Belege `r115-session-*`); App Store `teilweise`: Kategorie-Chips und die Detailansicht beim Kartenklick fehlen; Projekte `teilweise`: Portfoliokarten mit Erfasst-Block und den vier Schnellaktionen sind gebaut, und die Trefferflächen sind mit synthetischen Klicks getestet (Chip-Klick wählt das Projekt nicht mit aus); Aufgaben-Übergänge (ein Schritt je Klick, Sprünge abgelehnt), der GoBD-CSV-Export und die Rechnungsnummern aus der Referenzserie `INV/YYYY/NNNN` sind gebaut und getestet, siehe `docs/feature-status.md`) |
+| Settings | `teilweise` — monitor layout editing and OS-level display/night-light control remain; factory reset, letterhead in every renderer, language packs and navigation/overview are done (no third-party connections, deliberately not planned) |
+| Flotte | `fertig` — Tabelle, Fahrzeugkarten, Belege, Kennzahlen und Tabs folgen `FleetModule.tsx`; Formulare und Löschrückfrage sind Dialoge, die Aktionen sitzen **in der Kopfkarte** (`module_header_with_actions`), der CSV-Export läuft über `file_save` auch im Browser, und `pointer_flow_switches_tabs_filters_and_edits_record` klickt Anlegen, Bearbeiten, Löschen, Fahrzeugfilter, Tab-Wechsel und CSV-Export gegen einen echten Store durch (Belege `r112-fleet-*`, `r113-fleet-*`); Restaurant in Runde 114/115 und 151 geprüft |
+| App Store, contacts, accounting, projects, restaurant, textwerk, editor, reports, users | `fertig` — details, tests and evidence in `docs/feature-status.md` |
 | Invoices | `fertig` — CRUD, status, dunning, mail, payment, PDF/DOCX, templates, FatturaPA inspector, status filter chips with counts and duplicate as a new draft |
-| Products | `fertig` — CRUD, labels, reorder assistant, double-entry journal, category/low-stock chips with counts, duplicate as a copy, link extractor for marketplaces and shops (name, SKU, ASIN, category, shop, description) |
-| Purchases | `teilweise` — product link per position done; duplicate, KPIs, print remain |
+| Products | `fertig` — CRUD, labels, reorder assistant, double-entry journal, category/low-stock chips with counts, duplicate as a copy, link extractor for marketplaces and shops (name, SKU, ASIN, category, shop, description), local product image (Base64 data URL, max. 2 MB, Runde 152) |
+| Purchases | `teilweise` — product link per position, duplicate, KPIs, PDF print and mail draft done; the Amazon reorder channel reports that no channel is connected (no third-party services) |
 | POS | `fertig` — product tiles, barcode quick add, cart with discount, checkout and Z report with text export (schema v24, seed, three preview scenes, four languages); deliberately open: no receipt printer or card/NFC terminal (payment methods are only recorded), Z report is a Rust extension, invoice only with a selected customer, no pixel comparison |
-| Calendar | `teilweise` — work week, all-day, categories, invoice entries and ICS export done; Google sync, print and mobile sheets remain |
-| Therapy | `teilweise` — practice dashboard, appointments tab, batch billing remain |
-| Support & mobile companion | `teilweise` — ticket PDF acceptance, work-item checklist remain |
-| Documentation | `teilweise` — the manual content is still short |
-| **Quick billing / Schnellkasse (`ios_billing`)** | `fertig` — Bon-Druck und echte TSE bleiben offen |
-| **Spreadsheet (`table`)** | `fertig` — Vorlagen-Speicher der Vorlage bleibt offen |
-| Feedback (Discord) | `offen` — network feature, deliberately deferred |
+| Calendar | `teilweise` — work week, all-day, categories, invoice entries and ICS export done; print and mobile sheets remain (third-party sync deliberately not planned) |
+| Therapy | `teilweise` — clients, sessions, practice dashboard, appointments tab, single/collective billing and mileage are done; see `docs/rust-parity-status.md` §3 for the remaining checks |
+| Support & mobile companion | `teilweise` — tickets, work items, ticket PDF acceptance and timesheets are done; full workflow acceptance and real mobile companion hardware remain |
+| Documentation | `fertig` — manual content (20 chapters, 60 blocks), overview and release archive follow the reference; the real browser start is a manual check |
+| **Quick billing / Schnellkasse (`ios_billing`)** | `teilweise` — Bon-Druck, E-Mail-Versand, Beweisfotos und echte TSE-Hardware bleiben offen |
+| **Spreadsheet (`table`)** | `fertig` — the reference template storage is unused and not ported |
+| Feedback (Discord) | `zurückgestellt` — third-party service, deliberately deferred (no third-party services, offline-first) |
 
 Status values: `fertig` = behaviour, persistence and tests verified against `SOCDOF - TS/`;
 `teilweise` = real data path works and the named gap is listed; `offen` = not present in Rust;

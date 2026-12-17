@@ -9,7 +9,7 @@ This checklist tracks the native Rust port against:
 
 - Multi-row creation with row validation and one SQLite transaction.
 - CSV import with comma, semicolon and tab delimiter detection, quoted values, escaped quotes and embedded newlines.
-- Header matching for common German, English, French, Spanish, Outlook, Google Contacts and Apple Contacts labels, including tax-ID aliases and multiple business/home/other address columns with first-non-empty fallback.
+- Header matching for common German, English, French, Spanish, Outlook, Apple Contacts and web-mail contact labels, including tax-ID aliases and multiple business/home/other address columns with first-non-empty fallback.
 - vCard 2.1/3.0/4.0 import with grouped property names, folded-line unfolding, quoted-printable decoding (including soft line breaks and ISO-8859-1/Windows-1252/UTF-8), URI telephone normalization, truncated-final-card recovery, malformed email rejection and escaped text values.
 - Import preview with row removal and one category applied to all selected rows.
 - CSV export with UTF-8 BOM, semicolon delimiter, quoted fields and CRLF records.

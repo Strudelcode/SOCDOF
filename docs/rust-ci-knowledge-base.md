@@ -589,7 +589,7 @@ For native Linux idle measurement, use the same Xvfb environment as `.github/wor
 - **Core:** Added an RFC 5545 exporter for native local appointments. Events are deterministically sorted and contain stable UIDs, UTC timestamps, lifecycle status, escaped text fields and CRLF line endings.
 - **Interop:** Long UTF-8 content lines are folded at 75 octets; CR/LF, backslashes, commas and semicolons are escaped to prevent event-field injection.
 - **UI:** Settings are not involved; the Calendar toolbar offers an .ics save dialog in native builds. The export includes only the appointments currently visible after the active search and status filter.
-- **Privacy/scope:** No Google sign-in, OAuth, network sync or external calendar connection is used.
+- **Privacy/scope:** No third-party sign-in, OAuth, network sync or external calendar connection is used (no third-party services, Runde 152).
 - **Tests:** Added core tests for escaping, UTC timestamps, deterministic ordering and UTF-8 line folding, plus UI file-export coverage.
 - **Verification:** Native dialogs, Linux/Windows/macOS builds and the full workspace tests must pass before this feature is considered released.
 

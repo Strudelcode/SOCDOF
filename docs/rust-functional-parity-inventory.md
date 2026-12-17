@@ -267,7 +267,7 @@ The F11 action is emitted as a viewport fullscreen command and remains covered b
 - SMTP port validation is strict (1–65535). SMTP passwords are not stored in profile data; an OS credential-store integration is required before adding that field.
 - Added a native Shortcuts section for implemented Rust-host hotkeys and split Language from Personalization in Settings.
 - Existing General, Security, Backup, Users, Roles, Updates and Portable sections remain available.
-- Still open against TypeScript: account recovery questions, avatars, monitor layout editing and OS-level resolution/orientation controls, Google Calendar/iCal connections, letterhead/logo editor, storage inspector/export workflows and destructive full-system reset (virtual desktop management, sound section, custom language-pack import/export, OS-locale synchronization and all five command-palette quick actions landed on 2026-11-27, see `RUST_MIGRATION.md`).
+- Still open against TypeScript (current list in `docs/rust-parity-status.md` §3): monitor layout editing and OS-level resolution/orientation controls, sound catalogue (no audio backend), taskbar backdrop blur, OS nightlight as real color temperature, OS tray/autostart, studio/widget module, full workflow acceptance for App Store, Support and Editor/Textwerk, Bon-Druck/TSE hardware and mobile companion devices. Third-party services and network sync are deliberately not planned (Runde 152).
 - Verification: current-head CI and payment persistence regression test pending.
 
 
@@ -314,4 +314,4 @@ The F11 action is emitted as a viewport fullscreen command and remains covered b
 
 - The native calendar exports the currently visible, search/status-filtered local appointments to RFC 5545 iCalendar (.ics).
 - Exported events include stable UIDs, UTC start/end timestamps, creation/update metadata, escaped summary/location/description text and lifecycle status.
-- Lines are folded at the RFC 5545 75-octet limit. The export is local and does not connect to Google Calendar or any external calendar service.
+- Lines are folded at the RFC 5545 75-octet limit. The export is local and does not connect to any external calendar service; third-party sync is deliberately not planned (Runde 152).

@@ -5920,9 +5920,6 @@ body.palette-desktop .desktop-shortcut {
   font-family: inherit; font-size: 12px; line-height: 16px; font-weight: 600;
 }
 #view-calendar .cal-secondary svg { width: 14px; height: 14px; }
-#view-calendar .cal-secondary.is-google { gap: 6px; background: #fff; border-color: #cbd5e1; font-weight: 700; }
-#view-calendar .cal-google { display: grid; place-items: center; width: 14px; height: 14px; }
-#view-calendar .cal-google svg { width: 14px; height: 14px; }
 
 /* Body: sidebar + month grid --------------------------------------------- */
 
@@ -6081,7 +6078,6 @@ body.palette-desktop .desktop-shortcut {
 :root[data-theme="dark"] #view-calendar .cal-period-group,
 :root[data-theme="dark"] #view-calendar .cal-modes,
 :root[data-theme="dark"] #view-calendar .cal-secondary { background: #1e293b; border-color: #334155; color: #cbd5e1; }
-:root[data-theme="dark"] #view-calendar .cal-secondary.is-google { background: #0f172a; border-color: #334155; }
 :root[data-theme="dark"] #view-calendar .cal-today { background: #0f172a; color: #e2e8f0; }
 :root[data-theme="dark"] #view-calendar .cal-mode { color: #94a3b8; }
 :root[data-theme="dark"] #view-calendar .cal-mode:hover:not(.is-active) { background: rgba(255, 255, 255, 0.06); color: #f1f5f9; }
