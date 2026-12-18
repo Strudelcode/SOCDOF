@@ -802,6 +802,69 @@ pub fn modal(
     still_open
 }
 
+/// Modal dialog of a module window, painted above the desktop window layer.
+///
+/// Module windows live in `egui::Order::Foreground`, while [`modal`] is an `egui::Window` in
+/// `Order::Middle` and ends up behind the window that opened it. This variant keeps the dialog
+/// card look, takes a maximum width and scrolls its body when the content is taller than the
+/// screen.
+pub fn modal_foreground(
+    ctx: &Context,
+    theme: &Theme,
+    open: &mut bool,
+    title: &str,
+    max_width: f32,
+    add_contents: impl FnOnce(&mut Ui) -> bool,
+) -> bool {
+    if !*open {
+        return false;
+    }
+    let screen = ctx.screen_rect();
+    let width = (screen.width() - 48.0).clamp(240.0, max_width.max(240.0));
+    egui::Area::new(Id::new("socdof-modal-foreground-scrim"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .show(ctx, |ui| {
+            let (scrim, _) = ui.allocate_exact_size(screen.size(), Sense::click());
+            ui.painter()
+                .rect_filled(scrim, Rounding::same(0.0), Color32::from_black_alpha(150));
+        });
+    let mut close_requested = false;
+    egui::Area::new(Id::new(("socdof-modal-foreground", title)))
+        .order(egui::Order::Foreground)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .show(ctx, |ui| {
+            egui::Frame::none()
+                .fill(theme.palette.surface)
+                .stroke(Stroke::new(1.0_f32, theme.palette.border))
+                .rounding(Rounding::same(RADIUS_DIALOG))
+                .inner_margin(egui::Margin::same(CARD_PADDING))
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    ui.label(
+                        RichText::new(title)
+                            .size(14.0)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text),
+                    );
+                    ui.add_space(10.0);
+                    egui::ScrollArea::vertical()
+                        .max_height((screen.height() - 220.0).max(160.0))
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            // Dense report rows: keep label rows compact while buttons and inputs
+                            // keep their fixed control height.
+                            ui.spacing_mut().interact_size.y = 20.0;
+                            ui.spacing_mut().item_spacing.y = 6.0;
+                            close_requested = add_contents(ui);
+                        });
+                });
+        });
+    let still_open = !close_requested;
+    *open = still_open;
+    still_open
+}
+
 /// Like [`modal`], but painted above the desktop window layer.
 ///
 /// The desktop windows live in `egui::Order::Foreground`, while an `egui::Window` paints in

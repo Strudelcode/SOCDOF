@@ -13,7 +13,7 @@ use socdof_core::pdf::writer::Document;
 use socdof_core::store::quick_billing::QuickBillingSettings;
 use uuid::Uuid;
 
-use crate::components::{button, modal, ButtonVariant};
+use crate::components::{button, modal_foreground, ButtonVariant};
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::quick_billing::{format_time, money, payment_key, status_key};
@@ -562,7 +562,7 @@ pub fn dialogs(
             };
             if kind == PrintKind::Email(id) {
                 let title = texts.get("quick_billing_mail_title");
-                modal(ctx, theme, &mut open, title, |ui| {
+                modal_foreground(ctx, theme, &mut open, title, 680.0, |ui| {
                     ui.label(
                         RichText::new(format!(
                             "{} · {}",
@@ -670,10 +670,10 @@ pub fn dialogs(
                 return;
             }
             let title = texts.get("quick_billing_print_receipt_title");
-            modal(ctx, theme, &mut open, title, |ui| {
+            modal_foreground(ctx, theme, &mut open, title, 680.0, |ui| {
                 ScrollArea::vertical()
-                    .max_height(420.0)
-                    .auto_shrink([false, false])
+                    .max_height(260.0)
+                    .auto_shrink([false, true])
                     .show(ui, |ui| {
                         receipt_preview(ui, theme, texts, settings, &receipt)
                     });
@@ -748,10 +748,10 @@ pub fn dialogs(
         }
         PrintKind::Journal => {
             let title = texts.get("quick_billing_print_journal_title");
-            modal(ctx, theme, &mut open, title, |ui| {
+            modal_foreground(ctx, theme, &mut open, title, 680.0, |ui| {
                 ScrollArea::vertical()
-                    .max_height(420.0)
-                    .auto_shrink([false, false])
+                    .max_height(260.0)
+                    .auto_shrink([false, true])
                     .show(ui, |ui| {
                         ui.label(RichText::new(store_name(settings, texts)).strong());
                         ui.separator();

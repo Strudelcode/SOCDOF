@@ -37,7 +37,7 @@ use socdof_core::{now_millis, CoreResult};
 use socdof_ui::accounting::{accounting_window, AccountingState};
 use socdof_ui::app_store::{app_store_window, AppStoreState};
 use socdof_ui::appointments::{
-    appointments_window, AppointmentsDetail, AppointmentsState, AppointmentsView,
+    appointments_window, seed_appointments, AppointmentsDetail, AppointmentsState, AppointmentsView,
 };
 use socdof_ui::auth::{auth, AuthState, AuthView, SetupAccountType, SetupTemplate};
 use socdof_ui::auth_screens::{module_visible_for, template_apps_for};
@@ -61,10 +61,14 @@ use socdof_ui::pos::{pos_window, PosState};
 use socdof_ui::products::{products_window, ProductsState, ProductsView};
 use socdof_ui::projects::{projects_window, ProjectsState};
 use socdof_ui::purchases::{purchases_window, PurchasesState};
+use socdof_ui::quick_billing::{
+    quick_billing_window, seed_quick_billing, QuickBillingState, QuickBillingView,
+};
 use socdof_ui::reports::{reports_window, ReportsState};
 use socdof_ui::restaurant::{restaurant_window, RestaurantState};
 use socdof_ui::settings::{settings_window, DataFolderRequest, MoveOutcome, SettingsState};
 use socdof_ui::shell::{Onboarding, ShellState};
+use socdof_ui::studio::StudioTab;
 use socdof_ui::support::{support_window, SupportState};
 use socdof_ui::theme::{Appearance, Theme};
 use socdof_ui::therapie::{therapie_window, TherapieState};
@@ -196,6 +200,8 @@ struct WebApp {
     pos: PosState,
     /// Calendar module.
     appointments: AppointmentsState,
+    /// Quick billing module.
+    quick_billing: QuickBillingState,
     /// Settings module.
     settings: SettingsState,
     /// Interface click of the browser host; honours the sound preferences of the account.
@@ -300,6 +306,7 @@ impl WebApp {
             purchases: PurchasesState::new(),
             pos: PosState::new(),
             appointments: AppointmentsState::new(),
+            quick_billing: QuickBillingState::new(),
             settings: SettingsState::new(),
             users: UsersState::new(),
             editor: EditorState::new(),
@@ -633,6 +640,7 @@ impl WebApp {
                 self.appointments.screen = AppointmentsDetail::Calendar;
                 self.appointments.view = AppointmentsView::Month;
             }
+            "ios_billing" => self.quick_billing.reset_for_open(&self.store)?,
             "settings" => {
                 self.settings.reset_for_open();
                 self.settings
@@ -786,6 +794,7 @@ impl WebApp {
                 purchases,
                 pos,
                 appointments,
+                quick_billing,
                 settings,
                 users,
                 editor,
@@ -870,6 +879,20 @@ impl WebApp {
                             now,
                         );
                         std::mem::take(&mut appointments.back)
+                    }
+                    "ios_billing" => {
+                        quick_billing_window(
+                            ctx,
+                            active,
+                            ui,
+                            theme,
+                            texts,
+                            focus,
+                            quick_billing,
+                            store,
+                            now,
+                        );
+                        std::mem::take(&mut quick_billing.back)
                     }
                     "settings" => {
                         settings_window(ctx, active, ui, theme, texts, focus, settings, store, now);
@@ -1583,6 +1606,9 @@ impl eframe::App for WebApp {
         if close_cooldown_hook() {
             self.auth.quit_gate.window_closed(now);
         }
+        if self.signed_in() && now >= self.desktop_transition_until {
+            self.apply_preview_hook(now);
+        }
 
         if self.signed_in() {
             if ctx.input(|input| !input.events.is_empty()) {
@@ -1688,6 +1714,146 @@ impl eframe::App for WebApp {
     }
 }
 
+/// Reads and consumes `window.__socdofPreview = { app, scene }` of the local preview hook.
+fn take_preview_hook() -> Option<(String, String)> {
+    let window = web_sys::window()?;
+    let key = wasm_bindgen::JsValue::from_str("__socdofPreview");
+    let value = js_sys::Reflect::get(&window, &key).ok()?;
+    if value.is_null() || value.is_undefined() {
+        return None;
+    }
+    let _ = js_sys::Reflect::delete_property(&window, &key);
+    let field = |name: &str| {
+        js_sys::Reflect::get(&value, &wasm_bindgen::JsValue::from_str(name))
+            .ok()
+            .and_then(|item| item.as_string())
+    };
+    let app = field("app")?;
+    let scene = field("scene").unwrap_or_default();
+    Some((app, scene))
+}
+
+impl WebApp {
+    /// Opens the screen named by the preview hook, with the sample data of the scene.
+    fn apply_preview_hook(&mut self, now: i64) {
+        let Some((target, scene)) = take_preview_hook() else {
+            return;
+        };
+        // Start every preview scene from a clean desktop: one window, no dialog of the last scene.
+        self.windows = WindowManager::new();
+        self.open = None;
+        let _ = self.quick_billing.reset_for_open(&self.store);
+        match target.as_str() {
+            "studio" => {
+                self.shell.studio.open(&self.store);
+                self.shell.studio.set_tab(StudioTab::Data);
+            }
+            "calendar" => {
+                if self.appointments.appointments.is_empty() {
+                    let _ = seed_appointments(&self.store, &self.texts);
+                }
+                let _ = self.open_screen(AppId::new("calendar"), now);
+                // The sample appointments sit in the month of SAMPLE_NOW_MS, not in today's month.
+                self.appointments.calendar = socdof_ui::calendar::CalendarState::from_millis(
+                    socdof_ui::dashboard::SAMPLE_NOW_MS,
+                );
+                let _ = self.appointments.refresh(&self.store);
+            }
+            "ios_billing" => self.preview_quick_billing(&scene, now),
+            other => {
+                if let Some(app) = startup_app_id(other) {
+                    let _ = app_store::set_active(&self.store, other, true);
+                    let active = self.active_modules();
+                    self.icons = desktop_icons(&self.texts, &active, self.auth.account_type);
+                    let _ = self.open_screen(app, now);
+                }
+            }
+        }
+    }
+
+    /// Opens quick billing with the sample state of one preview scene.
+    fn preview_quick_billing(&mut self, scene: &str, now: i64) {
+        let _ = app_store::set_active(&self.store, "ios_billing", true);
+        let active = self.active_modules();
+        self.icons = desktop_icons(&self.texts, &active, self.auth.account_type);
+        let _ = self.open_screen(AppId::new("ios_billing"), now);
+        if self.quick_billing.dishes.is_empty() {
+            let _ = seed_quick_billing(&self.store, &self.texts);
+            let _ = self.quick_billing.refresh(&self.store);
+        }
+        if self.quick_billing.receipts.is_empty() {
+            let dish = self
+                .quick_billing
+                .dishes
+                .iter()
+                .find(|dish| dish.enabled)
+                .cloned();
+            if let Some(dish) = dish {
+                self.quick_billing
+                    .add_line(&dish, dish.default_options(), "");
+                self.quick_billing.open_payment();
+                self.quick_billing.payment =
+                    socdof_core::domain::quick_billing::PaymentMethod::Cash;
+                self.quick_billing.tendered = "50,00".to_string();
+                let _ = self.quick_billing.complete_sale(&self.store, now - 1_000);
+            }
+        }
+        let receipt = self.quick_billing.receipts.first().cloned();
+        match scene {
+            "checkout" => {
+                self.quick_billing.view = QuickBillingView::Checkout;
+                let dishes: Vec<_> = self
+                    .quick_billing
+                    .dishes
+                    .iter()
+                    .filter(|dish| dish.enabled)
+                    .cloned()
+                    .collect();
+                if let Some(dish) = dishes.iter().find(|dish| dish.has_image()) {
+                    self.quick_billing
+                        .add_line(dish, dish.default_options(), "");
+                }
+                if let Some(dish) = dishes
+                    .iter()
+                    .find(|dish| !dish.has_image() && dish.options.is_empty())
+                {
+                    self.quick_billing.add_line(dish, Vec::new(), "");
+                }
+            }
+            "receipt" => {
+                self.quick_billing.view = QuickBillingView::Receipts;
+                if let Some(receipt) = &receipt {
+                    self.quick_billing.open_receipt(receipt.id);
+                }
+            }
+            "preview" => {
+                self.quick_billing.view = QuickBillingView::Receipts;
+                if let Some(receipt) = &receipt {
+                    self.quick_billing.print.open_receipt(receipt);
+                }
+            }
+            "journal" => {
+                self.quick_billing.view = QuickBillingView::Receipts;
+            }
+            "journal_preview" => {
+                self.quick_billing.view = QuickBillingView::Receipts;
+                self.quick_billing.print.open_journal();
+            }
+            "email" => {
+                self.quick_billing.view = QuickBillingView::Receipts;
+                if let Some(receipt) = &receipt {
+                    self.quick_billing.print.open_email(
+                        receipt,
+                        &self.quick_billing.settings,
+                        &self.texts,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Resolves setup wizard modules with required modules intact.
 fn resolve_web_setup_apps(auth: &AuthState) -> Vec<String> {
     let mut apps: Vec<String> = if auth.setup_apps.is_empty() {
@@ -1734,6 +1900,7 @@ fn startup_app_id(slug: &str) -> Option<AppId> {
         "purchases" => AppId::new("purchases"),
         "pos" => AppId::new("pos"),
         "calendar" => AppId::new("calendar"),
+        "ios_billing" => AppId::new("ios_billing"),
         "support" => AppId::new("support"),
         "reports" => AppId::new("reports"),
         "therapy" => AppId::new("therapy"),

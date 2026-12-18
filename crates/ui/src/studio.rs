@@ -728,28 +728,6 @@ fn data_tab(
     });
     ui.add_space(10.0);
     card(ui, theme, |ui| {
-        ui.label(RichText::new(texts.get("studio_reset_title")).strong());
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(texts.get("studio_reset_hint"))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-        );
-        ui.add_space(8.0);
-        if button(
-            ui,
-            theme,
-            focus,
-            texts.get("studio_reset_button"),
-            ButtonVariant::Danger,
-        )
-        .activated
-        {
-            *ask_reset = true;
-        }
-    });
-    ui.add_space(10.0);
-    card(ui, theme, |ui| {
         ui.label(RichText::new(texts.get("studio_demo_title")).strong());
         ui.add_space(4.0);
         ui.label(
@@ -768,6 +746,28 @@ fn data_tab(
         .activated
         {
             *load_demo = true;
+        }
+    });
+    ui.add_space(10.0);
+    card(ui, theme, |ui| {
+        ui.label(RichText::new(texts.get("studio_reset_title")).strong());
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(texts.get("studio_reset_hint"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+        ui.add_space(8.0);
+        if button(
+            ui,
+            theme,
+            focus,
+            texts.get("studio_reset_button"),
+            ButtonVariant::Danger,
+        )
+        .activated
+        {
+            *ask_reset = true;
         }
     });
     messages(ui, theme, texts, state);

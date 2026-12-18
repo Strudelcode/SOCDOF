@@ -20,8 +20,8 @@ use socdof_core::store::Store;
 use uuid::Uuid;
 
 use crate::components::{
-    badge, button, card, empty_state, kpi_cards_columns, modal, search_field_reserved, tile_glyph,
-    ButtonVariant, Tone, FORM_STACK_WIDTH,
+    badge, button, card, empty_state, kpi_cards_columns, modal_foreground, search_field_reserved,
+    tile_glyph, ButtonVariant, Tone, FORM_STACK_WIDTH,
 };
 use crate::controls::{select, switch, text_field, PopupState};
 use crate::focus::FocusState;
@@ -347,6 +347,12 @@ impl QuickBillingState {
         self.cart.clear();
         self.back = false;
         self.print.kind = None;
+        self.receipt_open = None;
+        self.option_dish = None;
+        self.payment_open = false;
+        self.dish_form = None;
+        self.confirm_storno = false;
+        self.confirm_delete = false;
         self.error = None;
         self.status = None;
         self.loaded = false;
@@ -815,6 +821,10 @@ pub fn seed_quick_billing(store: &Store, texts: &UiTexts) -> socdof_core::CoreRe
     schnitzel.emoji = "🥩".to_string();
     schnitzel.stock = 35;
     schnitzel.sku = "DISH-SCHNITZEL".to_string();
+    schnitzel.image_url = socdof_core::settings_service::encode_image_data_url(include_bytes!(
+        "../assets/dish-schnitzel.jpg"
+    ))
+    .ok();
     schnitzel.options = vec![
         DishOption {
             group: texts.get("quick_billing_sample_side").to_string(),
@@ -1143,6 +1153,11 @@ fn checkout(
                                 10.0,
                                 theme.palette.surface_muted,
                             );
+                            ui.add_space(2.0);
+                        } else if with_photos {
+                            // Keep the name and price on one line across the row while one dish has
+                            // a photo and the others still fall back to their emoji.
+                            ui.allocate_exact_size(Vec2::splat(44.0), egui::Sense::hover());
                             ui.add_space(2.0);
                         }
                         if button(ui, theme, focus, &label, ButtonVariant::Secondary).activated {
@@ -1831,11 +1846,12 @@ fn option_sheet(
     let mut open = true;
     let mut confirm = false;
     let mut toggled: Option<DishOption> = None;
-    modal(
+    modal_foreground(
         ctx,
         theme,
         &mut open,
         texts.get("quick_billing_options_title"),
+        560.0,
         |ui| {
             fit_dialog(ui);
             let photo = if dish.has_image() {
@@ -1971,11 +1987,12 @@ fn payment_sheet(
     let mut open = true;
     let mut complete = false;
     let mut method = state.payment;
-    modal(
+    modal_foreground(
         ctx,
         theme,
         &mut open,
         texts.get("quick_billing_payment_title"),
+        520.0,
         |ui| {
             fit_dialog(ui);
             ui.label(
@@ -2092,7 +2109,7 @@ fn dish_form_dialog(
         })
         .unwrap_or(0);
 
-    modal(ctx, theme, &mut open, title, |ui| {
+    modal_foreground(ctx, theme, &mut open, title, 700.0, |ui| {
         fit_dialog(ui);
         text_field(
             ui,
@@ -2470,11 +2487,12 @@ fn dish_form_dialog(
     if state.confirm_delete {
         let mut confirm_open = true;
         let mut confirmed = false;
-        modal(
+        modal_foreground(
             ctx,
             theme,
             &mut confirm_open,
             texts.get("quick_billing_menu_delete_title"),
+            440.0,
             |ui| {
                 fit_dialog(ui);
                 ui.label(texts.get("quick_billing_menu_delete_body"));
@@ -2548,11 +2566,12 @@ fn receipt_dialog(
     let mut storno = false;
     let mut print_receipt = false;
     let mut mail_receipt = false;
-    modal(
+    modal_foreground(
         ctx,
         theme,
         &mut open,
         texts.get("quick_billing_receipt_view"),
+        620.0,
         |ui| {
             fit_dialog(ui);
             ui.label(
@@ -2707,11 +2726,12 @@ fn receipt_dialog(
         let mut confirm_open = true;
         let mut confirmed = false;
         let next = state.next_storno(now);
-        modal(
+        modal_foreground(
             ctx,
             theme,
             &mut confirm_open,
             texts.get("quick_billing_receipt_storno_title"),
+            440.0,
             |ui| {
                 fit_dialog(ui);
                 ui.label(texts.get("quick_billing_receipt_storno_body"));
