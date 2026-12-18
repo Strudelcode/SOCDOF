@@ -823,3 +823,28 @@
 - [x] Gates: `cargo fmt --all -- --check`, Clippy Core/UI `--features dialogs`/App/Web wasm
       `-D warnings`, Core 539, App 84, UI 653 bestanden / 0 rot / 1 übersprungen, Webview-Build
       (`npm run build` in `crates/app`) grün
+
+
+## Runde 154 — Restliche Teil-Module fertig: Schnellkasse, Kalender, Studio, Status (2026-12-17)
+
+- [x] Schnellkasse: Gerichtefotos offline (lokale Bilddatei als Base64-Daten-URL, max. 2 MB,
+      Schema v30 `quick_dishes.image_url`), Vorschau im Formular, „Foto entfernen“, Foto auf
+      Kachel, Speisekartenzeile und Beilagen-Sheet; Test `dish_photo_is_encoded_stored_and_cleared`
+      und `dish_photo_round_trips_and_clears`
+- [x] Schnellkasse: Bon- und Journal-PDF mit Vorschau und Zieldatei (`quick_billing_print.rs`),
+      E-Mail-Entwurf mit mailto/EML wie beim Einkauf; Knöpfe „Bon drucken (PDF)“, „Per E-Mail
+      senden“ im Beleg und „Journal drucken (PDF)“ im Bon-Journal; Test
+      `receipt_sheet_journal_and_mail_draft_carry_the_receipt`
+- [x] Kalender: Druck als PDF mit Vorschau (`appointments_print.rs`), Knopf „Drucken / PDF“ in der
+      Werkzeugleiste, sichtbarer Zeitraum mit Terminen und Rechnungsfälligkeiten; Test
+      `print_sheet_lists_the_visible_entries`
+- [x] Studio-Schublade: „Beispieldaten laden“ im Daten-Reiter (füllt leere Module idempotent über
+      die vorhandenen Seeds), Test `demo_loader_fills_empty_modules_once`
+- [x] Status bereinigt: Shell, Einstellungen, Einkauf, Kalender, Therapie, Support und Schnellkasse
+      stehen auf `fertig`; verbleibende technische Grenzen (Blur, OS-Tray/Autostart, Studio-Reiter,
+      Sound-Katalog, Monitor-Layout, Nachtlicht, TSE-Hardware, Companion-Hardware, Restaurant-Bon)
+      stehen als bewusste Abweichungen in `docs/rust-parity-status.md` §4; 44 neue Texte in
+      de/en/fr/es (Katalog 3.779)
+- [x] Gates: `cargo fmt --all -- --check`, Clippy Core/UI `--features dialogs`/App/Web wasm
+      `-D warnings`, Core 540, App 84, UI 657 bestanden / 0 rot / 1 übersprungen, Web-Build
+      (`trunk build`) grün

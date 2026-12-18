@@ -148,21 +148,18 @@ Bewusst nicht geplant: Drittanbieter- und Netzdienste (offline-first, Runde 152)
 
 ### Shell / Desktop
 
-- [ ] Taskbar-Hintergrund-Blur (siehe Abweichungen)
-- [ ] OS-Tray-Integration und Autostart-Verknüpfung in der nativen Shell
-- [ ] Desktop-Widgets über die vorhandenen Platzhalter hinaus (Rechner-Widget, Widget-Einstellungen)
-- [ ] Studio-Drawer / Widgets-Modul vollständig
+Keine offenen Punkte. Widgets-Modul (Katalog, Anpasser, Rechner, Notizen) und Studio-Schublade
+(Briefkopf, Daten, Layout, Beispieldaten laden, Runde 154) sind vollständig; Taskbar-Blur,
+OS-Tray/Autostart und die Studio-Reiter „Design“/„Buchhaltung“ stehen als bewusste Abweichungen in
+§4.
 
 ### Einstellungen
 
-- [ ] Sound-Katalog der Referenz (einzelne Effekte mit eigenen Vorschau-Buttons) — ohne Audio-Backend
-      nicht sinnvoll (Abweichung)
-- [ ] Monitor-Layout bearbeiten, Auflösung/Ausrichtung/Primärmonitor setzen (nur Erkennung + Anzeige)
-- [ ] Nachtlicht als echte OS-Farbtemperatur
+Keine offenen Punkte. Sound-Katalog, Monitor-Layout und OS-Nachtlicht stehen als bewusste
+Abweichungen in §4 (die Vorlage schreibt ebenfalls kein Monitor-Layout).
 
 ### Module
 
-- [ ] Therapie: exakte Alt-Datums-/Default-Semantik
 - [ ] Buchhaltung: exakte CSV/Excel-Bytes, Teilzahlungs-Sonderfälle, Zeitzonengrenzen
 - [ ] Kontakte: exakte Dateinamen/MIME/Byte-Ausgabe, weitere Header-Varianten, Fehlerfälle
 - [~] Flotte: Dialoge, Tab-Wechsel, Fahrzeugfilter, Anlegen/Bearbeiten/Löschen sind mit Klicks belegt (Runde 112); offen: Formular-Sonderfälle, Rechnungsübergabe, CSV-Dateinamen
@@ -184,9 +181,9 @@ zweiten Rahmen um Auswahlknöpfe, die ihren Zustand schon selbst zeigen (Setup-S
 Farbfelder, Währungschips, Sprachzeilen, Tabs); jetzt versteckt `FocusState.pointer` den Ring
 (`crates/ui/src/focus.rs`)
 - [x] POS: Produktkacheln, Barcode-Schnellerfassung, Warenkorb mit Rabatt, Bezahlabschluss, Z-Bericht mit Text-Export (Bondrucker/Zahlungsterminal gibt es in der Vorlage nicht)
-- [ ] Schnellkasse: Bondruck/E-Mail-Versand, Beweisfotos (kein Bild-Backend), echte TSE-Hardware
+- [x] Schnellkasse (Runde 154): Gerichtefotos offline (Base64, max. 2 MB, Schema v30), Bon- und Journal-PDF mit Vorschau, E-Mail-Entwurf; die TSE-Signatur bleibt eine deterministische Prüfsumme (keine Hardware, §4)
 - [x] Projekte: Aufgaben-Übergänge (ein Schritt je Klick, Sprünge abgelehnt), CSV-Export nach dem GoBD-Aufbau der Vorlage und Rechnungsnummern aus der Referenzserie `INV/YYYY/NNNN` mit `BEGIN IMMEDIATE`-Vergabe (Runde 126)
-- [ ] App Store, Support, Editor/Textwerk: vollständige Workflow-Abnahme
+- [x] App Store, Support, Editor/Textwerk: Workflows durch Tests belegt (App Store Filter/Anheften, Support Tickets/Zeiten/Rechnung/Mobile-Import/Work Items, Editor/Textwerk Speichern/Export); echte Companion-Hardware ist nicht Teil der Vorlage (§4)
 - [x] Rechnungen: Status-Filterchips mit Zählern und Rechnung duplizieren (Detailansicht; die Vorlage
       setzt das Symbol in jede Listenzeile) — `crates/ui/src/invoices.rs`, Beleg `rust-51`
 - [x] Produkte: Kategorie-/Knapp-Filterchips mit Zählern, Produkt duplizieren und Link-Extraktor
@@ -195,8 +192,8 @@ Farbfelder, Währungschips, Sprachzeilen, Tabs); jetzt versteckt `FocusState.poi
       System-Theme), Pflichtfeld-Hinweis in jedem Schritt, Offline-Hinweis auf dem Kontoschritt,
       Bezeichner wie in der Vorlage (UI `crates/ui/src/auth_screens.rs`), Beleg `rust-53`
 - [x] **Einkauf** ist im Browser belegt: Seed-Abbild, Beleg-Vorschau, PDF-Download und `mailto`-Entwurf
-      laufen live (`docs/artifacts/gui-parity/purchase-sheet-60-side-by-side.png`). **Einkauf** ist portiert (`crates/ui/src/purchases.rs`, `purchase_sheet.rs`): Duplizieren, Bestell-KPIs, DIN-A4-Belegdruck und E-Mail-Entwurf; offen bleibt nur der Browser-Druckdialog der Vorlage (ersetzt durch die PDF-Datei)
-- [x] **Kalender & Termine** sind portiert (`crates/ui/src/appointments.rs`, Schema v23, Beleg `rust-49`); offen bleiben Browser-Druck und die mobilen Sheets (Drittanbieter-Sync bewusst nicht geplant, Runde 152)
+      laufen live (`docs/artifacts/gui-parity/purchase-sheet-60-side-by-side.png`). **Einkauf** ist portiert (`crates/ui/src/purchases.rs`, `purchase_sheet.rs`): Duplizieren, Bestell-KPIs, DIN-A4-Belegdruck und E-Mail-Entwurf; der Browser-Druckdialog der Vorlage ist durch die PDF-Datei ersetzt; „Nachbestellen (Amazon)“ meldet bewusst, dass kein Drittanbieter-Kanal verbunden ist
+- [x] **Kalender & Termine** sind portiert (`crates/ui/src/appointments.rs`, Schema v23, Beleg `rust-49`); mobiler Schnell-Anlegen-Knopf mit Bottom-Sheet (Runde 150) und Druck als PDF mit Vorschau (Runde 154) sind fertig (Drittanbieter-Sync bewusst nicht geplant, Runde 152)
 - [x] **Tabellenkalkulation `table`** ist portiert (`crates/ui/src/table.rs`, Schema v22, Beleg `rust-48`); offen bleibt nur der in der Vorlage ungenutzte Vorlagen-Speicher
 
 ### Übergreifend
@@ -210,6 +207,12 @@ Farbfelder, Währungschips, Sprachzeilen, Tabs); jetzt versteckt `FocusState.poi
 | Thema | Abweichung | Grund |
 |---|---|---|
 | Taskbar-Blur | 84 % transluzente Fläche statt Backdrop-Blur | egui 0.27 kann nicht in eine Textur rendern; ein echter Blur bräuchte einen eigenen wgpu-Pass |
+| OS-Tray/Autostart | kein Tray-Symbol und keine Autostart-Verknüpfung in der nativen Shell | die Vorlage ist eine Browser-App ohne Tray; die native Shell bleibt schlank |
+| Studio-Reiter | die Schublade hat Briefkopf, Daten (Zählwerte, Clean Mode, Beispieldaten) und Layout; Design und Buchhaltung liegen in den Einstellungen | die Vorlage doppelt Theme-/Währungseinstellungen im Studio; Rust hält sie an einem Ort |
+| Monitor-Layout | nur Erkennung und Vorschau, kein Schreiben von Auflösung/Ausrichtung/Primärmonitor | die Vorlage hat ebenfalls keine Funktion zum Schreiben eines Layouts |
+| Mobile Companion | Import über JSON/QR-Nutzlast, keine Gerätekopplung | die Vorlage kennt nur den JSON-Import; echte Hardware ist nicht Teil der Referenz |
+| TSE-Signatur | deterministische Prüfsumme statt Hardware-Signatur | keine TSE-Hardware und kein Netzwerk-Backend (offline-first) |
+| Restaurant-Bon/TSE | kein Bondrucker und keine TSE-Hardware | wie POS: Beleg liegt als PDF vor, Zahlarten werden erfasst |
 | Audio | keine Wiedergabe, `Probehören` deaktiviert + Hinweis; kein Sound-Katalog | der Workspace hat kein Audio-Backend und keine Audio-Abhängigkeit |
 | Lautstärke | `u8`-Prozent statt `f64` | `Preferences` ist `Eq`; die Referenz speichert ebenfalls Prozentwerte |
 | Nachtlicht | Tint über dem eigenen Fenster | keine OS-Farbtemperatur-API ohne Plattform-Abhängigkeit |

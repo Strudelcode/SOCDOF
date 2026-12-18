@@ -132,6 +132,8 @@ pub struct DishDraft {
     pub description: String,
     /// Emoji of the tile.
     pub emoji: String,
+    /// Uploaded dish photo as an image data URL; empty uses the emoji tile.
+    pub image_url: String,
     /// Article number.
     pub sku: String,
     /// Tracked stock as entered; `0` means untracked.
@@ -151,6 +153,7 @@ impl Default for DishDraft {
             tax_rate: "7".to_string(),
             description: String::new(),
             emoji: "🍽️".to_string(),
+            image_url: String::new(),
             sku: String::new(),
             stock: "0".to_string(),
             enabled: true,
@@ -169,6 +172,7 @@ impl DishDraft {
             tax_rate: format!("{}", dish.tax_rate_bp as f64 / 100.0),
             description: dish.description.clone(),
             emoji: dish.emoji.clone(),
+            image_url: dish.image_url.clone().unwrap_or_default(),
             sku: dish.sku.clone(),
             stock: dish.stock.to_string(),
             enabled: dish.enabled,
@@ -213,6 +217,12 @@ impl DishDraft {
             "🍽️".to_string()
         } else {
             self.emoji.trim().to_string()
+        };
+        let picture = self.image_url.trim();
+        dish.image_url = if picture.is_empty() {
+            None
+        } else {
+            Some(picture.to_string())
         };
         dish.sku = self.sku.trim().to_string();
         dish.stock = stock;
@@ -264,6 +274,8 @@ pub struct QuickBillingState {
     pub confirm_storno: bool,
     /// Whether the dish deletion confirmation is open.
     pub confirm_delete: bool,
+    /// Open receipt, journal or mail dialog.
+    pub print: crate::quick_billing_print::QuickBillingPrint,
     /// Register name and receipt footer.
     pub settings: QuickBillingSettings,
     /// Popup state of the category filter.
@@ -298,6 +310,7 @@ impl Default for QuickBillingState {
             receipt_open: None,
             confirm_storno: false,
             confirm_delete: false,
+            print: crate::quick_billing_print::QuickBillingPrint::default(),
             settings: QuickBillingSettings::default(),
             category_popup: PopupState::default(),
             error: None,
@@ -333,6 +346,7 @@ impl QuickBillingState {
         self.view = QuickBillingView::Checkout;
         self.cart.clear();
         self.back = false;
+        self.print.kind = None;
         self.error = None;
         self.status = None;
         self.loaded = false;
@@ -640,6 +654,40 @@ impl QuickBillingState {
         }
     }
 
+    /// Stores picked image bytes as the dish photo after the checks of the reference upload.
+    pub fn set_dish_image_bytes(&mut self, bytes: &[u8]) -> bool {
+        if bytes.len() > socdof_core::domain::product::MAX_IMAGE_BYTES {
+            self.error = Some("products_image_too_large");
+            return false;
+        }
+        match socdof_core::settings_service::encode_image_data_url(bytes) {
+            Ok(data_url) => {
+                if let Some(draft) = self.dish_form.as_mut() {
+                    draft.image_url = data_url;
+                }
+                self.error = None;
+                true
+            }
+            Err(_) => {
+                self.error = Some("products_image_invalid");
+                false
+            }
+        }
+    }
+
+    /// Removes the draft photo so the tile falls back to the emoji.
+    pub fn clear_dish_image(&mut self) {
+        if let Some(draft) = self.dish_form.as_mut() {
+            draft.image_url.clear();
+        }
+        if matches!(
+            self.error,
+            Some("products_image_too_large" | "products_image_invalid")
+        ) {
+            self.error = None;
+        }
+    }
+
     /// Opens an empty dish form.
     pub fn start_new_dish(&mut self) {
         let category = self
@@ -821,11 +869,11 @@ pub fn seed_quick_billing(store: &Store, texts: &UiTexts) -> socdof_core::CoreRe
     Ok(())
 }
 
-fn money(amount: Money) -> String {
+pub(crate) fn money(amount: Money) -> String {
     amount.format_localized(CURRENCY)
 }
 
-fn format_time(millis: i64) -> String {
+pub(crate) fn format_time(millis: i64) -> String {
     let day_ms = millis.rem_euclid(86_400_000);
     format!(
         "{:02}:{:02}",
@@ -834,7 +882,7 @@ fn format_time(millis: i64) -> String {
     )
 }
 
-fn payment_key(method: PaymentMethod) -> &'static str {
+pub(crate) fn payment_key(method: PaymentMethod) -> &'static str {
     match method {
         PaymentMethod::Cash => "quick_billing_payment_cash",
         PaymentMethod::Card => "quick_billing_payment_card",
@@ -842,7 +890,7 @@ fn payment_key(method: PaymentMethod) -> &'static str {
     }
 }
 
-fn status_key(status: ReceiptStatus) -> &'static str {
+pub(crate) fn status_key(status: ReceiptStatus) -> &'static str {
     match status {
         ReceiptStatus::Completed => "quick_billing_status_completed",
         ReceiptStatus::Cancelled => "quick_billing_status_cancelled",
@@ -979,6 +1027,20 @@ pub fn quick_billing_window(
     payment_sheet(ctx, theme, texts, focus, state, store, now);
     dish_form_dialog(ctx, theme, texts, focus, state, store, now);
     receipt_dialog(ctx, theme, texts, focus, state, store, now);
+    let company = store.company_profile().unwrap_or_default();
+    let settings = state.settings.clone();
+    let receipts = state.receipts.clone();
+    crate::quick_billing_print::dialogs(
+        ctx,
+        theme,
+        texts,
+        focus,
+        &mut state.print,
+        &settings,
+        &company,
+        &receipts,
+        now,
+    );
 }
 
 fn checkout(
@@ -1053,15 +1115,36 @@ fn checkout(
         } else {
             168.0
         };
+        let with_photos = filtered.iter().any(QuickDish::has_image);
         ui.horizontal_wrapped(|ui| {
             for dish in &filtered {
                 // The bundled font has no emoji face: an emoji prefix drew a tofu box in front of
                 // the name, and the letter fallback read as "EEspresso".
                 let label = truncate(&dish.name, 20);
+                let photo = if dish.has_image() {
+                    dish.image_url
+                        .as_deref()
+                        .and_then(|url| crate::products::product_image_texture(ui.ctx(), url))
+                } else {
+                    None
+                };
                 ui.allocate_ui_with_layout(
-                    Vec2::new(tile, 74.0),
+                    Vec2::new(tile, if with_photos { 112.0 } else { 74.0 }),
                     Layout::top_down(Align::Center),
                     |ui| {
+                        if let Some(texture) = &photo {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(44.0), egui::Sense::hover());
+                            crate::products::paint_product_image(
+                                ui.painter(),
+                                rect,
+                                texture,
+                                true,
+                                10.0,
+                                theme.palette.surface_muted,
+                            );
+                            ui.add_space(2.0);
+                        }
                         if button(ui, theme, focus, &label, ButtonVariant::Secondary).activated {
                             tapped = Some(dish.id);
                         }
@@ -1271,7 +1354,25 @@ fn menu(
             return;
         }
         for dish in &dishes {
+            let photo = if dish.has_image() {
+                dish.image_url
+                    .as_deref()
+                    .and_then(|url| crate::products::product_image_texture(ui.ctx(), url))
+            } else {
+                None
+            };
             ui.horizontal_wrapped(|ui| {
+                if let Some(texture) = &photo {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), egui::Sense::hover());
+                    crate::products::paint_product_image(
+                        ui.painter(),
+                        rect,
+                        texture,
+                        true,
+                        8.0,
+                        theme.palette.surface_muted,
+                    );
+                }
                 ui.label(RichText::new(dish.name.clone()).strong());
                 badge(
                     ui,
@@ -1371,17 +1472,32 @@ fn receipts(
     state: &mut QuickBillingState,
 ) {
     let mut open = None;
+    let mut print_journal = false;
     let receipts = state.receipts.clone();
     // The journal fills the window and keeps its columns aligned: a wrapping row dropped the status
     // badge onto a second line whenever the number was longer, so the four rows looked ragged.
     let card_width = ui.available_width();
     card(ui, theme, |ui| {
         ui.set_min_width(card_width - 2.0 * CARD_PADDING);
-        ui.label(
-            RichText::new(texts.get("quick_billing_receipts_title"))
-                .size(FONT_TITLE)
-                .strong(),
-        );
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(texts.get("quick_billing_receipts_title"))
+                    .size(FONT_TITLE)
+                    .strong(),
+            );
+            if !receipts.is_empty()
+                && button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("quick_billing_print_journal"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+            {
+                print_journal = true;
+            }
+        });
         ui.add_space(6.0);
         if receipts.is_empty() {
             empty_state(
@@ -1488,6 +1604,9 @@ fn receipts(
     });
     if let Some(id) = open {
         state.open_receipt(id);
+    }
+    if print_journal {
+        state.print.open_journal();
     }
 }
 
@@ -1719,14 +1838,34 @@ fn option_sheet(
         texts.get("quick_billing_options_title"),
         |ui| {
             fit_dialog(ui);
-            ui.label(
-                RichText::new(format!(
-                    "{} {}",
-                    tile_glyph(&dish.emoji, &dish.name),
-                    dish.name
-                ))
-                .strong(),
-            );
+            let photo = if dish.has_image() {
+                dish.image_url
+                    .as_deref()
+                    .and_then(|url| crate::products::product_image_texture(ui.ctx(), url))
+            } else {
+                None
+            };
+            ui.horizontal(|ui| {
+                if let Some(texture) = &photo {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), egui::Sense::hover());
+                    crate::products::paint_product_image(
+                        ui.painter(),
+                        rect,
+                        texture,
+                        true,
+                        10.0,
+                        theme.palette.surface_muted,
+                    );
+                }
+                ui.label(
+                    RichText::new(format!(
+                        "{} {}",
+                        tile_glyph(&dish.emoji, &dish.name),
+                        dish.name
+                    ))
+                    .strong(),
+                );
+            });
             ui.add_space(6.0);
             let mut groups: Vec<String> = Vec::new();
             for option in &dish.options {
@@ -1942,6 +2081,8 @@ fn dish_form_dialog(
     let mut delete = false;
     let mut cancel = false;
     let mut add_option = false;
+    let mut choose_image = false;
+    let mut remove_image = false;
     let mut remove_option = None;
     let mut tax_choice = TAX_RATES
         .iter()
@@ -2047,6 +2188,78 @@ fn dish_form_dialog(
             texts.get("quick_billing_dish_description_hint"),
             None,
         );
+        let has_picture = !draft.image_url.trim().is_empty();
+        let picture = if has_picture {
+            crate::products::product_image_texture(ui.ctx(), &draft.image_url)
+        } else {
+            None
+        };
+        let fallback_glyph = tile_glyph(&draft.emoji, &draft.name);
+        ui.label(
+            RichText::new(texts.get("quick_billing_dish_photo"))
+                .size(FONT_SMALL)
+                .strong(),
+        );
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
+            if let Some(texture) = &picture {
+                crate::products::paint_product_image(
+                    ui.painter(),
+                    rect,
+                    texture,
+                    false,
+                    12.0,
+                    theme.palette.surface_muted,
+                );
+            } else {
+                ui.painter().rect_filled(
+                    rect,
+                    egui::Rounding::same(12.0),
+                    theme.palette.surface_muted,
+                );
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    &fallback_glyph,
+                    egui::FontId::proportional(24.0),
+                    theme.palette.text,
+                );
+            }
+            ui.vertical(|ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("quick_billing_dish_photo_choose"),
+                        ButtonVariant::Secondary,
+                    )
+                    .activated
+                    {
+                        choose_image = true;
+                    }
+                    if has_picture
+                        && button(
+                            ui,
+                            theme,
+                            focus,
+                            texts.get("quick_billing_dish_photo_remove"),
+                            ButtonVariant::Ghost,
+                        )
+                        .activated
+                    {
+                        remove_image = true;
+                    }
+                });
+                ui.label(
+                    RichText::new(texts.get("quick_billing_dish_photo_hint"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+            });
+        });
+        ui.add_space(8.0);
         ui.columns(2, |columns| {
             text_field(
                 &mut columns[0],
@@ -2202,6 +2415,30 @@ fn dish_form_dialog(
         });
         false
     });
+    if remove_image {
+        draft.image_url.clear();
+        if matches!(
+            state.error,
+            Some("products_image_too_large" | "products_image_invalid")
+        ) {
+            state.error = None;
+        }
+    }
+    if choose_image {
+        if let Some(bytes) = choose_dish_photo() {
+            if bytes.len() > socdof_core::domain::product::MAX_IMAGE_BYTES {
+                state.error = Some("products_image_too_large");
+            } else {
+                match socdof_core::settings_service::encode_image_data_url(&bytes) {
+                    Ok(data_url) => {
+                        draft.image_url = data_url;
+                        state.error = None;
+                    }
+                    Err(_) => state.error = Some("products_image_invalid"),
+                }
+            }
+        }
+    }
     if add_option {
         draft.options.push(DishOptionDraft {
             group: "Beilage".to_string(),
@@ -2277,6 +2514,24 @@ fn dish_form_dialog(
     }
 }
 
+/// Opens the native file picker for a dish photo; only hosts with dialogs can pick a file.
+#[cfg(feature = "dialogs")]
+fn choose_dish_photo() -> Option<Vec<u8>> {
+    let path = rfd::FileDialog::new()
+        .add_filter(
+            "Images",
+            &["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico"],
+        )
+        .pick_file()?;
+    std::fs::read(path).ok()
+}
+
+/// Without the dialog feature the picker stays inert; tests call `set_dish_image_bytes`.
+#[cfg(not(feature = "dialogs"))]
+fn choose_dish_photo() -> Option<Vec<u8>> {
+    None
+}
+
 fn receipt_dialog(
     ctx: &Context,
     theme: &Theme,
@@ -2291,6 +2546,8 @@ fn receipt_dialog(
     };
     let mut open = true;
     let mut storno = false;
+    let mut print_receipt = false;
+    let mut mail_receipt = false;
     modal(
         ctx,
         theme,
@@ -2397,20 +2654,50 @@ fn receipt_dialog(
                 }
             }
             ui.add_space(8.0);
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("quick_billing_receipt_close"),
-                ButtonVariant::Ghost,
-            )
-            .activated
-            {
-                state.receipt_open = None;
-            }
+            ui.horizontal_wrapped(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("quick_billing_print_receipt"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    print_receipt = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("quick_billing_mail"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    mail_receipt = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("quick_billing_receipt_close"),
+                    ButtonVariant::Ghost,
+                )
+                .activated
+                {
+                    state.receipt_open = None;
+                }
+            });
             false
         },
     );
+    if print_receipt {
+        state.print.open_receipt(&receipt);
+    }
+    if mail_receipt {
+        state.print.open_email(&receipt, &state.settings, texts);
+    }
     if !open {
         state.receipt_open = None;
         state.confirm_storno = false;
@@ -2479,7 +2766,7 @@ fn receipt_dialog(
 mod tests {
     use super::*;
     use crate::i18n::UiTexts;
-    use socdof_core::domain::settings::Language;
+    use socdof_core::domain::settings::{CompanyProfile, Language};
 
     const NOW: i64 = 1_795_780_800_000;
 
@@ -2725,5 +3012,96 @@ mod tests {
         state.open_payment();
         assert_eq!(state.error, Some("quick_billing_error_empty"));
         assert!(!state.payment_open);
+    }
+
+    fn sample_png() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, 2, 2);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().expect("header");
+            writer
+                .write_image_data(&[
+                    255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+                ])
+                .expect("pixels");
+        }
+        bytes
+    }
+
+    #[test]
+    fn dish_photo_is_encoded_stored_and_cleared() {
+        let (store, mut state, schnitzel, _drink) = state_with_dishes();
+        state.start_edit_dish(schnitzel.id);
+        assert!(state.set_dish_image_bytes(&sample_png()));
+        assert!(state
+            .dish_form
+            .as_ref()
+            .unwrap()
+            .image_url
+            .starts_with("data:image/png;base64,"));
+        state.save_dish(&store, NOW + 1).expect("save");
+        let stored = store.find_quick_dish(schnitzel.id).unwrap().unwrap();
+        assert!(stored.has_image());
+
+        state.start_edit_dish(schnitzel.id);
+        state.clear_dish_image();
+        state.save_dish(&store, NOW + 2).expect("save");
+        assert!(!store
+            .find_quick_dish(schnitzel.id)
+            .unwrap()
+            .unwrap()
+            .has_image());
+
+        state.start_edit_dish(schnitzel.id);
+        assert!(!state.set_dish_image_bytes(b"kein Bild"));
+        assert_eq!(state.error, Some("products_image_invalid"));
+    }
+
+    #[test]
+    fn receipt_sheet_journal_and_mail_draft_carry_the_receipt() {
+        let (store, mut state, schnitzel, _drink) = state_with_dishes();
+        state.tap_dish(schnitzel.id);
+        state.confirm_options();
+        state.open_payment();
+        state.complete_sale(&store, NOW).expect("sale");
+        let receipt = state.receipts[0].clone();
+        let texts = UiTexts::embedded(Language::De).expect("texts");
+        let settings = state.settings.clone();
+        let company = CompanyProfile::default();
+
+        let pdf = crate::quick_billing_print::receipt_pdf(&texts, &settings, &company, &receipt);
+        assert!(pdf.starts_with(b"%PDF"));
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains(&receipt.number));
+        assert!(text.contains(&receipt.tse_signature));
+        assert!(text.contains(&schnitzel.name));
+
+        let journal = crate::quick_billing_print::journal_pdf(&texts, &settings, &state.receipts);
+        assert!(journal.starts_with(b"%PDF"));
+        let journal_text = String::from_utf8_lossy(&journal);
+        assert!(journal_text.contains(&receipt.number));
+        assert!(journal_text.contains("Bon-Journal"));
+
+        let body = crate::quick_billing_print::mail_body(&receipt, &settings, &texts);
+        assert!(body.contains(&receipt.number));
+        assert!(body.contains(&receipt.tse_signature));
+
+        let mut print = crate::quick_billing_print::QuickBillingPrint::default();
+        print.open_receipt(&receipt);
+        assert!(print.path.contains(&receipt.number));
+        assert_eq!(
+            print.kind,
+            Some(crate::quick_billing_print::PrintKind::Receipt(receipt.id))
+        );
+        print.open_email(&receipt, &settings, &texts);
+        assert!(print.subject.contains(&receipt.number));
+        assert!(print.body.contains(&receipt.number));
+        print.open_journal();
+        assert_eq!(
+            print.kind,
+            Some(crate::quick_billing_print::PrintKind::Journal)
+        );
     }
 }

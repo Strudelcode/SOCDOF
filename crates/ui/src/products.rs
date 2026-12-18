@@ -1456,7 +1456,7 @@ fn icon_action(ui: &mut egui::Ui, theme: &Theme, icon: Icon, tip: &str) -> egui:
 ///
 /// The handle lives in egui's temporary data under a hash of the data URL, so the screen state
 /// stays plain data and two products never share a picture.
-fn product_image_texture(ctx: &Context, data_url: &str) -> Option<egui::TextureHandle> {
+pub(crate) fn product_image_texture(ctx: &Context, data_url: &str) -> Option<egui::TextureHandle> {
     use std::hash::{Hash, Hasher};
     let data_url = data_url.trim();
     if data_url.is_empty() {
@@ -1482,7 +1482,7 @@ fn product_image_texture(ctx: &Context, data_url: &str) -> Option<egui::TextureH
 
 /// Paints a product picture into a tile: `cover` crops to fill the square like the reference
 /// table, otherwise the whole picture fits with a small padding like the form preview.
-fn paint_product_image(
+pub(crate) fn paint_product_image(
     painter: &egui::Painter,
     rect: egui::Rect,
     texture: &egui::TextureHandle,

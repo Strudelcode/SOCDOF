@@ -24,7 +24,7 @@ pub const SETTINGS_KEY: &str = "quick_billing_settings";
 
 const DISH_COLUMNS: &str =
     "id, name, category, price_cents, tax_rate_bp, description, emoji, sku, \
-                            stock, enabled, options, created_at, updated_at";
+                            stock, enabled, options, created_at, updated_at, image_url";
 const RECEIPT_COLUMNS: &str = "id, number, status, created_at, cancelled_at, storno_of, payment, \
                                tendered_cents, change_cents, tse_signature, lines";
 
@@ -56,6 +56,7 @@ fn dish_from_row(row: &Row<'_>) -> rusqlite::Result<QuickDish> {
         tax_rate_bp: row.get(4)?,
         description: row.get(5)?,
         emoji: row.get(6)?,
+        image_url: row.get(13)?,
         sku: row.get(7)?,
         stock: row.get(8)?,
         enabled: row.get::<_, i64>(9)? != 0,
@@ -123,8 +124,8 @@ pub fn insert_dish(conn: &Connection, dish: &QuickDish) -> CoreResult<()> {
     dish.validate().map_err(CoreError::Validation)?;
     conn.execute(
         "INSERT INTO quick_dishes (id, name, category, price_cents, tax_rate_bp, description,
-            emoji, sku, stock, enabled, options, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            emoji, sku, stock, enabled, options, created_at, updated_at, image_url)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
             dish.id.to_string(),
             dish.name.trim(),
@@ -139,6 +140,7 @@ pub fn insert_dish(conn: &Connection, dish: &QuickDish) -> CoreResult<()> {
             options_json(&dish.options),
             dish.created_at,
             dish.updated_at,
+            dish.image_url,
         ],
     )?;
     Ok(())
@@ -150,7 +152,7 @@ pub fn update_dish(conn: &Connection, dish: &QuickDish) -> CoreResult<()> {
     let changed = conn.execute(
         "UPDATE quick_dishes SET name = ?2, category = ?3, price_cents = ?4, tax_rate_bp = ?5,
             description = ?6, emoji = ?7, sku = ?8, stock = ?9, enabled = ?10, options = ?11,
-            updated_at = ?12
+            updated_at = ?12, image_url = ?13
          WHERE id = ?1",
         params![
             dish.id.to_string(),
@@ -165,6 +167,7 @@ pub fn update_dish(conn: &Connection, dish: &QuickDish) -> CoreResult<()> {
             i64::from(dish.enabled),
             options_json(&dish.options),
             dish.updated_at,
+            dish.image_url,
         ],
     )?;
     if changed == 0 {
@@ -414,6 +417,27 @@ mod tests {
             .expect_err("second delete")
             .to_string()
             .contains("not found"));
+    }
+
+    #[test]
+    fn dish_photo_round_trips_and_clears() {
+        let store = Store::open_in_memory().expect("store");
+        let mut schnitzel = dish(&store, "Schnitzel", 1_850, 700, 10);
+        let data_url = "data:image/png;base64,iVBORw0KGgo=".to_string();
+        schnitzel.image_url = Some(data_url.clone());
+        schnitzel.updated_at = NOW + 1;
+        store.update_quick_dish(&schnitzel).expect("update photo");
+
+        let loaded = store.find_quick_dish(schnitzel.id).unwrap().unwrap();
+        assert!(loaded.has_image());
+        assert_eq!(loaded.image_url.as_deref(), Some(data_url.as_str()));
+
+        let mut cleared = loaded.clone();
+        cleared.image_url = None;
+        store.update_quick_dish(&cleared).expect("clear photo");
+        let reloaded = store.find_quick_dish(schnitzel.id).unwrap().unwrap();
+        assert!(!reloaded.has_image());
+        assert_eq!(reloaded.image_url, None);
     }
 
     #[test]

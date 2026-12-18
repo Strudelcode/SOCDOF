@@ -25,6 +25,7 @@
 pub mod accounting;
 pub mod app_store;
 pub mod appointments;
+pub mod appointments_print;
 pub mod auth;
 pub mod auth_kit;
 pub mod auth_screens;
@@ -62,6 +63,7 @@ pub mod projects;
 pub mod purchase_sheet;
 pub mod purchases;
 pub mod quick_billing;
+pub mod quick_billing_print;
 pub mod reports;
 pub mod restaurant;
 pub mod richtext;

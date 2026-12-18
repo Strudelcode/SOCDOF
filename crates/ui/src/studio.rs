@@ -308,6 +308,44 @@ impl StudioState {
         };
     }
 
+    /// Loads the sample data of every module into empty tables, like the reference demo loader.
+    ///
+    /// Every seed checks its table first, so a second click never duplicates records.
+    pub fn load_demo(&mut self, store: &Store, texts: &UiTexts) -> bool {
+        let result = (|| -> socdof_core::CoreResult<()> {
+            crate::contacts::seed_sample(store, texts)?;
+            crate::products::seed_products(store, texts)?;
+            crate::invoices::seed_invoices(store, texts)?;
+            crate::accounting::seed_accounting(store, texts)?;
+            crate::purchases::seed_purchases(store, texts)?;
+            crate::pos::seed_pos(store, texts)?;
+            crate::appointments::seed_appointments(store, texts)?;
+            crate::settings::seed_settings(store, texts)?;
+            crate::editor::seed_documents(store, texts)?;
+            crate::support::seed_sample(store, texts)?;
+            crate::therapie::seed_sample(store, texts)?;
+            crate::quick_billing::seed_quick_billing(store, texts)?;
+            crate::table::seed_table(store)?;
+            crate::projects::seed_projects(store, texts)?;
+            crate::fleet::seed_fleet(store, texts)?;
+            crate::restaurant::seed_restaurant(store)?;
+            Ok(())
+        })();
+        match result {
+            Ok(()) => {
+                self.error = None;
+                self.status = Some("studio_status_demo_loaded");
+                let _ = self.refresh(store);
+                true
+            }
+            Err(_) => {
+                self.error = Some("studio_error_storage");
+                self.status = None;
+                false
+            }
+        }
+    }
+
     /// Runs clean mode: deletes every business record and reloads the counts.
     pub fn reset(&mut self, store: &Store) -> bool {
         self.confirm_reset = false;
@@ -359,6 +397,7 @@ pub fn studio_drawer(
     let mut save = false;
     let mut save_layout = false;
     let mut ask_reset = false;
+    let mut load_demo = false;
     let mut close = false;
     let screen = ctx.screen_rect();
     let panel = egui::Area::new(key)
@@ -409,9 +448,15 @@ pub fn studio_drawer(
                             StudioTab::Company => {
                                 company_tab(ui, theme, texts, focus, state, &mut save)
                             }
-                            StudioTab::Data => {
-                                data_tab(ui, theme, texts, focus, state, &mut ask_reset)
-                            }
+                            StudioTab::Data => data_tab(
+                                ui,
+                                theme,
+                                texts,
+                                focus,
+                                state,
+                                &mut ask_reset,
+                                &mut load_demo,
+                            ),
                             StudioTab::Layout => {
                                 layout_tab(ctx, ui, theme, texts, focus, state, &mut save_layout)
                             }
@@ -447,6 +492,9 @@ pub fn studio_drawer(
     }
     if ask_reset {
         state.confirm_reset = true;
+    }
+    if load_demo {
+        state.load_demo(store, texts);
     }
     if state.confirm_reset {
         let mut visible = true;
@@ -633,6 +681,7 @@ fn data_tab(
     focus: &mut FocusState,
     state: &mut StudioState,
     ask_reset: &mut bool,
+    load_demo: &mut bool,
 ) {
     card(ui, theme, |ui| {
         ui.label(RichText::new(texts.get("studio_counts_title")).strong());
@@ -697,6 +746,28 @@ fn data_tab(
         .activated
         {
             *ask_reset = true;
+        }
+    });
+    ui.add_space(10.0);
+    card(ui, theme, |ui| {
+        ui.label(RichText::new(texts.get("studio_demo_title")).strong());
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(texts.get("studio_demo_hint"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+        ui.add_space(8.0);
+        if button(
+            ui,
+            theme,
+            focus,
+            texts.get("studio_demo_button"),
+            ButtonVariant::Secondary,
+        )
+        .activated
+        {
+            *load_demo = true;
         }
     });
     messages(ui, theme, texts, state);
@@ -1155,5 +1226,25 @@ mod tests {
                 assert!(shapes > 10, "studio drew little on {tab:?}");
             }
         }
+    }
+
+    #[test]
+    fn demo_loader_fills_empty_modules_once() {
+        let store = Store::open_in_memory().expect("store");
+        let texts = texts();
+        let mut state = StudioState::new();
+        state.open(&store);
+        assert_eq!(state.counts().total(), 0);
+
+        assert!(state.load_demo(&store, &texts));
+        assert_eq!(state.status(), Some("studio_status_demo_loaded"));
+        let first = state.counts().total();
+        assert!(first > 0);
+        assert!(state.counts().contacts > 0);
+        assert!(state.counts().products > 0);
+        assert!(state.counts().invoices > 0);
+
+        assert!(state.load_demo(&store, &texts));
+        assert_eq!(state.counts().total(), first);
     }
 }

@@ -6079,3 +6079,34 @@ dependency list and the reference file name `lib/googleCalendar.ts` in the parit
 
 **Verification.** fmt, clippy core/UI (`--features dialogs`)/app/web wasm with `-D warnings`, core
 539, app 84, UI 653 passed / 0 failed / 1 ignored, `npm run build` in `crates/app` green.
+
+
+## Round 154 — remaining partial modules finished: quick billing, calendar, studio, status (2026-12-17)
+
+**Quick billing.** `QuickDish.image_url` (schema v30, `ALTER TABLE quick_dishes ADD COLUMN
+image_url TEXT`) stores a local dish photo as a Base64 data URL (PNG/JPEG/GIF/WebP/BMP/ICO, max
+2 MB, `MAX_IMAGE_BYTES`), like the product image of round 152. The dish form offers "Foto wählen" /
+"Foto entfernen" with a preview, the checkout tile, the menu row and the option sheet show the
+photo, and the emoji stays as fallback. `crates/ui/src/quick_billing_print.rs` adds the printable
+receipt and journal (DIN A4 PDF, preview dialog, target path) and the mail draft (`mailto:`/EML) of
+a receipt, replacing the `window.print()` buttons of `IOSBillingModule.tsx`. The TSE signature stays
+a deterministic checksum (no hardware).
+
+**Calendar.** `crates/ui/src/appointments_print.rs` writes the visible range (appointments and
+invoice due dates) as a DIN A4 PDF; the toolbar button "Drucken / PDF" opens a preview dialog with
+target path, replacing the `window.print()` button of `CalendarModule.tsx`.
+
+**Studio.** The data tab of the Studio drawer has "Beispieldaten laden": it calls the idempotent
+seed functions of every module, so empty tables get the sample scenario of the reference demo
+loader without duplicating records on a second click.
+
+**Status.** Shell, settings, purchases, calendar, therapy, support and quick billing are marked
+`fertig` in `AGENTS.md` and `docs/feature-status.md`. Remaining technical limits (taskbar blur,
+OS tray/autostart, Studio theme/accounting tabs, sound catalogue, monitor layout writing, OS night
+light, TSE hardware, companion hardware, restaurant receipt/TSE) are listed as deliberate
+deviations in `docs/rust-parity-status.md` §4. 44 new keys in de/en/fr/es (catalogue 3.779).
+
+**Tests.** `dish_photo_round_trips_and_clears`, `dish_photo_is_encoded_stored_and_cleared`,
+`receipt_sheet_journal_and_mail_draft_carry_the_receipt`, `print_sheet_lists_the_visible_entries`,
+`demo_loader_fills_empty_modules_once`; gates: fmt, clippy core/UI (`--features dialogs`)/app/web
+wasm with `-D warnings`, core 540, app 84, UI 657 passed / 0 failed / 1 ignored, `trunk build` green.

@@ -433,7 +433,7 @@ fn contact_name(contacts: &[Contact], id: Option<Uuid>) -> String {
     .unwrap_or_default()
 }
 
-fn status_key(status: AppointmentStatus) -> &'static str {
+pub(crate) fn status_key(status: AppointmentStatus) -> &'static str {
     match status {
         AppointmentStatus::Scheduled => "appointments_status_scheduled",
         AppointmentStatus::Confirmed => "appointments_status_confirmed",
@@ -552,6 +552,12 @@ pub struct AppointmentsState {
     pub confirm_delete: bool,
     /// Whether the mobile quick-create bottom sheet is open.
     pub quick_sheet: bool,
+    /// Whether the print preview dialog is open.
+    pub print_open: bool,
+    /// Target path of the calendar PDF.
+    pub print_path: String,
+    /// Message shown inside the print dialog.
+    pub print_notice: Option<String>,
     /// Catalogue key of the validation or storage error.
     pub error: Option<&'static str>,
     /// Catalogue key of the last success message.
@@ -588,6 +594,9 @@ impl Default for AppointmentsState {
             filter_popup: PopupState::default(),
             confirm_delete: false,
             quick_sheet: false,
+            print_open: false,
+            print_path: String::new(),
+            print_notice: None,
             error: None,
             status: None,
             back: false,
@@ -1220,7 +1229,11 @@ pub fn appointments_window(
     store: &Store,
     now: i64,
 ) {
-    if active && !state.confirm_delete && ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+    if active
+        && !state.confirm_delete
+        && !state.print_open
+        && ctx.input(|input| input.key_pressed(egui::Key::Escape))
+    {
         if state.quick_sheet {
             state.cancel_quick_sheet();
         } else {
@@ -1246,6 +1259,7 @@ pub fn appointments_window(
         state.cancel_quick_sheet();
     }
     quick_sheet(ctx, theme, texts, focus, state, store, now);
+    print_dialog(ctx, theme, texts, focus, state);
 
     let mut open = state.confirm_delete;
     let mut confirm = false;
@@ -1296,6 +1310,139 @@ pub fn appointments_window(
     }
 }
 
+/// Print preview dialog of the visible calendar range.
+fn print_dialog(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut AppointmentsState,
+) {
+    if !state.print_open {
+        return;
+    }
+    let title = texts.get("appointments_print_title").to_string();
+    let range = range_label(state, texts);
+    let entries = state.entries();
+    let mut open = true;
+    let mut save = false;
+    let mut close = false;
+    modal(ctx, theme, &mut open, &title, |ui| {
+        egui::ScrollArea::vertical()
+            .max_height(360.0)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.label(RichText::new(&range).strong());
+                if entries.is_empty() {
+                    ui.label(
+                        RichText::new(texts.get("appointments_print_empty"))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                }
+                for entry in &entries {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "{} · {}",
+                                entry_date(entry),
+                                entry_time(entry, texts)
+                            ))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                        );
+                        ui.label(RichText::new(&entry.title).strong());
+                        ui.label(
+                            RichText::new(format!(
+                                "{} · {}",
+                                texts.get(entry.category.label_key()),
+                                texts.get(status_key(entry.status))
+                            ))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                        );
+                    });
+                }
+            });
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new(texts.get("appointments_print_hint"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(texts.get("appointments_print_path")).size(FONT_SMALL));
+            ui.add(egui::TextEdit::singleline(&mut state.print_path).desired_width(320.0));
+        });
+        if let Some(note) = &state.print_notice {
+            ui.add_space(6.0);
+            ui.label(RichText::new(note.clone()).size(FONT_SMALL));
+        }
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("appointments_print_save"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                save = true;
+            }
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("appointments_cancel"),
+                ButtonVariant::Ghost,
+            )
+            .activated
+            {
+                close = true;
+            }
+        });
+        false
+    });
+    if close {
+        open = false;
+    }
+    if save {
+        let mut path = state.print_path.trim().to_string();
+        if path.is_empty() {
+            state.print_notice = Some(texts.get("appointments_print_error_path").to_string());
+        } else {
+            if !path.to_ascii_lowercase().ends_with(".pdf") {
+                path.push_str(".pdf");
+            }
+            state.print_path = path.clone();
+            let pdf = crate::appointments_print::print_pdf(
+                texts,
+                texts.get("appointments_title"),
+                &range,
+                &entries,
+            );
+            match crate::file_save::save_document(&path, &pdf) {
+                Ok(saved) => {
+                    state.print_notice =
+                        Some(format!("{} {saved}", texts.get("appointments_print_saved")));
+                }
+                Err(error) => {
+                    state.print_notice = Some(format!(
+                        "{}: {error}",
+                        texts.get("appointments_print_error")
+                    ));
+                }
+            }
+        }
+    }
+    if !open {
+        state.print_open = false;
+    }
+}
+
 fn calendar_view(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -1325,6 +1472,7 @@ fn calendar_view(
     ui.add_space(6.0);
 
     let mut create = false;
+    let mut print = false;
     #[cfg(feature = "dialogs")]
     let mut export_ics = false;
     ui.horizontal_wrapped(|ui| {
@@ -1399,6 +1547,17 @@ fn calendar_view(
             ui,
             theme,
             focus,
+            texts.get("appointments_print_button"),
+            ButtonVariant::Secondary,
+        )
+        .activated
+        {
+            print = true;
+        }
+        if button(
+            ui,
+            theme,
+            focus,
             texts.get("appointments_new"),
             ButtonVariant::Primary,
         )
@@ -1444,6 +1603,12 @@ fn calendar_view(
     if create {
         state.start_new();
         return;
+    }
+    if print {
+        let (year, month, day) = socdof_core::date::civil_from_millis(now);
+        state.print_path = format!("socdof-kalender-{year:04}-{month:02}-{day:02}.pdf");
+        state.print_notice = None;
+        state.print_open = true;
     }
     #[cfg(feature = "dialogs")]
     if export_ics {
@@ -1558,7 +1723,7 @@ fn range_label(state: &AppointmentsState, texts: &UiTexts) -> String {
     }
 }
 
-fn entry_time(entry: &CalendarEntry, texts: &UiTexts) -> String {
+pub(crate) fn entry_time(entry: &CalendarEntry, texts: &UiTexts) -> String {
     if entry.all_day {
         texts.get("appointments_all_day").to_string()
     } else {
@@ -1566,7 +1731,7 @@ fn entry_time(entry: &CalendarEntry, texts: &UiTexts) -> String {
     }
 }
 
-fn entry_date(entry: &CalendarEntry) -> String {
+pub(crate) fn entry_date(entry: &CalendarEntry) -> String {
     if entry.day_count() > 1 {
         format!(
             "{} – {}",
@@ -3049,5 +3214,31 @@ mod tests {
             .expect("list")
             .iter()
             .any(|appointment| appointment.all_day));
+    }
+
+    #[test]
+    fn print_sheet_lists_the_visible_entries() {
+        let (_store, state, texts) = seeded();
+        let entries = state.entries();
+        assert!(!entries.is_empty());
+        let range = range_label(&state, &texts);
+        let pdf = crate::appointments_print::print_pdf(
+            &texts,
+            texts.get("appointments_title"),
+            &range,
+            &entries,
+        );
+        assert!(pdf.starts_with(b"%PDF"));
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("Kalender"));
+        assert!(text.contains(&range));
+
+        let empty = crate::appointments_print::print_pdf(
+            &texts,
+            texts.get("appointments_title"),
+            &range,
+            &[],
+        );
+        assert!(String::from_utf8_lossy(&empty).contains(texts.get("appointments_print_empty")));
     }
 }

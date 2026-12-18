@@ -66,6 +66,9 @@ pub struct QuickDish {
     pub description: String,
     /// Emoji shown on the tile and in the cart.
     pub emoji: String,
+    /// Uploaded dish photo as an image data URL (`data:image/png;base64,...`).
+    #[serde(default)]
+    pub image_url: Option<String>,
     /// Article number, optional.
     pub sku: String,
     /// Tracked stock; `0` means the dish is not counted.
@@ -91,6 +94,7 @@ impl QuickDish {
             tax_rate_bp: 700,
             description: String::new(),
             emoji: "🍽️".to_string(),
+            image_url: None,
             sku: String::new(),
             stock: 0,
             enabled: true,
@@ -98,6 +102,13 @@ impl QuickDish {
             created_at: now,
             updated_at: now,
         }
+    }
+
+    /// Whether the dish carries an uploaded photo instead of the emoji fallback.
+    pub fn has_image(&self) -> bool {
+        self.image_url
+            .as_deref()
+            .is_some_and(|value| !value.trim().is_empty())
     }
 
     /// Validates the dish before it is stored.

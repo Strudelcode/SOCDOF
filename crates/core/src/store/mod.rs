@@ -60,7 +60,7 @@ pub mod users;
 pub mod workspace;
 
 /// Schema version written to `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 29;
+pub const SCHEMA_VERSION: i64 = 30;
 
 const SCHEMA_V10: &str = r#"
 -- Contact persons of a company ("sub-contacts" in the legacy application). They belong to exactly
@@ -818,6 +818,11 @@ impl Store {
         if version < 29 {
             self.conn.execute_batch(SCHEMA_V29)?;
             version = 29;
+        }
+
+        if version < 30 {
+            self.conn.execute_batch(SCHEMA_V30)?;
+            version = 30;
         }
 
         self.conn.pragma_update(None, "user_version", version)?;
@@ -2531,6 +2536,11 @@ ALTER TABLE invoices ADD COLUMN channel TEXT NOT NULL DEFAULT 'own';
 /// Schema v29: uploaded product picture as an image data URL.
 const SCHEMA_V29: &str = r#"
 ALTER TABLE products ADD COLUMN image_url TEXT;
+"#;
+
+/// Schema v30: uploaded dish photo of the quick billing register as an image data URL.
+const SCHEMA_V30: &str = r#"
+ALTER TABLE quick_dishes ADD COLUMN image_url TEXT;
 "#;
 
 /// Schema v28: planned practice appointments of the therapy appointments tab.
