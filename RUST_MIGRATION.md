@@ -6141,3 +6141,28 @@ clears stale dialogs. Preview hook scenes: `restaurant` with `receipt`, `receipt
 `logbook_csv_matches_the_typescript_template_literals`, updated accounting CSV test, restaurant
 `receipt_sheet_and_preview_show_the_order`, extended `pointer_flow_switches_tabs_filters_and_edits_record`
 (print buttons of receipt and Z dialog).
+
+## Round 158–160 — Browser contact import, 360 px fix, stable default test run (2026-12-18)
+
+**Contacts import in the browser.** New `crates/ui/src/file_pick.rs` provides the wasm file picker
+through a real `<input type="file">` that stays in the DOM (visually hidden off-screen, not
+`display:none`), accepts CSV/vCard, reads the text, removes duplicates and calls
+`request_repaint()` when the file arrives or fails. `contacts.rs` uses it for CSV/vCard import:
+the existing preview and parser run on the chosen file, cancel, empty and invalid files show a
+clean message. CSV export, vCard export and EML draft were verified with real downloads in the
+browser (Playwright, headless Chromium, `docs/artifacts/gui-parity/r159-browser-proof.md`, `docs/artifacts/gui-parity/r159-*.png`).
+
+**Phone sweep at 360 px.** The contact batch dialog widened the modal past the 360 px panel. Text
+fields now use a `desired_width` derived from the available width, and the action row uses
+`horizontal_wrapped` so the buttons wrap instead of widening the frame. Phone sweep: 1496 cases,
+0 overflows (was 2).
+
+**Default test run stability.** `.cargo/config.toml` sets `[env] RUST_TEST_THREADS = "2"`. The
+headless UI tests build large egui contexts; with the default per-core parallelism (8 threads)
+`cargo test -p socdof-ui --lib` aborted with exit code 1 and no test message on a 16 GB machine.
+With two test threads the standard command without `--test-threads=1` finishes: 570 passed,
+0 failed in 430.59 s. Serial run: 570 passed, 0 failed in 585.70 s.
+
+**Remaining.** Only deliberate limits remain: TSE hardware, deliberately deferred third-party
+services (Discord Feedback, offline-first) and manual checks in the native window.
+

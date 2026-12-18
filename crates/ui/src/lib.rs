@@ -42,6 +42,7 @@ pub mod documentation;
 mod documentation_content;
 mod documentation_releases;
 pub mod editor;
+pub mod file_pick;
 pub mod file_save;
 pub mod fleet;
 pub mod focus;

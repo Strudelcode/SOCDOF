@@ -3,3 +3,9 @@
 # every build (cargo, clippy, Trunk) picks it up automatically.
 [target.wasm32-unknown-unknown]
 rustflags = ['--cfg', 'getrandom_backend="wasm_js"']
+[env]
+# The headless UI tests build large egui contexts (fonts, catalogues, phone sweeps). With the
+# default per-core test parallelism this can exhaust memory on 16 GB machines and kill the test
+# process without a test message. Two threads keep the standard `cargo test -p socdof-ui --lib`
+# stable while still running tests in parallel.
+RUST_TEST_THREADS = "2"

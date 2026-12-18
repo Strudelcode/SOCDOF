@@ -717,7 +717,7 @@
       `--lib` 516, `--test visual` 2, Telefon-Sweep 1.480 Fälle grün
 - [x] Belege `docs/artifacts/gui-parity/r114-{light,dark}-de-restaurant{-kitchen,-menu,-dish,-billing}.png`
       und `r114-light-{fr,es}-restaurant.png`
-- [ ] Restaurant: Bon-Druck und echte TSE fehlen (wie bei der Kasse) — braucht Drucker und TSE-Hardware.
+- [x] Restaurant: Bon-Druck und Z-Bon-Druck sind als PDF mit Vorschau umgesetzt (Runde 157); echte TSE-Signatur bleibt bewusste Abweichung (keine Hardware).
       Personenteilen ist geprüft (Runde 147): die Vorlage (`RestaurantModule.tsx:1234-1236`) zeigt ebenfalls nur
       `(N Personen: Betrag pro Person)` und keine eigenen Posten je Person; die Rust-Kasse rechnet dasselbe.
 
@@ -861,6 +861,14 @@
 - [x] Restaurant: „Beleg drucken (PDF)“ und „Z-Bon drucken (PDF)“ mit Vorschau und DIN-A4-PDF
       (`restaurant_print.rs`); Restaurant-Dialoge jetzt in `Order::Foreground`, damit sie im
       Browser nicht mehr hinter dem Modulfenster liegen; Klicktest deckt Bon- und Z-Bon-Druck ab
-- [ ] Offen: Dateiauswahl für den Kontakt-Import im Browser (wasm); TSE-Hardware bleibt Abweichung
+- [x] Dateiauswahl für den Kontakt-Import im Browser (wasm) in Runde 158 umgesetzt (`file_pick.rs`, Vorschau, Import, Abbrechen mit Meldung; Browser-Belege `r159-*`); TSE-Hardware bleibt Abweichung
 - [x] Gates: `cargo fmt --all -- --check`, Clippy Core/UI `--all-targets`/Web wasm `-D warnings`,
       Core- und UI-Tests der betroffenen Module grün, `trunk build` grün; Browser-Belege `r157-*.png`
+
+## Runde 158–160 — Kontakt-Import im Browser, 360-px-Dialog, stabiler Standard-Testlauf (2026-12-18)
+
+- [x] Kontakte: echte Dateiauswahl im Browser (`crates/ui/src/file_pick.rs`): `<input type="file">` bleibt im DOM, liest CSV/vCard, öffnet die Import-Vorschau und der Import schließt mit dem vorhandenen Parser ab; Abbrechen, leere und kaputte Dateien melden sauber; Exporte (CSV, vCard, EML) und Import im Browser mit echten Dateien belegt (`docs/artifacts/gui-parity/r159-browser-proof.md`, `target/r159-*.png`, für den Lauf im Projekt `docs/artifacts/gui-parity/` nicht dupliziert)
+- [x] Kontakte: Batch-Dialog bei 360 px ohne Überlauf (Feldbreite an den Dialog angepasst, Knopfzeile `horizontal_wrapped`); Telefon-Sweep 1496 Fälle, 0 Überläufe
+- [x] Testkonfiguration: `.cargo/config.toml` setzt `RUST_TEST_THREADS = "2"`; der Standardaufruf `cargo test -p socdof-ui --lib` (ohne `--test-threads=1`) läuft vollständig durch — 570 bestanden, 0 rot, 430,59 s (zuvor Abbruch mit Exit-Code 1 ohne Meldung bei 8 Threads auf 16-GB-Rechnern)
+- [x] Gates: `cargo fmt --all -- --check`, Clippy UI/Web `--all-targets -- -D warnings` (nativ und wasm), serieller Lauf 570 bestanden / 0 rot (585,70 s)
+- [ ] Bewusst offen: TSE-Hardware, zurückgestellte Drittanbieter (Discord Feedback, offline-first), Handprüfungen am nativen Fenster

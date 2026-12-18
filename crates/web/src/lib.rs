@@ -1737,9 +1737,21 @@ fn take_preview_hook() -> Option<(String, String)> {
 impl WebApp {
     /// Opens the screen named by the preview hook, with the sample data of the scene.
     fn apply_preview_hook(&mut self, now: i64) {
-        let Some((target, scene)) = take_preview_hook() else {
+        let Some((target, mut scene)) = take_preview_hook() else {
             return;
         };
+        // A scene ending in `-demo` (or the scene `demo`) loads the sample data of every module
+        // first, so preview scenes work in a fresh browser profile without stored demo data.
+        if scene == "demo" || scene.ends_with("-demo") {
+            let _ = self
+                .shell
+                .studio
+                .load_demo_at(&self.store, &self.texts, now);
+            match scene.strip_suffix("-demo") {
+                Some(stripped) => scene = stripped.to_string(),
+                None => scene.clear(),
+            }
+        }
         // Start every preview scene from a clean desktop: one window, no dialog of the last scene.
         self.windows = WindowManager::new();
         self.open = None;

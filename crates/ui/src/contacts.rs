@@ -12,7 +12,6 @@
 use egui::{Align, Context, Rect, RichText, Rounding, Sense, Stroke, Vec2, WidgetInfo, WidgetType};
 #[cfg(any(feature = "dialogs", target_arch = "wasm32"))]
 use socdof_core::contact_import_export::{export_contacts_csv, export_contacts_vcard};
-#[cfg(feature = "dialogs")]
 use socdof_core::contact_import_export::{parse_contacts_csv, parse_contacts_vcard};
 use socdof_core::domain::contact::{Contact, ContactKind, ContactPerson, ContactType};
 use socdof_core::domain::countries::{search_countries, Country};
@@ -21,7 +20,7 @@ use socdof_core::store::Store;
 use uuid::Uuid;
 
 use crate::components::{
-    badge, button, card, empty_state, modal, search_field_reserved, ButtonVariant, Tone,
+    badge, button, card, empty_state, search_field_reserved, ButtonVariant, Tone,
 };
 use crate::controls::{select, text_field, PopupState};
 use crate::focus::FocusState;
@@ -439,6 +438,32 @@ fn validation_key(code: &str) -> &'static str {
     }
 }
 
+/// Applies a picked import file: vCard files go to the vCard parser, everything else to the
+/// CSV parser, which detects the delimiter (semicolon, comma or tab) the same way the desktop
+/// template does. An empty result is reported as an error instead of opening an empty preview.
+fn apply_import_file(state: &mut ContactsState, name: &str, contents: &str, now: i64) {
+    let is_vcard = name
+        .rsplit('.')
+        .next()
+        .is_some_and(|v| v.eq_ignore_ascii_case("vcf") || v.eq_ignore_ascii_case("vcard"));
+    let parsed = if is_vcard {
+        parse_contacts_vcard(contents, ContactType::Guest, now)
+    } else {
+        parse_contacts_csv(contents, ContactType::Guest, now)
+    };
+    if parsed.is_empty() {
+        state.error = Some("contacts_import_empty");
+        state.status = None;
+    } else {
+        state.import_preview = parsed;
+        state.import_file_name = name.to_string();
+        state.import_target_type = 3;
+        state.import_open = true;
+        state.error = None;
+        state.status = None;
+    }
+}
+
 /// Seeds three deterministic contacts for the gallery and the golden snapshots.
 ///
 /// The function is a no-op when the store already has contacts, so it never overwrites data.
@@ -573,17 +598,30 @@ pub fn contacts_window(
         state.error = Some("contacts_error_load");
     }
 
+    if active {
+        if let Some(picked) = crate::file_pick::take_picked() {
+            match picked {
+                Ok((name, contents)) => apply_import_file(state, &name, &contents, now),
+                Err(()) => {
+                    state.error = Some("contacts_error_load");
+                    state.status = None;
+                }
+            }
+        }
+    }
+
     contacts_content(ui, theme, texts, focus, state, store, now);
 
     let mut open = state.confirm_delete;
     let mut confirm = false;
     {
         let focus = &mut *focus;
-        modal(
+        crate::components::modal_foreground(
             ctx,
             theme,
             &mut open,
             texts.get("contacts_delete_title"),
+            380.0,
             |ui| {
                 ui.label(texts.get("contacts_delete_body"));
                 ui.add_space(12.0);
@@ -623,95 +661,111 @@ pub fn contacts_window(
     let mut save_batch = false;
     let mut cancel_batch = false;
     if state.batch_open {
-        crate::components::modal_scrim(ctx);
-    }
-    egui::Window::new(texts.get("contacts_batch_title"))
-        .open(&mut batch_open)
-        .collapsible(false)
-        .resizable(true)
-        // A fixed 720 px window shrank to 361 px but still crossed the 360 px panel; the window
-        // now starts at the width that is left and keeps a readable minimum.
-        .default_width((ctx.screen_rect().width() - 64.0).clamp(280.0, 720.0))
-        .show(ctx, |ui| {
-            // The window sizes itself to its content, so the long German hint was cut at the frame
-            // edge instead of wrapping. A floor on the content width gives the sentence room.
-            ui.set_min_width((ctx.screen_rect().width() - 96.0).clamp(240.0, 660.0));
-            ui.label(texts.get("contacts_batch_hint"));
-            ui.add_space(8.0);
-            for (index, draft) in state.batch_drafts.iter_mut().enumerate() {
-                ui.group(|ui| {
-                    ui.label(format!("{} {}", texts.get("contacts_batch_row"), index + 1));
-                    egui::Grid::new(("contacts-batch", index))
-                        .num_columns(2)
-                        .show(ui, |ui| {
-                            ui.label(texts.get("contacts_name"));
-                            ui.text_edit_singleline(&mut draft.name);
-                            ui.end_row();
-                            ui.label(texts.get("contacts_company"));
-                            ui.text_edit_singleline(&mut draft.company);
-                            ui.end_row();
-                            ui.label(texts.get("contacts_email"));
-                            ui.text_edit_singleline(&mut draft.email);
-                            ui.end_row();
-                            ui.label(texts.get("contacts_phone"));
-                            ui.text_edit_singleline(&mut draft.phone);
-                            ui.end_row();
-                            ui.label(texts.get("contacts_type"));
-                            egui::ComboBox::from_id_source(("contacts-batch-type", index))
-                                .selected_text(texts.get(TYPE_KEYS[draft.contact_type.min(3)]))
-                                .show_ui(ui, |ui| {
-                                    for (value, key) in TYPE_KEYS.iter().enumerate() {
-                                        ui.selectable_value(
-                                            &mut draft.contact_type,
-                                            value,
-                                            texts.get(key),
-                                        );
-                                    }
-                                });
-                            ui.end_row();
-                        });
-                });
-                ui.add_space(6.0);
-            }
-            ui.horizontal(|ui| {
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("contacts_batch_add_row"),
-                    ButtonVariant::Ghost,
-                )
-                .activated
-                {
-                    state.batch_drafts.push(ContactDraft {
-                        country: DEFAULT_COUNTRY.to_string(),
-                        ..ContactDraft::default()
+        // Module windows live in `Order::Foreground`; a plain `egui::Window` painted behind them,
+        // so the dialog uses the shared foreground card helper.
+        let mut open = true;
+        crate::components::modal_foreground(
+            ctx,
+            theme,
+            &mut open,
+            texts.get("contacts_batch_title"),
+            720.0,
+            |ui| {
+                ui.label(texts.get("contacts_batch_hint"));
+                ui.add_space(8.0);
+                for (index, draft) in state.batch_drafts.iter_mut().enumerate() {
+                    // Keep the text fields inside the dialog on phone widths; egui's default text
+                    // edit width would widen the grid and push the card past the screen edge.
+                    let field_width = (ui.available_width() - 150.0).max(110.0);
+                    ui.group(|ui| {
+                        ui.label(format!("{} {}", texts.get("contacts_batch_row"), index + 1));
+                        egui::Grid::new(("contacts-batch", index))
+                            .num_columns(2)
+                            .show(ui, |ui| {
+                                ui.label(texts.get("contacts_name"));
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut draft.name)
+                                        .desired_width(field_width),
+                                );
+                                ui.end_row();
+                                ui.label(texts.get("contacts_company"));
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut draft.company)
+                                        .desired_width(field_width),
+                                );
+                                ui.end_row();
+                                ui.label(texts.get("contacts_email"));
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut draft.email)
+                                        .desired_width(field_width),
+                                );
+                                ui.end_row();
+                                ui.label(texts.get("contacts_phone"));
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut draft.phone)
+                                        .desired_width(field_width),
+                                );
+                                ui.end_row();
+                                ui.label(texts.get("contacts_type"));
+                                egui::ComboBox::from_id_source(("contacts-batch-type", index))
+                                    .selected_text(texts.get(TYPE_KEYS[draft.contact_type.min(3)]))
+                                    .show_ui(ui, |ui| {
+                                        for (value, key) in TYPE_KEYS.iter().enumerate() {
+                                            ui.selectable_value(
+                                                &mut draft.contact_type,
+                                                value,
+                                                texts.get(key),
+                                            );
+                                        }
+                                    });
+                                ui.end_row();
+                            });
                     });
+                    ui.add_space(6.0);
                 }
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("contacts_save"),
-                    ButtonVariant::Primary,
-                )
-                .activated
-                {
-                    save_batch = true;
-                }
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("contacts_cancel"),
-                    ButtonVariant::Secondary,
-                )
-                .activated
-                {
-                    cancel_batch = true;
-                }
-            });
-        });
+                ui.horizontal_wrapped(|ui| {
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("contacts_batch_add_row"),
+                        ButtonVariant::Ghost,
+                    )
+                    .activated
+                    {
+                        state.batch_drafts.push(ContactDraft {
+                            country: DEFAULT_COUNTRY.to_string(),
+                            ..ContactDraft::default()
+                        });
+                    }
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("contacts_save"),
+                        ButtonVariant::Primary,
+                    )
+                    .activated
+                    {
+                        save_batch = true;
+                    }
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("contacts_cancel"),
+                        ButtonVariant::Secondary,
+                    )
+                    .activated
+                    {
+                        cancel_batch = true;
+                    }
+                });
+                cancel_batch
+            },
+        );
+        batch_open = !cancel_batch;
+    }
     state.batch_open = batch_open && !cancel_batch;
     if save_batch && state.save_batch(store, now).is_err() {
         state.error = Some("contacts_error_save");
@@ -724,96 +778,98 @@ pub fn contacts_window(
     let mut confirm_import = false;
     let mut cancel_import = false;
     if state.import_open {
-        crate::components::modal_scrim(ctx);
-    }
-    egui::Window::new(texts.get("contacts_import_preview_title"))
-        .open(&mut import_open)
-        .collapsible(false)
-        .resizable(true)
-        // A fixed 640 px window ended 1 px outside the phone panel; the window takes the screen
-        // width minus its frame instead and never shrinks below a readable minimum.
-        .default_width((ctx.screen_rect().width() - 64.0).clamp(320.0, 640.0))
-        .show(ctx, |ui| {
-            ui.label(format!(
-                "{} · {}",
-                state.import_file_name,
-                state.import_preview.len()
-            ));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.label(texts.get("contacts_import_category"));
-                egui::ComboBox::from_id_source("contacts-import-type")
-                    .selected_text(texts.get(TYPE_KEYS[state.import_target_type.min(3)]))
-                    .show_ui(ui, |ui| {
-                        for (value, key) in TYPE_KEYS.iter().enumerate() {
-                            if ui
-                                .selectable_value(
-                                    &mut state.import_target_type,
-                                    value,
-                                    texts.get(key),
-                                )
-                                .changed()
-                            {
-                                for contact in &mut state.import_preview {
-                                    contact.contact_type = type_from_index(value);
+        let mut open = true;
+        crate::components::modal_foreground(
+            ctx,
+            theme,
+            &mut open,
+            texts.get("contacts_import_preview_title"),
+            640.0,
+            |ui| {
+                ui.label(format!(
+                    "{} · {}",
+                    state.import_file_name,
+                    state.import_preview.len()
+                ));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(texts.get("contacts_import_category"));
+                    egui::ComboBox::from_id_source("contacts-import-type")
+                        .selected_text(texts.get(TYPE_KEYS[state.import_target_type.min(3)]))
+                        .show_ui(ui, |ui| {
+                            for (value, key) in TYPE_KEYS.iter().enumerate() {
+                                if ui
+                                    .selectable_value(
+                                        &mut state.import_target_type,
+                                        value,
+                                        texts.get(key),
+                                    )
+                                    .changed()
+                                {
+                                    for contact in &mut state.import_preview {
+                                        contact.contact_type = type_from_index(value);
+                                    }
                                 }
                             }
+                        });
+                });
+                ui.separator();
+                let mut remove = Vec::new();
+                egui::ScrollArea::vertical()
+                    .max_height(360.0)
+                    .show(ui, |ui| {
+                        for (index, contact) in state.import_preview.iter().enumerate() {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(contact.display_name());
+                                ui.label(contact.email.as_deref().unwrap_or(""));
+                                ui.label(contact.phone.as_deref().unwrap_or(""));
+                                if button(
+                                    ui,
+                                    theme,
+                                    focus,
+                                    texts.get("contacts_import_remove"),
+                                    ButtonVariant::Ghost,
+                                )
+                                .activated
+                                {
+                                    remove.push(index);
+                                }
+                            });
                         }
                     });
-            });
-            ui.separator();
-            let mut remove = Vec::new();
-            egui::ScrollArea::vertical()
-                .max_height(360.0)
-                .show(ui, |ui| {
-                    for (index, contact) in state.import_preview.iter().enumerate() {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(contact.display_name());
-                            ui.label(contact.email.as_deref().unwrap_or(""));
-                            ui.label(contact.phone.as_deref().unwrap_or(""));
-                            if button(
-                                ui,
-                                theme,
-                                focus,
-                                texts.get("contacts_import_remove"),
-                                ButtonVariant::Ghost,
-                            )
-                            .activated
-                            {
-                                remove.push(index);
-                            }
-                        });
+                for index in remove.into_iter().rev() {
+                    state.import_preview.remove(index);
+                }
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("contacts_import_confirm"),
+                        ButtonVariant::Primary,
+                    )
+                    .activated
+                    {
+                        confirm_import = true;
+                    }
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("contacts_cancel"),
+                        ButtonVariant::Secondary,
+                    )
+                    .activated
+                    {
+                        cancel_import = true;
                     }
                 });
-            for index in remove.into_iter().rev() {
-                state.import_preview.remove(index);
-            }
-            ui.separator();
-            ui.horizontal(|ui| {
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("contacts_import_confirm"),
-                    ButtonVariant::Primary,
-                )
-                .activated
-                {
-                    confirm_import = true;
-                }
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("contacts_cancel"),
-                    ButtonVariant::Secondary,
-                )
-                .activated
-                {
-                    cancel_import = true;
-                }
-            });
-        });
+                cancel_import
+            },
+        );
+        import_open = !cancel_import;
+    }
     state.import_open = import_open && !cancel_import;
     if confirm_import {
         if state.import_preview.is_empty() {
@@ -1023,29 +1079,8 @@ fn list_view(
         {
             match std::fs::read_to_string(&path) {
                 Ok(contents) => {
-                    let is_vcard = path.extension().and_then(|v| v.to_str()).is_some_and(|v| {
-                        v.eq_ignore_ascii_case("vcf") || v.eq_ignore_ascii_case("vcard")
-                    });
-                    let parsed = if is_vcard {
-                        parse_contacts_vcard(&contents, ContactType::Guest, now)
-                    } else {
-                        parse_contacts_csv(&contents, ContactType::Guest, now)
-                    };
-                    if parsed.is_empty() {
-                        state.error = Some("contacts_import_empty");
-                        state.status = None;
-                    } else {
-                        state.import_preview = parsed;
-                        state.import_file_name = path
-                            .file_name()
-                            .and_then(|v| v.to_str())
-                            .unwrap_or("")
-                            .to_string();
-                        state.import_target_type = 3;
-                        state.import_open = true;
-                        state.error = None;
-                        state.status = None;
-                    }
+                    let name = path.file_name().and_then(|v| v.to_str()).unwrap_or("");
+                    apply_import_file(state, name, &contents, now);
                 }
                 Err(_) => {
                     state.error = Some("contacts_error_load");
@@ -1053,7 +1088,17 @@ fn list_view(
                 }
             }
         }
-        #[cfg(not(feature = "dialogs"))]
+        #[cfg(all(not(feature = "dialogs"), target_arch = "wasm32"))]
+        {
+            // The browser has no native dialog: the hidden file input opens the browser's picker
+            // and the read result is applied on the next frame of `contacts_window`.
+            crate::file_pick::pick_text_file(
+                ui.ctx(),
+                "contacts-import-file",
+                ".csv,.vcf,.vcard,text/csv,text/vcard,text/plain",
+            );
+        }
+        #[cfg(all(not(feature = "dialogs"), not(target_arch = "wasm32")))]
         {
             state.error = Some("contacts_error_picker");
         }
@@ -2372,6 +2417,63 @@ mod tests {
         assert!(painted.contains(texts.get("contacts_save")));
         assert!(painted.contains(texts.get("contacts_type")));
         assert!(painted.contains(texts.get("contacts_country")));
+    }
+
+    #[test]
+    fn import_file_sniffs_csv_delimiters_and_vcard() {
+        let (_store, mut state, _texts) = seeded();
+        apply_import_file(
+            &mut state,
+            "kontakte.csv",
+            "First Name;E-mail Address;Notes\nAda;ada@example.org;'x'\n",
+            SAMPLE_NOW_MS,
+        );
+        assert_eq!(state.import_preview.len(), 1);
+        assert_eq!(
+            state.import_preview[0].email.as_deref(),
+            Some("ada@example.org")
+        );
+        assert_eq!(state.import_file_name, "kontakte.csv");
+        assert_eq!(state.import_target_type, 3);
+        assert!(state.import_open);
+        assert!(state.error.is_none());
+
+        // Comma-sniffed CSV goes through the same shared helper.
+        apply_import_file(
+            &mut state,
+            "komma.csv",
+            "First Name,E-mail Address\nBerta,berta@example.org\n",
+            SAMPLE_NOW_MS,
+        );
+        assert_eq!(state.import_preview.len(), 1);
+        assert_eq!(
+            state.import_preview[0].email.as_deref(),
+            Some("berta@example.org")
+        );
+
+        // A .vcf name selects the vCard parser.
+        apply_import_file(
+            &mut state,
+            "karte.vcf",
+            "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Clara Karte\r\nEMAIL:clara@example.com\r\nEND:VCARD\r\n",
+            SAMPLE_NOW_MS,
+        );
+        assert_eq!(state.import_preview.len(), 1);
+        assert_eq!(
+            state.import_preview[0].email.as_deref(),
+            Some("clara@example.com")
+        );
+
+        // A file without contacts is reported, not opened as an empty preview.
+        state.import_open = false;
+        apply_import_file(
+            &mut state,
+            "leer.csv",
+            "First Name;E-mail Address\n",
+            SAMPLE_NOW_MS,
+        );
+        assert_eq!(state.error, Some("contacts_import_empty"));
+        assert!(!state.import_open);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-# Rust-Edition: was steht, was fehlt (Stand 2026-12-11)
+# Rust-Edition: was steht, was fehlt (Stand 2026-12-18)
 
 Diese Datei ist die kurze Gesamtübersicht über die Portierung von `SOCDOF - TS/` nach `crates/`.
 Sie ergänzt die Detaildokumente:
@@ -75,7 +75,8 @@ Lautstärke**, Sicherheit, Sicherung, Benutzer, Rollen, Updates, Portable, Taste
 - Anzeige-Skalierung (75–200 %) wird validiert, gespeichert und auf egui angewendet; Nachtlicht ist
   ein Fenster-Tint (keine OS-Farbtemperatur, siehe Abweichungen).
 - Briefkopf: Logo, Betreff, Register-/Geschäftsführungsangaben, vier Fußzeilen-Spalten, Hintergrund,
-  DIN-5008-Falzmarken — gespeichert, aber noch nicht in alle PDF/DOCX-Renderer verdrahtet (offen).
+  DIN-5008-Falzmarken — gespeichert; Rechnungs-PDF (Vorlagen-Schalter), Support-Ticket-PDF und
+  Briefkopf-HTML zeichnen sie, Word-Dokumente enthalten keine Falzmarken.
 
 ### Anmeldung und Konten
 
@@ -167,8 +168,9 @@ gibt es in der Vorlage nicht (Rechnungsmodell ohne Teilzahlungssaldo)
 - [x] Kontakte: Dateinamen/MIME/Byte-Ausgabe wie die Vorlage (Export im Browser als Download,
 Einzel-vCard `generate_vcard_text`/`vcard_file_name`, EML-Entwurf `contact_eml`), Trennzeichen-Erkennung
 wie `contactImportExport.ts` (Komma, Semikolon, Tabulator) und Knöpfe „E-Mail-Entwurf“/„vCard“ in der
-Detailansicht (Runde 157); offen bleibt nur die Dateiauswahl zum Import im Browser (wasm meldet
-weiter `contacts_error_picker`)
+Detailansicht (Runde 157), echte Dateiauswahl zum Import im Browser mit Vorschau, Import und
+sauberem Abbrechen bei leerer/kaputter Datei (`crates/ui/src/file_pick.rs`, Runde 158; Belege
+`r159-*`), Batch-Dialog auf 360 px ohne Überlauf (Runde 159/160)
 - [x] Flotte: CSV exakt wie `FleetModule.tsx` (`Fahrtenbuch_<Firma>_<Datum>.csv`, Zeitraum ohne
 Anführungszeichen, übrige Felder gequotet ohne Escaping), Formular-Voreinstellungen „Betriebsstätte“/
 `+25 km` und Fahrer-Rückfall „Fahrer“ (Runde 157); die Rechnungsübergabe `onOpenTripInvoice` ist in der
@@ -196,6 +198,9 @@ Farbfelder, Währungschips, Sprachzeilen, Tabs); jetzt versteckt `FocusState.poi
 - [x] Schnellkasse (Runde 154): Gerichtefotos offline (Base64, max. 2 MB, Schema v30), Bon- und Journal-PDF mit Vorschau, E-Mail-Entwurf; die TSE-Signatur bleibt eine deterministische Prüfsumme (keine Hardware, §4)
 - [x] Projekte: Aufgaben-Übergänge (ein Schritt je Klick, Sprünge abgelehnt), CSV-Export nach dem GoBD-Aufbau der Vorlage und Rechnungsnummern aus der Referenzserie `INV/YYYY/NNNN` mit `BEGIN IMMEDIATE`-Vergabe (Runde 126)
 - [x] App Store, Support, Editor/Textwerk: Workflows durch Tests belegt (App Store Filter/Anheften, Support Tickets/Zeiten/Rechnung/Mobile-Import/Work Items, Editor/Textwerk Speichern/Export); echte Companion-Hardware ist nicht Teil der Vorlage (§4)
+- [x] Alle machbaren Teil-Punkte sind geschlossen; offen bleiben nur TSE-Hardware, bewusst
+zurückgestellte Drittanbieter (Discord Feedback, offline-first) und Handprüfungen am nativen Fenster
+(siehe `TODO.md`)
 - [x] Rechnungen: Status-Filterchips mit Zählern und Rechnung duplizieren (Detailansicht; die Vorlage
       setzt das Symbol in jede Listenzeile) — `crates/ui/src/invoices.rs`, Beleg `rust-51`
 - [x] Produkte: Kategorie-/Knapp-Filterchips mit Zählern, Produkt duplizieren und Link-Extraktor
