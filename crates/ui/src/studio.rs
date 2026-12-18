@@ -312,6 +312,11 @@ impl StudioState {
     ///
     /// Every seed checks its table first, so a second click never duplicates records.
     pub fn load_demo(&mut self, store: &Store, texts: &UiTexts) -> bool {
+        self.load_demo_at(store, texts, socdof_core::now_millis())
+    }
+
+    /// Loads the demo data with calendar and journal samples dated around `now`.
+    pub fn load_demo_at(&mut self, store: &Store, texts: &UiTexts, now: i64) -> bool {
         let result = (|| -> socdof_core::CoreResult<()> {
             crate::contacts::seed_sample(store, texts)?;
             crate::products::seed_products(store, texts)?;
@@ -319,12 +324,13 @@ impl StudioState {
             crate::accounting::seed_accounting(store, texts)?;
             crate::purchases::seed_purchases(store, texts)?;
             crate::pos::seed_pos(store, texts)?;
-            crate::appointments::seed_appointments(store, texts)?;
+            crate::appointments::seed_demo_appointments(store, texts, now)?;
             crate::settings::seed_settings(store, texts)?;
             crate::editor::seed_documents(store, texts)?;
             crate::support::seed_sample(store, texts)?;
             crate::therapie::seed_sample(store, texts)?;
             crate::quick_billing::seed_quick_billing(store, texts)?;
+            crate::quick_billing::seed_quick_billing_journal(store, texts, now)?;
             crate::table::seed_table(store)?;
             crate::projects::seed_projects(store, texts)?;
             crate::fleet::seed_fleet(store, texts)?;
@@ -1246,5 +1252,34 @@ mod tests {
 
         assert!(state.load_demo(&store, &texts));
         assert_eq!(state.counts().total(), first);
+    }
+
+    #[test]
+    fn demo_loader_dates_appointments_and_receipts_around_now() {
+        let store = Store::open_in_memory().expect("store");
+        let texts = texts();
+        let mut state = StudioState::new();
+        state.open(&store);
+        let now = 1_795_780_800_000;
+        assert!(state.load_demo_at(&store, &texts, now));
+
+        let calendar = crate::calendar::CalendarState::from_millis(now);
+        let appointments = store.list_appointments().expect("appointments");
+        assert!(!appointments.is_empty());
+        for appointment in &appointments {
+            let month = crate::calendar::CalendarState::from_millis(appointment.starts_at);
+            assert_eq!((month.year, month.month), (calendar.year, calendar.month));
+        }
+
+        let receipts = store.list_quick_receipts().expect("receipts");
+        assert!(receipts.len() >= 2);
+        for receipt in &receipts {
+            assert!(receipt.created_at <= now);
+            assert!(receipt.created_at >= now - 24 * 60 * 60 * 1000);
+        }
+
+        let count = receipts.len();
+        assert!(state.load_demo_at(&store, &texts, now));
+        assert_eq!(store.list_quick_receipts().expect("receipts").len(), count);
     }
 }

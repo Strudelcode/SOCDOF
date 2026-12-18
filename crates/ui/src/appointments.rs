@@ -1074,11 +1074,30 @@ fn sample_at(calendar: CalendarState, day: u32, hour: i64, minute: i64) -> i64 {
 /// The sample sits in the month of [`SAMPLE_NOW_MS`] and is a no-op when the store already has
 /// appointments, so it never overwrites data.
 pub fn seed_appointments(store: &Store, texts: &UiTexts) -> socdof_core::CoreResult<()> {
+    seed_appointments_at(store, texts, SAMPLE_NOW_MS)
+}
+
+/// Seeds the demo appointments into the month that contains `anchor`.
+///
+/// Used by the live demo loader so the appointments are visible in the calendar's current month.
+pub fn seed_demo_appointments(
+    store: &Store,
+    texts: &UiTexts,
+    anchor: i64,
+) -> socdof_core::CoreResult<()> {
+    seed_appointments_at(store, texts, anchor)
+}
+
+fn seed_appointments_at(
+    store: &Store,
+    texts: &UiTexts,
+    anchor: i64,
+) -> socdof_core::CoreResult<()> {
     if !store.list_appointments()?.is_empty() {
         return Ok(());
     }
 
-    let calendar = CalendarState::from_millis(SAMPLE_NOW_MS);
+    let calendar = CalendarState::from_millis(anchor);
     let location = texts.get("appointments_sample_location").to_string();
     let note = texts.get("appointments_sample_notes").to_string();
     let samples = [
@@ -1134,8 +1153,9 @@ pub fn seed_appointments(store: &Store, texts: &UiTexts) -> socdof_core::CoreRes
         ),
     ];
 
+    let last_day = days_in_month(calendar.year, calendar.month);
     for (title, day, hour, minute, duration, status, category, all_day) in samples {
-        let starts_at = sample_at(calendar, day, hour, minute);
+        let starts_at = sample_at(calendar, day.min(last_day), hour, minute);
         store.insert_appointment(&Appointment {
             id: Uuid::new_v4(),
             contact_id: None,

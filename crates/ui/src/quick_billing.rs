@@ -879,6 +879,81 @@ pub fn seed_quick_billing(store: &Store, texts: &UiTexts) -> socdof_core::CoreRe
     Ok(())
 }
 
+/// Seeds a few completed demo sales into an empty register journal.
+///
+/// The receipts are dated around `now`, so the Studio demo loader shows entries in the current
+/// Bon-Journal without touching an existing journal.
+pub fn seed_quick_billing_journal(
+    store: &Store,
+    _texts: &UiTexts,
+    now: i64,
+) -> socdof_core::CoreResult<()> {
+    if store.quick_receipt_count()? > 0 {
+        return Ok(());
+    }
+    let mut state = QuickBillingState::new();
+    state.refresh(store)?;
+    let enabled: Vec<QuickDish> = state
+        .dishes
+        .iter()
+        .filter(|dish| dish.enabled)
+        .cloned()
+        .collect();
+    if enabled.is_empty() {
+        return Ok(());
+    }
+    let pick = |predicate: &dyn Fn(&QuickDish) -> bool| {
+        enabled.iter().find(|dish| predicate(dish)).cloned()
+    };
+    let schnitzel =
+        pick(&|dish: &QuickDish| !dish.options.is_empty()).or_else(|| enabled.first().cloned());
+    let burger = pick(&|dish: &QuickDish| dish.options.is_empty() && dish.tax_rate_bp == 700);
+    let espresso = pick(&|dish: &QuickDish| dish.sku == "DRINK-ESPRESSO")
+        .or_else(|| pick(&|dish: &QuickDish| dish.tax_rate_bp == 1900));
+    let sell = |state: &mut QuickBillingState,
+                dishes: &[QuickDish],
+                payment: PaymentMethod,
+                at: i64|
+     -> socdof_core::CoreResult<()> {
+        for dish in dishes {
+            state.add_line(dish, dish.default_options(), "");
+        }
+        if state.cart.is_empty() {
+            return Ok(());
+        }
+        state.open_payment();
+        state.payment = payment;
+        let total = state.cart_gross();
+        state.tendered = match payment {
+            PaymentMethod::Cash => Money::from_cents(total.cents() + 500).to_decimal_string(),
+            PaymentMethod::Card | PaymentMethod::Nfc => total.to_decimal_string(),
+        };
+        state.complete_sale(store, at)
+    };
+    if let Some(dish) = schnitzel {
+        sell(&mut state, &[dish], PaymentMethod::Cash, now - 75 * 60_000)?;
+    }
+    let mut card_dishes = Vec::new();
+    if let Some(dish) = burger {
+        card_dishes.push(dish);
+    }
+    if let Some(dish) = espresso {
+        card_dishes.push(dish);
+    }
+    if !card_dishes.is_empty() {
+        sell(
+            &mut state,
+            &card_dishes,
+            PaymentMethod::Card,
+            now - 40 * 60_000,
+        )?;
+    }
+    if let Some(dish) = pick(&|dish: &QuickDish| dish.tax_rate_bp == 1900) {
+        sell(&mut state, &[dish], PaymentMethod::Cash, now - 10 * 60_000)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn money(amount: Money) -> String {
     amount.format_localized(CURRENCY)
 }

@@ -37,7 +37,7 @@ use socdof_core::{now_millis, CoreResult};
 use socdof_ui::accounting::{accounting_window, AccountingState};
 use socdof_ui::app_store::{app_store_window, AppStoreState};
 use socdof_ui::appointments::{
-    appointments_window, seed_appointments, AppointmentsDetail, AppointmentsState, AppointmentsView,
+    appointments_window, AppointmentsDetail, AppointmentsState, AppointmentsView,
 };
 use socdof_ui::auth::{auth, AuthState, AuthView, SetupAccountType, SetupTemplate};
 use socdof_ui::auth_screens::{module_visible_for, template_apps_for};
@@ -636,6 +636,7 @@ impl WebApp {
             "purchases" => self.purchases.refresh(&self.store)?,
             "pos" => self.pos.refresh(&self.store)?,
             "calendar" => {
+                self.appointments.go_today(now);
                 self.appointments.refresh(&self.store)?;
                 self.appointments.screen = AppointmentsDetail::Calendar;
                 self.appointments.view = AppointmentsView::Month;
@@ -1747,17 +1748,17 @@ impl WebApp {
             "studio" => {
                 self.shell.studio.open(&self.store);
                 self.shell.studio.set_tab(StudioTab::Data);
+                if scene == "clean" {
+                    let _ = self.shell.studio.reset(&self.store);
+                }
             }
             "calendar" => {
-                if self.appointments.appointments.is_empty() {
-                    let _ = seed_appointments(&self.store, &self.texts);
-                }
                 let _ = self.open_screen(AppId::new("calendar"), now);
-                // The sample appointments sit in the month of SAMPLE_NOW_MS, not in today's month.
-                self.appointments.calendar = socdof_ui::calendar::CalendarState::from_millis(
-                    socdof_ui::dashboard::SAMPLE_NOW_MS,
-                );
-                let _ = self.appointments.refresh(&self.store);
+                if scene == "day" {
+                    let day = self.appointments.calendar.day;
+                    self.appointments.open_day(day);
+                    let _ = self.appointments.refresh(&self.store);
+                }
             }
             "ios_billing" => self.preview_quick_billing(&scene, now),
             other => {
