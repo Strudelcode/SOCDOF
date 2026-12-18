@@ -307,8 +307,10 @@ pub fn metrics(trips: &[FleetTrip], fuel: &[FleetFuel], vehicles: &[FleetVehicle
 }
 
 /// Escapes one CSV field with the `;` separator and the TypeScript quoting rules.
+/// Quotes a field the way the reference template literal `\"${value}\"` does: always wrapped,
+/// without escaping inner quotes.
 fn csv_field(value: &str) -> String {
-    format!("\"{}\"", value.replace('"', "\"\""))
+    format!("\"{value}\"")
 }
 
 /// GoBD logbook CSV, including the UTF-8 BOM the TypeScript export writes.
@@ -336,9 +338,10 @@ pub fn csv(trips: &[FleetTrip]) -> String {
             _ => "Arbeitsweg",
         };
         lines.push(format!(
-            "{};{};{};{};{};{};{};{};{};{};{};{};{:.2}",
+            "{};{} - {};{};{};{};{};{};{};{};{};{};{};{:.2}",
             trip.date,
-            csv_field(&format!("{} - {}", trip.start_time, trip.end_time)),
+            trip.start_time,
+            trip.end_time,
             csv_field(&trip.vehicle_plate),
             csv_field(&trip.driver),
             csv_field(&trip.start_location),
@@ -510,12 +513,17 @@ mod tests {
     }
 
     #[test]
-    fn logbook_csv_escapes_quotes_and_multiline_fields() {
+    fn logbook_csv_matches_the_typescript_template_literals() {
         let mut entry = trip(Uuid::new_v4(), Uuid::new_v4(), "business", 12);
+        entry.start_time = "08:30".to_string();
+        entry.end_time = "09:00".to_string();
         entry.reason = "Meeting; \"urgent\"\nfollow-up".to_string();
         let output = csv(&[entry]);
-        assert!(output.contains("\"Meeting; \"\"urgent\"\"\nfollow-up\""));
+        // The reference writes the time range unquoted and wraps the other text fields in plain
+        // template-literal quotes without escaping inner quotes.
         assert!(output.starts_with("\u{feff}Datum;Uhrzeit;Fahrzeug"));
+        assert!(output.contains(";08:30 - 09:00;\""));
+        assert!(output.contains("\"Meeting; \"urgent\"\nfollow-up\""));
     }
 
     #[test]

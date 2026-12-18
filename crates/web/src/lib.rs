@@ -1761,12 +1761,49 @@ impl WebApp {
                 }
             }
             "ios_billing" => self.preview_quick_billing(&scene, now),
+            "restaurant" => {
+                let _ = app_store::set_active(&self.store, "restaurant", true);
+                let active = self.active_modules();
+                self.icons = desktop_icons(&self.texts, &active, self.auth.account_type);
+                let _ = self.open_screen(AppId::new("restaurant"), now);
+                let _ = socdof_ui::restaurant::seed_restaurant(&self.store);
+                let _ = self.restaurant.refresh(&self.store);
+                let paid = self
+                    .restaurant
+                    .orders
+                    .iter()
+                    .find(|order| order.status == "paid")
+                    .cloned();
+                match scene.as_str() {
+                    "receipt" => {
+                        if let Some(order) = &paid {
+                            self.restaurant.view = socdof_ui::restaurant::RestaurantView::History;
+                            self.restaurant.receipt = Some(order.id);
+                        }
+                    }
+                    "receipt_print" => {
+                        if let Some(order) = &paid {
+                            self.restaurant.view = socdof_ui::restaurant::RestaurantView::History;
+                            self.restaurant.print.open_receipt(order);
+                        }
+                    }
+                    "z_report" => self.restaurant.z_report_open = true,
+                    "z_print" => self.restaurant.print.open_z_report(now),
+                    _ => {}
+                }
+            }
             other => {
                 if let Some(app) = startup_app_id(other) {
                     let _ = app_store::set_active(&self.store, other, true);
                     let active = self.active_modules();
                     self.icons = desktop_icons(&self.texts, &active, self.auth.account_type);
                     let _ = self.open_screen(app, now);
+                    if other == "contacts" && scene == "detail" {
+                        let _ = self.contacts.refresh(&self.store);
+                        if let Some(id) = self.contacts.contacts.first().map(|contact| contact.id) {
+                            self.contacts.select(id);
+                        }
+                    }
                 }
             }
         }

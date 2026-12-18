@@ -160,12 +160,24 @@ Abweichungen in §4 (die Vorlage schreibt ebenfalls kein Monitor-Layout).
 
 ### Module
 
-- [ ] Buchhaltung: exakte CSV/Excel-Bytes, Teilzahlungs-Sonderfälle, Zeitzonengrenzen
-- [ ] Kontakte: exakte Dateinamen/MIME/Byte-Ausgabe, weitere Header-Varianten, Fehlerfälle
-- [~] Flotte: Dialoge, Tab-Wechsel, Fahrzeugfilter, Anlegen/Bearbeiten/Löschen sind mit Klicks belegt (Runde 112); offen: Formular-Sonderfälle, Rechnungsübergabe, CSV-Dateinamen
-- [~] Restaurant: Bestell-, Küchen-, Abrechnungs- und Speisekartenablauf sind mit Klicks gegen eine
+- [x] Buchhaltung: CSV-Bytes exakt wie die Vorlage (`export_business_accounting_csv`), Exporte im
+Browser als Download statt Zwischenablage (Monatsjournal, Excel-XML, Buchungen; Runde 157),
+Zeitzonen-Grenzen über `range_in_timezone`/`day_range_in_timezone` abgedeckt; Teilzahlungs-Sonderfälle
+gibt es in der Vorlage nicht (Rechnungsmodell ohne Teilzahlungssaldo)
+- [x] Kontakte: Dateinamen/MIME/Byte-Ausgabe wie die Vorlage (Export im Browser als Download,
+Einzel-vCard `generate_vcard_text`/`vcard_file_name`, EML-Entwurf `contact_eml`), Trennzeichen-Erkennung
+wie `contactImportExport.ts` (Komma, Semikolon, Tabulator) und Knöpfe „E-Mail-Entwurf“/„vCard“ in der
+Detailansicht (Runde 157); offen bleibt nur die Dateiauswahl zum Import im Browser (wasm meldet
+weiter `contacts_error_picker`)
+- [x] Flotte: CSV exakt wie `FleetModule.tsx` (`Fahrtenbuch_<Firma>_<Datum>.csv`, Zeitraum ohne
+Anführungszeichen, übrige Felder gequotet ohne Escaping), Formular-Voreinstellungen „Betriebsstätte“/
+`+25 km` und Fahrer-Rückfall „Fahrer“ (Runde 157); die Rechnungsübergabe `onOpenTripInvoice` ist in der
+Vorlage unbenutzt
+- [x] Restaurant: Bestell-, Küchen-, Abrechnungs- und Speisekartenablauf sind mit Klicks gegen eine
 echte Datei-Datenbank im laufenden Programm belegt, inklusive Neustart (`socdof-ui-session`, Runde
-115); offen: Bon-Druck und echte TSE
+115); Bon-Druck und Z-Bon-Druck als PDF mit Vorschau („Beleg drucken (PDF)“/„Z-Bon drucken (PDF)“,
+`restaurant_print.rs`, Runde 157), Dialoge jetzt in `Order::Foreground` statt hinter dem Modulfenster;
+echte TSE bleibt bewusste Abweichung (§4)
 - [x] Handbuch: Aufbau der Vorlage, Scrollen im Fenster (Runde 117), alle Tabs inklusive
 „Community“ mit echten Browser-Links (Runde 123) und in Runde 124 die Inhalte selbst — 20 Kapitel
 mit 60 Blöcken aus `DocumentationApp.tsx`, zehn Modulkarten der Übersicht und 277 Versionen aus

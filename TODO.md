@@ -848,3 +848,19 @@
 - [x] Gates: `cargo fmt --all -- --check`, Clippy Core/UI `--features dialogs`/App/Web wasm
       `-D warnings`, Core 540, App 84, UI 657 bestanden / 0 rot / 1 übersprungen, Web-Build
       (`trunk build`) grün
+
+## Runde 157 — Kontakte, Flotte, Buchhaltung, Restaurant: restliche Teil-Punkte (2026-12-18)
+
+- [x] Kontakte: Export im Browser als Download mit Dateinamen/MIME der Vorlage, Trennzeichen-Erkennung
+      wie `contactImportExport.ts`, Knöpfe „E-Mail-Entwurf“ und „vCard“ in der Detailansicht;
+      Test `sniffs_the_delimiter_like_the_typescript_parser`, `single_contact_vcard_matches_the_typescript_generator`
+- [x] Flotte: CSV exakt wie `FleetModule.tsx`, Formular-Voreinstellungen `Betriebsstätte`/`+25 km`,
+      Fahrer-Rückfall `Fahrer`; Test `logbook_csv_matches_the_typescript_template_literals`
+- [x] Buchhaltung: CSV roh wie die Vorlage, Exporte im Browser als Download (Monatsjournal,
+      Excel-XML, Buchungen)
+- [x] Restaurant: „Beleg drucken (PDF)“ und „Z-Bon drucken (PDF)“ mit Vorschau und DIN-A4-PDF
+      (`restaurant_print.rs`); Restaurant-Dialoge jetzt in `Order::Foreground`, damit sie im
+      Browser nicht mehr hinter dem Modulfenster liegen; Klicktest deckt Bon- und Z-Bon-Druck ab
+- [ ] Offen: Dateiauswahl für den Kontakt-Import im Browser (wasm); TSE-Hardware bleibt Abweichung
+- [x] Gates: `cargo fmt --all -- --check`, Clippy Core/UI `--all-targets`/Web wasm `-D warnings`,
+      Core- und UI-Tests der betroffenen Module grün, `trunk build` grün; Browser-Belege `r157-*.png`

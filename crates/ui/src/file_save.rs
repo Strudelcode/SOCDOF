@@ -8,13 +8,21 @@
 
 /// Writes `name` with `bytes` and reports the location the host used.
 pub fn save_document(name: &str, bytes: &[u8]) -> Result<String, String> {
+    save_document_typed(name, bytes, "")
+}
+
+/// Writes `name` with `bytes` and the browser MIME type the reference passes to `Blob`.
+///
+/// Desktop hosts ignore the type: a file on disk has no MIME header.
+pub fn save_document_typed(name: &str, bytes: &[u8], mime: &str) -> Result<String, String> {
     #[cfg(target_arch = "wasm32")]
     {
-        download(file_name(name), bytes)?;
+        download(file_name(name), bytes, mime)?;
         Ok(file_name(name).to_string())
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
+        let _ = mime;
         std::fs::write(name, bytes).map_err(|error| error.to_string())?;
         Ok(name.to_string())
     }
@@ -46,14 +54,17 @@ fn file_name(name: &str) -> &str {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn download(name: &str, bytes: &[u8]) -> Result<(), String> {
+fn download(name: &str, bytes: &[u8], mime: &str) -> Result<(), String> {
     use wasm_bindgen::JsCast;
 
     let window = web_sys::window().ok_or("no window")?;
     let document = window.document().ok_or("no document")?;
     let parts = js_sys::Array::new();
     parts.push(&js_sys::Uint8Array::from(bytes));
-    let blob = web_sys::Blob::new_with_u8_array_sequence(&parts).map_err(|_| "blob")?;
+    let properties = web_sys::BlobPropertyBag::new();
+    properties.set_type(mime);
+    let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &properties)
+        .map_err(|_| "blob")?;
     let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(|_| "object url")?;
     let anchor = document
         .create_element("a")

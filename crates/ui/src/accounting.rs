@@ -1039,7 +1039,24 @@ pub fn accounting_window(
                 month.month + 1,
                 safe_file_component(&month.month_name)
             );
-            #[cfg(feature = "dialogs")]
+            #[cfg(target_arch = "wasm32")]
+            {
+                match crate::file_save::save_document_typed(
+                    &filename,
+                    csv.as_bytes(),
+                    "text/csv;charset=utf-8",
+                ) {
+                    Ok(_) => {
+                        state.status = Some("accounting_saved");
+                        state.error = None;
+                    }
+                    Err(_) => {
+                        state.error = Some("accounting_error_save");
+                        state.status = None;
+                    }
+                }
+            }
+            #[cfg(all(not(target_arch = "wasm32"), feature = "dialogs"))]
             {
                 if let Some(path) = rfd::FileDialog::new()
                     .set_file_name(&filename)
@@ -1055,7 +1072,7 @@ pub fn accounting_window(
                     }
                 }
             }
-            #[cfg(not(feature = "dialogs"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(feature = "dialogs")))]
             {
                 let _ = filename;
                 ctx.output_mut(|output| output.copied_text = csv);
@@ -1091,7 +1108,24 @@ pub fn accounting_window(
             safe_owner
         };
         let filename = format!("Ein_und_Ausgaben_{}_{}.xls", owner, state.tax_advisor_year);
-        #[cfg(feature = "dialogs")]
+        #[cfg(target_arch = "wasm32")]
+        {
+            match crate::file_save::save_document_typed(
+                &filename,
+                workbook.as_bytes(),
+                "application/vnd.ms-excel;charset=utf-8",
+            ) {
+                Ok(_) => {
+                    state.status = Some("accounting_saved");
+                    state.error = None;
+                }
+                Err(_) => {
+                    state.error = Some("accounting_error_save");
+                    state.status = None;
+                }
+            }
+        }
+        #[cfg(all(not(target_arch = "wasm32"), feature = "dialogs"))]
         {
             if let Some(path) = rfd::FileDialog::new()
                 .set_file_name(&filename)
@@ -1107,7 +1141,7 @@ pub fn accounting_window(
                 }
             }
         }
-        #[cfg(not(feature = "dialogs"))]
+        #[cfg(all(not(target_arch = "wasm32"), not(feature = "dialogs")))]
         {
             let _ = filename;
             ctx.output_mut(|output| output.copied_text = workbook);
@@ -1138,7 +1172,7 @@ pub fn accounting_window(
         } else {
             export_csv(&state.entries)
         };
-        #[cfg(feature = "dialogs")]
+        #[cfg(any(feature = "dialogs", target_arch = "wasm32"))]
         {
             let (year, month, day) = date::civil_from_millis(now);
             let filename = if state.tab == AccountingTab::BusinessReport {
@@ -1149,21 +1183,41 @@ pub fn accounting_window(
             } else {
                 format!("buchhaltung_buchungen_{year:04}-{month:02}-{day:02}.csv")
             };
-            if let Some(path) = rfd::FileDialog::new()
-                .set_file_name(&filename)
-                .add_filter("CSV", &["csv"])
-                .save_file()
+            #[cfg(target_arch = "wasm32")]
             {
-                if std::fs::write(path, csv).is_ok() {
-                    state.status = Some("accounting_saved");
-                    state.error = None;
-                } else {
-                    state.error = Some("accounting_error_save");
-                    state.status = None;
+                match crate::file_save::save_document_typed(
+                    &filename,
+                    csv.as_bytes(),
+                    "text/csv;charset=utf-8",
+                ) {
+                    Ok(_) => {
+                        state.status = Some("accounting_saved");
+                        state.error = None;
+                    }
+                    Err(_) => {
+                        state.error = Some("accounting_error_save");
+                        state.status = None;
+                    }
+                }
+            }
+            #[cfg(all(not(target_arch = "wasm32"), feature = "dialogs"))]
+            {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name(&filename)
+                    .add_filter("CSV", &["csv"])
+                    .save_file()
+                {
+                    if std::fs::write(path, csv).is_ok() {
+                        state.status = Some("accounting_saved");
+                        state.error = None;
+                    } else {
+                        state.error = Some("accounting_error_save");
+                        state.status = None;
+                    }
                 }
             }
         }
-        #[cfg(not(feature = "dialogs"))]
+        #[cfg(all(not(feature = "dialogs"), not(target_arch = "wasm32")))]
         {
             ctx.output_mut(|output| output.copied_text = csv);
             state.error = None;

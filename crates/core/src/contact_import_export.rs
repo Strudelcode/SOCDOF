@@ -518,6 +518,107 @@ pub fn export_contacts_vcard(contacts: &[Contact]) -> String {
         .join("\r\n\r\n")
 }
 
+/// Escapes one text value like `escapeVCard` in `lib/vcardGenerator.ts`.
+fn vcard_text_escape(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace(';', "\\;")
+        .replace(',', "\\,")
+        .replace('\n', "\\n")
+}
+
+/// ISO 8601 UTC timestamp with milliseconds, the `REV` value of the single-contact vCard.
+fn iso_timestamp(now: i64) -> String {
+    let (year, month, day) = crate::date::civil_from_millis(now);
+    let millis_of_day = now.rem_euclid(86_400_000);
+    let hours = millis_of_day / 3_600_000;
+    let minutes = (millis_of_day / 60_000) % 60;
+    let seconds = (millis_of_day / 1_000) % 60;
+    let millis = millis_of_day % 1_000;
+    format!("{year:04}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{seconds:02}.{millis:03}Z")
+}
+
+/// Single contact vCard 3.0 of `lib/vcardGenerator.ts`, used by the detail view download.
+pub fn generate_vcard_text(contact: &Contact, now: i64) -> String {
+    let name = non_empty_export_value(contact.name.as_deref()).unwrap_or("");
+    let trimmed = name.trim();
+    let parts: Vec<&str> = trimmed.split(' ').collect();
+    let first = parts.first().copied().unwrap_or("");
+    let last = if parts.len() > 1 {
+        parts[1..].join(" ")
+    } else {
+        String::new()
+    };
+    let mut lines: Vec<String> = vec![
+        "BEGIN:VCARD".to_string(),
+        "VERSION:3.0".to_string(),
+        format!("FN:{}", vcard_text_escape(name)),
+        format!(
+            "N:{};{};;;",
+            vcard_text_escape(&last),
+            vcard_text_escape(first)
+        ),
+    ];
+    if let Some(company) = non_empty_export_value(contact.company_name.as_deref()) {
+        lines.push(format!("ORG:{}", vcard_text_escape(company)));
+    }
+    if let Some(email) = non_empty_export_value(contact.email.as_deref()) {
+        lines.push(format!("EMAIL;TYPE=INTERNET,PREF:{email}"));
+    }
+    if let Some(phone) = non_empty_export_value(contact.phone.as_deref()) {
+        lines.push(format!("TEL;TYPE=WORK,VOICE:{phone}"));
+    }
+    let street = non_empty_export_value(contact.street.as_deref());
+    let city = non_empty_export_value(contact.city.as_deref());
+    let zip = non_empty_export_value(contact.zip.as_deref());
+    let country = non_empty_export_value(contact.country.as_deref());
+    if street.is_some() || city.is_some() || zip.is_some() || country.is_some() {
+        lines.push(format!(
+            "ADR;TYPE=WORK:;;{};{};;{};{}",
+            vcard_text_escape(street.unwrap_or("")),
+            vcard_text_escape(city.unwrap_or("")),
+            vcard_text_escape(zip.unwrap_or("")),
+            vcard_text_escape(country.unwrap_or("Deutschland"))
+        ));
+    }
+    let notes = non_empty_export_value(contact.notes.as_deref());
+    if let Some(tax_id) = non_empty_export_value(contact.tax_id.as_deref()) {
+        let suffix = notes
+            .map(|value| format!(" | {}", vcard_text_escape(value)))
+            .unwrap_or_default();
+        lines.push(format!(
+            "NOTE;CHARSET=UTF-8:USt-IdNr: {}{}",
+            vcard_text_escape(tax_id),
+            suffix
+        ));
+    } else if let Some(notes) = notes {
+        lines.push(format!("NOTE;CHARSET=UTF-8:{}", vcard_text_escape(notes)));
+    }
+    lines.push(format!("REV:{}", iso_timestamp(now)));
+    lines.push("END:VCARD".to_string());
+    lines.join("\r\n")
+}
+
+/// File name of the single-contact vCard download: `downloadVCard` of the reference.
+pub fn vcard_file_name(contact: &Contact) -> String {
+    let raw = contact
+        .name
+        .as_deref()
+        .filter(|value| !value.is_empty())
+        .unwrap_or("Kontakt");
+    let safe: String = raw
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!("{safe}.vcf")
+}
+
 fn legacy_name_parts(name: &str) -> (String, String) {
     let parts: Vec<&str> = name.trim().split(' ').collect();
     if parts.len() > 1 {
@@ -554,16 +655,19 @@ fn fold_vcard_line(line: &str) -> String {
 }
 
 fn parse_csv_rows(input: &str) -> Vec<Vec<String>> {
-    let sample = input.lines().next().unwrap_or("");
-    let delimiter = [
-        (',', sample.matches(',').count()),
-        (';', sample.matches(';').count()),
-        ('\t', sample.matches('\t').count()),
-    ]
-    .into_iter()
-    .max_by_key(|(_, count)| *count)
-    .map(|(c, _)| c)
-    .unwrap_or(',');
+    // Same sniffing rule as `parseCsvRows` of the reference: the first line decides, and a tie
+    // (including a line without any separator) stays on the comma.
+    let sample = input.split(['\r', '\n']).next().unwrap_or("");
+    let commas = sample.matches(',').count();
+    let semicolons = sample.matches(';').count();
+    let tabs = sample.matches('\t').count();
+    let delimiter = if semicolons > commas && semicolons > tabs {
+        ';'
+    } else if tabs > commas && tabs > semicolons {
+        '\t'
+    } else {
+        ','
+    };
     let mut rows = Vec::new();
     let mut row = Vec::new();
     let mut value = String::new();
@@ -911,6 +1015,56 @@ mod tests {
         let parsed = parse_contacts_vcard(vcf, ContactType::Guest, 1);
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].email, None);
+    }
+
+    #[test]
+    fn sniffs_the_delimiter_like_the_typescript_parser() {
+        // A tab-separated sheet with a single column of commas stays on tabs, and a sheet without
+        // any separator stays on the comma instead of falling through to tabs.
+        let tabs = "First Name\tE-mail Address\nAda\tada@example.org\n";
+        let parsed = parse_contacts_csv(tabs, ContactType::Guest, 1);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].email.as_deref(), Some("ada@example.org"));
+        let single = "Name\nAda Lovelace\n";
+        let parsed = parse_contacts_csv(single, ContactType::Guest, 1);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].name.as_deref(), Some("Ada Lovelace"));
+        let semis = "First Name;E-mail Address;Notes\nAda;ada@example.org;'x'\n";
+        let parsed = parse_contacts_csv(semis, ContactType::Guest, 1);
+        assert_eq!(parsed[0].notes.as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn single_contact_vcard_matches_the_typescript_generator() {
+        let mut contact = Contact::new(ContactKind::Person, 1);
+        contact.name = Some("Ada Lovelace".to_string());
+        contact.company_name = Some("Analytical; Engines".to_string());
+        contact.email = Some("ada@example.org".to_string());
+        contact.phone = Some("+44 20 0000".to_string());
+        contact.street = Some("1 Analytical Lane".to_string());
+        contact.city = Some("London".to_string());
+        contact.zip = Some("N1 1AA".to_string());
+        contact.tax_id = Some("GB123".to_string());
+        contact.notes = Some("line one\nline two".to_string());
+        let now = 1_781_000_000_000_i64;
+        let vcard = generate_vcard_text(&contact, now);
+        let expected = format!(
+            concat!(
+                "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ada Lovelace\r\n",
+                "N:Lovelace;Ada;;;\r\nORG:Analytical\\; Engines\r\n",
+                "EMAIL;TYPE=INTERNET,PREF:ada@example.org\r\n",
+                "TEL;TYPE=WORK,VOICE:+44 20 0000\r\n",
+                "ADR;TYPE=WORK:;;1 Analytical Lane;London;;N1 1AA;Deutschland\r\n",
+                "NOTE;CHARSET=UTF-8:USt-IdNr: GB123 | line one\\nline two\r\n",
+                "REV:{}\r\nEND:VCARD"
+            ),
+            iso_timestamp(now)
+        );
+        assert_eq!(vcard, expected);
+        assert_eq!(vcard_file_name(&contact), "Ada_Lovelace.vcf");
+        let mut unnamed = Contact::new(ContactKind::Company, 1);
+        unnamed.company_name = Some("Acme Ltd".to_string());
+        assert_eq!(vcard_file_name(&unnamed), "Kontakt.vcf");
     }
 
     #[test]

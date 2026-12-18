@@ -66,6 +66,7 @@ pub mod quick_billing;
 pub mod quick_billing_print;
 pub mod reports;
 pub mod restaurant;
+pub mod restaurant_print;
 pub mod richtext;
 pub mod settings;
 pub mod shell;

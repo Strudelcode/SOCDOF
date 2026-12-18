@@ -277,23 +277,11 @@ pub fn export_business_accounting_csv(
             report.vat_liability.to_decimal_string(),
         ],
     ];
+    // The reference joins the rows with `;` and `\n` without any quoting.
     rows.into_iter()
-        .map(|row| {
-            row.iter()
-                .map(|field| csv_field(field))
-                .collect::<Vec<_>>()
-                .join(";")
-        })
+        .map(|row| row.join(";"))
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-fn csv_field(value: &str) -> String {
-    if value.contains(';') || value.contains('"') || value.contains('\n') || value.contains('\r') {
-        format!("\"{}\"", value.replace('"', "\"\""))
-    } else {
-        value.to_string()
-    }
 }
 
 fn add(left: Money, right: Money) -> Money {
@@ -457,7 +445,7 @@ mod tests {
         assert_eq!(
             csv,
             concat!(
-                "Buchhaltung;\"Example; GmbH\"\n",
+                "Buchhaltung;Example; GmbH\n",
                 "Period;current_month\n",
                 "Date;13.11.2026 01:02:03 PM\n",
                 "\n",

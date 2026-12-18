@@ -10,10 +10,10 @@
 //! visible string comes from the catalogue and all painting uses the design tokens.
 
 use egui::{Align, Context, Rect, RichText, Rounding, Sense, Stroke, Vec2, WidgetInfo, WidgetType};
+#[cfg(any(feature = "dialogs", target_arch = "wasm32"))]
+use socdof_core::contact_import_export::{export_contacts_csv, export_contacts_vcard};
 #[cfg(feature = "dialogs")]
-use socdof_core::contact_import_export::{
-    export_contacts_csv, export_contacts_vcard, parse_contacts_csv, parse_contacts_vcard,
-};
+use socdof_core::contact_import_export::{parse_contacts_csv, parse_contacts_vcard};
 use socdof_core::domain::contact::{Contact, ContactKind, ContactPerson, ContactType};
 use socdof_core::domain::countries::{search_countries, Country};
 use socdof_core::domain::settings::Language;
@@ -520,7 +520,7 @@ pub fn contacts_content(
 ) {
     egui::ScrollArea::vertical().show(ui, |ui| match state.view {
         ContactsView::List => list_view(ui, theme, texts, focus, state, store, now),
-        ContactsView::Detail => detail_view(ui, theme, texts, focus, state),
+        ContactsView::Detail => detail_view(ui, theme, texts, focus, state, store, now),
         ContactsView::Form => form_view(ui, theme, texts, focus, state, store, now),
     });
 }
@@ -1060,7 +1060,7 @@ fn list_view(
     }
 
     if export_csv || export_vcard {
-        #[cfg(feature = "dialogs")]
+        #[cfg(any(feature = "dialogs", target_arch = "wasm32"))]
         {
             let contacts_to_export = if state.export_filtered {
                 state.contacts.clone()
@@ -1077,34 +1077,31 @@ fn list_view(
                 state.error = Some("contacts_import_empty");
                 state.status = None;
             } else {
-                let (extension, filter) = if export_csv {
-                    ("csv", "CSV")
+                let (extension, mime) = if export_csv {
+                    ("csv", "text/csv;charset=utf-8")
                 } else {
-                    ("vcf", "vCard")
+                    ("vcf", "text/vcard;charset=utf-8")
                 };
                 let (year, month, day) = socdof_core::date::civil_from_millis(now);
                 let filename = format!("kontakte_export_{year:04}-{month:02}-{day:02}.{extension}");
-                if let Some(path) = rfd::FileDialog::new()
-                    .set_file_name(&filename)
-                    .add_filter(filter, &[extension])
-                    .save_file()
-                {
-                    let content = if export_csv {
-                        export_contacts_csv(&contacts_to_export, ';')
-                    } else {
-                        export_contacts_vcard(&contacts_to_export)
-                    };
-                    if std::fs::write(path, content).is_ok() {
+                let content = if export_csv {
+                    export_contacts_csv(&contacts_to_export, ';')
+                } else {
+                    export_contacts_vcard(&contacts_to_export)
+                };
+                match save_contact_file(&filename, content.as_bytes(), mime) {
+                    Ok(_) => {
                         state.status = Some("contacts_exported");
                         state.error = None;
-                    } else {
+                    }
+                    Err(_) => {
                         state.error = Some("contacts_error_save");
                         state.status = None;
                     }
                 }
             }
         }
-        #[cfg(not(feature = "dialogs"))]
+        #[cfg(all(not(feature = "dialogs"), not(target_arch = "wasm32")))]
         {
             state.error = Some("contacts_error_picker");
         }
@@ -1409,12 +1406,37 @@ fn chip(
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
     response.clicked() || focus.activate(id)
 }
+/// Hands generated contact files to the host: a browser download on the web, the save dialog in
+/// the desktop window, or the plain file path in headless hosts.
+fn save_contact_file(name: &str, bytes: &[u8], mime: &str) -> Result<String, String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        crate::file_save::save_document_typed(name, bytes, mime)
+    }
+    #[cfg(all(not(target_arch = "wasm32"), feature = "dialogs"))]
+    {
+        let _ = mime;
+        match rfd::FileDialog::new().set_file_name(name).save_file() {
+            Some(path) => crate::file_save::save_document(&path.to_string_lossy(), bytes),
+            None => Ok(String::new()),
+        }
+    }
+    #[cfg(all(not(target_arch = "wasm32"), not(feature = "dialogs")))]
+    {
+        let _ = mime;
+        crate::file_save::save_document(name, bytes)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn detail_view(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &UiTexts,
     focus: &mut FocusState,
     state: &mut ContactsState,
+    store: &Store,
+    now: i64,
 ) {
     let Some(contact) = state.current().cloned() else {
         state.view = ContactsView::List;
@@ -1509,6 +1531,63 @@ fn detail_view(
                 });
             }
         });
+    }
+
+    ui.add_space(12.0);
+    let mut email_draft = false;
+    let mut single_vcard = false;
+    ui.horizontal_wrapped(|ui| {
+        if button(
+            ui,
+            theme,
+            focus,
+            texts.get("contacts_email_draft"),
+            ButtonVariant::Secondary,
+        )
+        .activated
+        {
+            email_draft = true;
+        }
+        if button(
+            ui,
+            theme,
+            focus,
+            texts.get("contacts_vcard"),
+            ButtonVariant::Secondary,
+        )
+        .activated
+        {
+            single_vcard = true;
+        }
+    });
+    if single_vcard {
+        let text = socdof_core::contact_import_export::generate_vcard_text(&contact, now);
+        let name = socdof_core::contact_import_export::vcard_file_name(&contact);
+        match save_contact_file(&name, text.as_bytes(), "text/vcard;charset=utf-8") {
+            Ok(_) => {
+                state.status = Some("contacts_exported");
+                state.error = None;
+            }
+            Err(_) => {
+                state.error = Some("contacts_error_save");
+                state.status = None;
+            }
+        }
+    }
+    if email_draft {
+        let company = store.company_profile().unwrap_or_default();
+        let text = socdof_core::domain::mail::contact_eml(&contact, &company, now);
+        let name = socdof_core::domain::mail::contact_eml_file_name(&contact);
+        match save_contact_file(&name, text.as_bytes(), "message/rfc822;charset=utf-8") {
+            Ok(_) => {
+                state.status = Some("contacts_exported");
+                state.error = None;
+            }
+            Err(_) => {
+                state.error = Some("contacts_error_save");
+                state.status = None;
+            }
+        }
     }
 
     ui.add_space(12.0);

@@ -233,14 +233,14 @@ impl FleetState {
             date: socdof_core::domain::project::iso_date(now),
             start_time: "08:30".to_string(),
             end_time: "09:45".to_string(),
-            start_location: String::new(),
+            start_location: "Betriebsstätte".to_string(),
             end_location: String::new(),
             purpose: "business".to_string(),
             reason: String::new(),
             customer_name: String::new(),
             start_km: vehicle.current_odometer,
-            end_km: vehicle.current_odometer + 1,
-            distance_km: 1,
+            end_km: vehicle.current_odometer + 25,
+            distance_km: 25,
             notes: String::new(),
             created_at: now,
         });
@@ -265,6 +265,9 @@ impl FleetState {
             .ok_or_else(|| socdof_core::CoreError::NotFound(trip.vehicle_id.to_string()))?;
         trip.vehicle_plate = vehicle.license_plate.clone();
         trip.driver = trip.driver.trim().to_string();
+        if trip.driver.is_empty() {
+            trip.driver = "Fahrer".to_string();
+        }
         trip.date = trip.date.trim().to_string();
         trip.start_time = trip.start_time.trim().to_string();
         trip.end_time = trip.end_time.trim().to_string();

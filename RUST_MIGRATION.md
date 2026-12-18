@@ -6110,3 +6110,34 @@ deviations in `docs/rust-parity-status.md` §4. 44 new keys in de/en/fr/es (cata
 `receipt_sheet_journal_and_mail_draft_carry_the_receipt`, `print_sheet_lists_the_visible_entries`,
 `demo_loader_fills_empty_modules_once`; gates: fmt, clippy core/UI (`--features dialogs`)/app/web
 wasm with `-D warnings`, core 540, app 84, UI 657 passed / 0 failed / 1 ignored, `trunk build` green.
+
+## Round 157 — Contacts, Fleet, Accounting, Restaurant parity (2026-12-18)
+
+**Contacts.** `contact_import_export.rs` sniffs the delimiter like `contactImportExport.ts` (comma
+default, semicolon or tab by majority) and generates the single-contact vCard of
+`vcardGenerator.ts` (`generate_vcard_text`, `vcard_file_name`). `contacts.rs` exports CSV and vCard
+in the web build through `file_save::save_document_typed` (Blob with MIME, template file names) and
+offers "E-Mail-Entwurf" and "vCard" in the detail view. Import in the browser still reports
+`contacts_error_picker`.
+
+**Fleet.** `domain/fleet.rs` writes the logbook CSV exactly like `FleetModule.tsx` (time range
+unquoted, other fields quoted without escaping, file name `Fahrtenbuch_<company>_<date>.csv`). The
+trip form starts with `Betriebsstätte` and `+25 km`, an empty driver saves as `Fahrer`.
+
+**Accounting.** `export_business_accounting_csv` joins rows raw with `;` and newlines like
+`AccountingModule.tsx`. In the web build the monthly ledger CSV, the Excel XML and the booking
+export download as files instead of copying to the clipboard.
+
+**Restaurant.** New `restaurant_print.rs` renders the thermal receipt and the Z report as DIN A4
+PDF with an in-app preview and target file (`Beleg-GASTRO-2026-0002.pdf`, `Z-Bon-<date>.pdf`),
+mirroring the `window.print()` buttons of `RestaurantModule.tsx`. The print buttons are in the
+receipt and Z dialogs. All restaurant dialogs moved from an `egui::Window` (Order::Middle, hidden
+behind the module window in Order::Foreground) to a foreground area helper, and `reset_for_open`
+clears stale dialogs. Preview hook scenes: `restaurant` with `receipt`, `receipt_print`, `z_report`,
+`z_print`; `contacts` with `detail`.
+
+**Tests.** `sniffs_the_delimiter_like_the_typescript_parser`,
+`single_contact_vcard_matches_the_typescript_generator`,
+`logbook_csv_matches_the_typescript_template_literals`, updated accounting CSV test, restaurant
+`receipt_sheet_and_preview_show_the_order`, extended `pointer_flow_switches_tabs_filters_and_edits_record`
+(print buttons of receipt and Z dialog).
