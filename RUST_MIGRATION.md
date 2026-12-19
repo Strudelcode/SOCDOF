@@ -6200,3 +6200,33 @@ Chromium (Playwright, 1440x900) with real clicks: online send, reply, refresh, o
 auto-send, routed HTTP 500 with retry, 3 entries after reload, dark theme; all test posts deleted via
 webhook DELETE (204). Evidence `docs/artifacts/gui-parity/r161-*.png`, `r161-browser-proof.md`/`.json`.
 Open: bot-token thread read is unit-tested only (no token available locally); native window not manually checked.
+
+## Round 162 — Ferroxyn security findings reviewed (2026-12-19)
+
+**Report.** Every finding of the Ferroxyn report was reviewed; `docs/security/ferroxyn-review.md`
+tables each finding with verdict (fixed, false positive, accepted risk), reason and files.
+
+**Fixed.** (1) The mobile companion gateway (`crates/core/src/mobile_sync/http.rs`) now binds
+`127.0.0.1` by default (`Options::new`, `Default`); LAN access is the explicit opt-in
+`Options::lan(port)`/`with_host`. The CLI takes `--lan` and prints the mode; the Support modal has
+an unchecked LAN checkbox plus hint text in de/en/fr/es (`support_mobile_gateway_lan`,
+`support_mobile_gateway_lan_hint`, catalogue 3850). Tests: `defaults_to_loopback_and_lan_is_an_explicit_opt_in`
+and `mobile_gateway_defaults_to_loopback_and_lan_is_explicit`. (2) Tauri webview UI HTML escaping:
+POS receipt company data and product unit (`main.ts`), time entry description and contact options
+(`support.ts`), therapy client data and ids (`therapy.ts`), storage paths/table names
+(`settings.ts`), ids in data attributes (`accounting.ts`, `calendar.ts`, `documents.ts`); the
+`escapeHtml` helpers in seven files now also escape quotes. (3) Test fixture passwords in
+`auth.rs`, `users.rs`, `settings.rs` are commented as test-only. (4) `.cloud-attachments/.gitignore`
+lists `node_modules/` and `target/` explicitly.
+
+**False positives / accepted.** Hard-coded credential hits are `#[cfg(test)]` fixtures. Login error
+messages are generic (`auth_error_invalid`) and the 5-attempt/5-minute lockout already lives in
+`store/sessions.rs`. The `http://` workflow hits are Apple plist DTD identifiers. The 36 SQL
+concatenation hits are workflow YAML, TS HTML templates or arithmetic; core SQL uses constants and
+bound parameters. 124 of 126 `unwrap()` hits are tests, the rest are infallible generated-UUID parse
+and test code. The invoice preview HTML (`main.ts` innerHTML) escapes all data via
+`invoice_template::html_escape`; custom template bodies are user-authored HTML by design.
+Info-only performance/maintenance suggestions were not acted on.
+
+**Verification.** `cargo fmt --all -- --check`; Clippy core/ui/cli native and web wasm `-D warnings`;
+`cargo test --all-targets -- --test-threads=1`; `trunk build --release`; `cd crates/app && tsc --noEmit`.

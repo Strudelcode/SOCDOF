@@ -3358,6 +3358,8 @@
   "support_form_title": "Editar ticket",
   "support_mobile_gateway_active": "Pasarela activa",
   "support_mobile_gateway_import": "Importar desde la pasarela",
+  "support_mobile_gateway_lan": "Permitir dispositivos en la red local (LAN)",
+  "support_mobile_gateway_lan_hint": "Sin esta opción, la pasarela solo es accesible en este equipo (127.0.0.1). Con acceso LAN, los dispositivos de la misma red pueden enviar datos.",
   "support_mobile_gateway_start": "Iniciar pasarela",
   "support_mobile_gateway_stop": "Detener pasarela",
   "support_mobile_import": "Importar",

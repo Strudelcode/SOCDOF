@@ -106,7 +106,7 @@ function renderList(): void {
   list.innerHTML = filtered
     .map(
       (document) => `
-        <button type="button" class="document-row${document.id === activeId ? " active" : ""}" data-id="${document.id}">
+        <button type="button" class="document-row${document.id === activeId ? " active" : ""}" data-id="${escapeHtml(document.id)}">
           <strong>${escapeHtml(document.name)}</strong>
           <span class="hint">${formatDate(document.updated_at)}</span>
         </button>`,
@@ -198,7 +198,10 @@ function formatDate(millis: number): string {
 }
 
 function escapeHtml(value: string): string {
-  const element = document.createElement("span");
-  element.textContent = value;
-  return element.innerHTML;
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
 }

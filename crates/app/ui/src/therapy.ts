@@ -9,6 +9,14 @@ const money = new Intl.NumberFormat(lang, { style: "currency", currency: "EUR" }
 let clients: Client[] = [];
 
 function el<T extends HTMLElement>(id: string): T { const found = document.getElementById(id); if (!found) throw new Error(id); return found as T; }
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
 export function initTherapy(): void {
   el("view-therapy").innerHTML = `<div class="section-head"><div><p class="eyebrow">${t("therapyBadge")}</p><h2>${t("therapyTitle")}</h2><p class="subtitle">${t("therapySubtitle")}</p></div><button id="therapy-new" class="primary">${t("therapyNew")}</button></div><p id="therapy-message" class="message"></p><div class="grid"><section class="card"><h3>${t("therapyClients")}</h3><div id="therapy-clients" class="entity-list"></div></section><section id="therapy-editor" class="card" hidden><h3>${t("therapyEdit")}</h3><form id="therapy-form" class="stack"><input id="therapy-id" type="hidden"><label class="field"><span>${t("therapyName")}</span><input id="therapy-name" required></label><div class="grid compact"><label class="field"><span>${t("therapyHourly")}</span><input id="therapy-hourly" type="number" min="0" step="0.01"></label><label class="field"><span>${t("therapyKilometer")}</span><input id="therapy-kilometer" type="number" min="0" step="0.01"></label></div><label class="field"><span>${t("therapyEmail")}</span><input id="therapy-email" type="email"></label><label class="field"><span>${t("therapyPhone")}</span><input id="therapy-phone"></label><div class="toolbar"><button class="primary">${t("save")}</button><button id="therapy-cancel" type="button">${t("cancel")}</button></div></form></section></div>`;
   el("therapy-new").addEventListener("click", () => openClient(null));
@@ -38,7 +46,7 @@ export async function loadTherapy(): Promise<void> {
     for (const client of clients) {
       const row = document.createElement("article");
       row.className = "entity-row";
-      row.innerHTML = `<div><strong>${client.name}</strong><p class="hint">${client.email || client.phone || ""} · ${money.format(client.hourly_rate / 100)}/h</p><div class="therapy-sessions" id="therapy-sessions-${client.id}"></div></div>`;
+      row.innerHTML = `<div><strong>${escapeHtml(client.name)}</strong><p class="hint">${escapeHtml(client.email || client.phone || "")} · ${money.format(client.hourly_rate / 100)}/h</p><div class="therapy-sessions" id="therapy-sessions-${escapeHtml(client.id)}"></div></div>`;
       const edit = document.createElement("button");
       edit.textContent = t("edit");
       edit.addEventListener("click", () => openClient(client.id));
@@ -60,7 +68,7 @@ export async function loadTherapy(): Promise<void> {
       const target = document.getElementById(`therapy-sessions-${client.id}`);
       if (!target) return;
       const sessions = await invoke<Session[]>("therapy_sessions", { clientId: client.id });
-      target.innerHTML = `<div class="therapy-session-list">${sessions.map((session) => `<p class="hint">${new Date(session.started_at).toLocaleDateString(lang)} · ${session.minutes} min · ${(session.kilometers_milli / 1000).toFixed(1)} km${session.invoice_id ? ` · ${t("therapyBilled")}` : ""}<button class="danger therapy-session-delete" data-id="${session.id}">${t("delete")}</button></p>`).join("") || `<span class="hint">${t("therapyNoSessions")}</span>`}</div><form class="toolbar therapy-session-form"><input name="minutes" type="number" min="1" placeholder="${t("therapyMinutes")}" required><input name="kilometers" type="number" min="0" step="0.1" placeholder="${t("therapyKilometers")}" value="0"><input name="notes" placeholder="${t("therapyNotes")}"><button class="secondary">${t("therapyAddSession")}</button></form>`;
+      target.innerHTML = `<div class="therapy-session-list">${sessions.map((session) => `<p class="hint">${new Date(session.started_at).toLocaleDateString(lang)} · ${session.minutes} min · ${(session.kilometers_milli / 1000).toFixed(1)} km${session.invoice_id ? ` · ${t("therapyBilled")}` : ""}<button class="danger therapy-session-delete" data-id="${escapeHtml(session.id)}">${t("delete")}</button></p>`).join("") || `<span class="hint">${t("therapyNoSessions")}</span>`}</div><form class="toolbar therapy-session-form"><input name="minutes" type="number" min="1" placeholder="${t("therapyMinutes")}" required><input name="kilometers" type="number" min="0" step="0.1" placeholder="${t("therapyKilometers")}" value="0"><input name="notes" placeholder="${t("therapyNotes")}"><button class="secondary">${t("therapyAddSession")}</button></form>`;
       target.querySelectorAll<HTMLButtonElement>(".therapy-session-delete").forEach((button) => button.addEventListener("click", async () => { await invoke("delete_therapy_session", { id: button.dataset.id }); await renderSessions(client); }));
       target.querySelector("form")?.addEventListener("submit", async (event) => {
         event.preventDefault();

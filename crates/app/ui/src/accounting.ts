@@ -592,7 +592,7 @@ function renderJournalList(): void {
           <article class="acc-journal-row">
             <div><strong>${escapeHtml(entry.description)}</strong>
             <p>${dateInput(entry.booked_at)} · ${escapeHtml(entry.account)} / ${escapeHtml(entry.counter_account)} · ${money(entry.amount)}</p></div>
-            <button type="button" class="acc-btn is-plain" data-journal-edit="${entry.id}">${t("accountingEdit")}</button>
+            <button type="button" class="acc-btn is-plain" data-journal-edit="${escapeHtml(entry.id)}">${t("accountingEdit")}</button>
           </article>`,
         )
         .join("")
@@ -743,9 +743,12 @@ function dateKey(millis: number): string {
 }
 
 function escapeHtml(value: string): string {
-  const element = document.createElement("span");
-  element.textContent = value;
-  return element.innerHTML;
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
 }
 
 const ICON = {

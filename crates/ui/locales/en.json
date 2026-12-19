@@ -3358,6 +3358,8 @@
   "support_form_title": "Edit ticket",
   "support_mobile_gateway_active": "Gateway active",
   "support_mobile_gateway_import": "Import from gateway",
+  "support_mobile_gateway_lan": "Allow devices in the local network (LAN)",
+  "support_mobile_gateway_lan_hint": "Without this option the gateway is reachable only on this computer (127.0.0.1). With LAN access, devices on the same network can send payloads.",
   "support_mobile_gateway_start": "Start gateway",
   "support_mobile_gateway_stop": "Stop gateway",
   "support_mobile_import": "Import",

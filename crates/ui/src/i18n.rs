@@ -3378,6 +3378,8 @@ pub const UI_KEYS: &[&str] = &[
     "support_form_title",
     "support_mobile_gateway_active",
     "support_mobile_gateway_import",
+    "support_mobile_gateway_lan",
+    "support_mobile_gateway_lan_hint",
     "support_mobile_gateway_start",
     "support_mobile_gateway_stop",
     "support_mobile_import",

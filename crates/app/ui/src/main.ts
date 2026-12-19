@@ -671,6 +671,15 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
 function setUpdateButton(label: TranslationKey, disabled: boolean): void {
   updateButton.textContent = translate(language, label);
   updateButton.disabled = disabled;
@@ -1012,7 +1021,7 @@ function renderProductRow(product: Product): HTMLTableRowElement {
   const stockStack = makeElement("div", "products-stock-stack");
   const stockPill = makeElement("span", low ? "products-stock is-low" : "products-stock", "");
   if (low) {
-    stockPill.innerHTML = `${productIcon("alert")}<span>${product.stock} ${product.unit || "Stk."}</span>`;
+    stockPill.innerHTML = `${productIcon("alert")}<span>${product.stock} ${escapeHtml(product.unit || "Stk.")}</span>`;
   } else {
     stockPill.textContent = `${product.stock} ${product.unit || "Stk."}`;
   }
@@ -1432,10 +1441,10 @@ async function loadPos(): Promise<void> {
 
   function openReceipt(receipt: PosView): void {
     const dialog = byId<HTMLDialogElement>("pos-receipt-dialog");
-    const companyLines = [company.name, company.street, company.zip_city, company.tax_id ? `${posT("posTaxId")}: ${company.tax_id}` : ""].filter(Boolean);
+    const companyLines = [company.name, company.street, company.zip_city, company.tax_id ? `${posT("posTaxId")}: ${company.tax_id}` : ""].filter((line): line is string => Boolean(line)).map((line) => escapeHtml(line));
     const payment = receipt.payment_method === "nfc" ? posT("posNfc") : receipt.payment_method === "card" ? posT("posCard") : posT("posCash");
     const tendered = receipt.cash_given_cents === null ? "" : `<div><span>${posT("posCashReceived")}</span><strong>${posMoney(receipt.cash_given_cents)}</strong></div><div><span>${posT("posChange")}</span><strong>${posMoney(receipt.change_cents ?? 0)}</strong></div>`;
-    dialog.innerHTML = `<div class="pos-receipt"><header><h2>${company.name || posT("posTitle")}</h2>${companyLines.slice(1).map((line) => `<small>${line}</small>`).join("<br>")}<small>${posT("posReceiptNumber")}: ${receipt.receipt_number} · ${new Date(receipt.paid_at).toLocaleTimeString(language)}</small></header><div class="pos-receipt-lines"></div><div class="pos-receipt-total"><span>${posT("posTotal")}</span><strong>${posMoney(receipt.gross_cents)}</strong></div><div class="pos-receipt-meta"><div><span>${posT("posPayment")}</span><strong>${payment}</strong></div>${tendered}</div><div class="dialog-actions"><button id="pos-print" class="primary">${posT("posPrint")}</button><button id="pos-receipt-close" class="secondary">${posT("posClose")}</button></div></div>`;
+    dialog.innerHTML = `<div class="pos-receipt"><header><h2>${escapeHtml(company.name || posT("posTitle"))}</h2>${companyLines.slice(1).map((line) => `<small>${line}</small>`).join("<br>")}<small>${posT("posReceiptNumber")}: ${escapeHtml(receipt.receipt_number ?? "")} · ${new Date(receipt.paid_at).toLocaleTimeString(language)}</small></header><div class="pos-receipt-lines"></div><div class="pos-receipt-total"><span>${posT("posTotal")}</span><strong>${posMoney(receipt.gross_cents)}</strong></div><div class="pos-receipt-meta"><div><span>${posT("posPayment")}</span><strong>${payment}</strong></div>${tendered}</div><div class="dialog-actions"><button id="pos-print" class="primary">${posT("posPrint")}</button><button id="pos-receipt-close" class="secondary">${posT("posClose")}</button></div></div>`;
     const lines = dialog.querySelector<HTMLElement>(".pos-receipt-lines")!;
     for (const line of receipt.lines) {
       const row = document.createElement("div");

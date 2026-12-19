@@ -40,7 +40,7 @@ const USAGE: &str = "usage: socdof-cli <command> [arguments]\n\
   log <directory> <message>\n\
   qr <text> [L|M|Q|H] [label.pdf]\n\
   invoice-docx <database> <number> <out.docx>\n\
-  companion-sync <database> [port] [--once]\n\
+  companion-sync <database> [port] [--once] [--lan]\n\
   companion-import <database> <payload.json>\n\
   update-check <feed.json> [current]\n\
   update-stage <channel-dir> <version> <artifact>\n\
@@ -480,50 +480,62 @@ fn run(command: &str, args: &[String]) -> Result<(), Box<dyn std::error::Error>>
             use std::sync::{Arc, Mutex};
 
             let port = match args.get(1) {
-                Some(value) if value != "--once" => value.parse::<u16>()?,
+                Some(value) if value != "--once" && value != "--lan" => value.parse::<u16>()?,
                 _ => socdof_core::mobile_sync::DEFAULT_PORT,
             };
             let once = args.iter().any(|value| value == "--once");
+            let lan = args.iter().any(|value| value == "--lan");
+            let options = if lan {
+                socdof_core::mobile_sync::Options::lan(port)
+            } else {
+                socdof_core::mobile_sync::Options::new(port)
+            };
             let store = Arc::new(Mutex::new(Store::open(&path)?));
             let importing = store.clone();
             let done = Arc::new(AtomicBool::new(false));
             let signal = done.clone();
 
-            let mut server = socdof_core::mobile_sync::http::start_with(
-                socdof_core::mobile_sync::http::Options::new(port),
-                move |payload| {
-                    let report = match importing.lock() {
-                        Ok(store) => socdof_core::mobile_sync::import_value(&store, payload),
-                        Err(_) => {
-                            eprintln!("mobile sync: database lock is poisoned");
-                            return;
-                        }
-                    };
-                    match report {
-                        Ok(report) => {
-                            println!("mobile payload imported");
-                            println!("  tickets created: {}", report.tickets_created);
-                            println!("  duplicates:      {}", report.duplicates);
-                            println!(
-                                "  timesheets:      {} ({} min)",
-                                report.timesheets, report.minutes
-                            );
-                            let expenses = format!(
-                                "{},{:02} EUR",
-                                report.expense_cents / 100,
-                                report.expense_cents % 100
-                            );
-                            println!("  expenses:        {} ({expenses})", report.expenses);
-                            println!("  kilometers:      {:.1}", report.kilometers);
-                        }
-                        Err(error) => eprintln!("mobile payload rejected: {error}"),
+            let mut server = socdof_core::mobile_sync::http::start_with(options, move |payload| {
+                let report = match importing.lock() {
+                    Ok(store) => socdof_core::mobile_sync::import_value(&store, payload),
+                    Err(_) => {
+                        eprintln!("mobile sync: database lock is poisoned");
+                        return;
                     }
-                    signal.store(true, Ordering::SeqCst);
-                },
-            )?;
+                };
+                match report {
+                    Ok(report) => {
+                        println!("mobile payload imported");
+                        println!("  tickets created: {}", report.tickets_created);
+                        println!("  duplicates:      {}", report.duplicates);
+                        println!(
+                            "  timesheets:      {} ({} min)",
+                            report.timesheets, report.minutes
+                        );
+                        let expenses = format!(
+                            "{},{:02} EUR",
+                            report.expense_cents / 100,
+                            report.expense_cents % 100
+                        );
+                        println!("  expenses:        {} ({expenses})", report.expenses);
+                        println!("  kilometers:      {:.1}", report.kilometers);
+                    }
+                    Err(error) => eprintln!("mobile payload rejected: {error}"),
+                }
+                signal.store(true, Ordering::SeqCst);
+            })?;
 
             println!("mobile companion sync listening on {}", server.url());
             println!("  discovery: {}", server.info_url());
+            if lan {
+                println!(
+                    "  LAN access enabled: devices in the local network can reach the gateway"
+                );
+            } else {
+                println!(
+                    "  loopback only: this computer can connect; pass --lan to allow phones in the local network"
+                );
+            }
             println!("  pairing token: use the one the desktop app shows");
 
             if once {

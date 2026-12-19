@@ -37,6 +37,15 @@ function contactName(contact: Contact): string {
   return contact.name || contact.company_name || [contact.first_name, contact.last_name].filter(Boolean).join(" ") || contact.id;
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
 function statusLabel(status: string): string {
   return t(status === "in_progress" ? "supportInProgress" : status === "closed" ? "supportClosed" : status === "waiting" ? "supportWaiting" : "supportOpen");
 }
@@ -72,7 +81,7 @@ function render(): void {
     const target = document.getElementById("support-time");
     if (!target) return;
     const entries = await invoke<TimeEntry[]>("support_time_entries", { ticketId });
-    target.innerHTML = `<h3>${t("supportTimeTitle")}</h3><div class="support-time-list">${entries.map((entry) => `<div class="entity-row"><span>${entry.description || t("supportTimeWork")}<small class="hint">${entry.minutes} min · ${new Date(entry.started_at).toLocaleString(language)}</small></span></div>`).join("") || `<p class="hint">${t("supportTimeEmpty")}</p>`}</div><form id="support-time-form" class="toolbar"><input id="support-time-description" placeholder="${t("supportTimeDescription")}"><input id="support-time-minutes" type="number" min="1" value="60"><button class="secondary">${t("supportTimeAdd")}</button></form>`;
+    target.innerHTML = `<h3>${t("supportTimeTitle")}</h3><div class="support-time-list">${entries.map((entry) => `<div class="entity-row"><span>${escapeHtml(entry.description || t("supportTimeWork"))}<small class="hint">${entry.minutes} min · ${new Date(entry.started_at).toLocaleString(language)}</small></span></div>`).join("") || `<p class="hint">${t("supportTimeEmpty")}</p>`}</div><form id="support-time-form" class="toolbar"><input id="support-time-description" placeholder="${t("supportTimeDescription")}"><input id="support-time-minutes" type="number" min="1" value="60"><button class="secondary">${t("supportTimeAdd")}</button></form>`;
     target.querySelector("form")?.addEventListener("submit", async (event) => {
       event.preventDefault();
       await invoke("save_support_time", { input: { ticket_id: ticketId, description: (target.querySelector("#support-time-description") as HTMLInputElement).value, minutes: Number((target.querySelector("#support-time-minutes") as HTMLInputElement).value), started_at: Date.now() } });
@@ -91,7 +100,7 @@ function openEditor(id: string | null = null): void {
   byId<HTMLSelectElement>("support-status").value = ticket?.status ?? "open";
   byId<HTMLSelectElement>("support-priority").value = ticket?.priority ?? "normal";
   const contact = byId<HTMLSelectElement>("support-contact");
-  contact.innerHTML = `<option value="">${t("supportNoContact")}</option>` + contacts.map((item) => `<option value="${item.id}">${contactName(item)}</option>`).join("");
+  contact.innerHTML = `<option value="">${t("supportNoContact")}</option>` + contacts.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(contactName(item))}</option>`).join("");
   contact.value = ticket?.contact_id ?? "";
 }
 

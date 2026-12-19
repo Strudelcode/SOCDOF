@@ -7402,6 +7402,7 @@ impl SettingsState {
 
 #[cfg(test)]
 mod tests {
+    // Test-only fixture values below; none of these is a real credential.
 
     #[test]
     fn the_general_draft_round_trips_the_reference_company_fields() {

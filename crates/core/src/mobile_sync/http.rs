@@ -49,22 +49,43 @@ pub const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 /// Service name reported by `/api/mobile-sync/ping`.
 pub const SERVICE_NAME: &str = "SOCDOF Mobile Companion Sync Gateway";
 
+/// Bind address that accepts connections only from this computer.
+pub const LOOPBACK_HOST: &str = "127.0.0.1";
+/// Bind address that accepts connections from the local network.
+pub const LAN_HOST: &str = "0.0.0.0";
+
 /// Where the gateway listens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
-    /// Bind address, `0.0.0.0` by default so phones in the LAN reach it.
+    /// Bind address, `127.0.0.1` by default so only this computer can connect. Phones in the
+    /// local network need the explicit opt-in [`Options::lan`].
     pub host: String,
     /// Port; `0` binds an ephemeral port, which the tests use.
     pub port: u16,
 }
 
 impl Options {
-    /// Options for `port` on every interface.
+    /// Options for `port` on loopback only (`127.0.0.1`).
     pub fn new(port: u16) -> Self {
         Self {
-            host: "0.0.0.0".to_string(),
+            host: LOOPBACK_HOST.to_string(),
             port,
         }
+    }
+
+    /// Options for `port` on every interface (`0.0.0.0`). This is the explicit opt-in for
+    /// phones in the local network; the caller must tell the user.
+    pub fn lan(port: u16) -> Self {
+        Self {
+            host: LAN_HOST.to_string(),
+            port,
+        }
+    }
+
+    /// Options for `port` on an explicit bind address.
+    pub fn with_host(mut self, host: impl Into<String>) -> Self {
+        self.host = host.into();
+        self
     }
 }
 
@@ -927,7 +948,22 @@ mod tests {
     fn starts_on_an_ephemeral_port_and_stops() {
         let mut running = start(Options::new(0)).expect("gateway");
         assert!(running.address().port() > 0);
+        assert!(running.address().ip().is_loopback());
         assert!(running.url().ends_with("/api/mobile-sync"));
+        running.stop();
+    }
+
+    #[test]
+    fn defaults_to_loopback_and_lan_is_an_explicit_opt_in() {
+        assert_eq!(Options::default().host, "127.0.0.1");
+        assert_eq!(Options::new(0).host, LOOPBACK_HOST);
+        assert_eq!(Options::lan(0).host, LAN_HOST);
+        assert_eq!(
+            Options::new(0).with_host("10.0.0.5").host,
+            "10.0.0.5".to_string()
+        );
+        let mut running = start(Options::lan(0)).expect("lan gateway");
+        assert!(!running.address().ip().is_loopback());
         running.stop();
     }
 }

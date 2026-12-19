@@ -2064,9 +2064,40 @@
       "state": "x",
       "text": "Gates: `cargo fmt --all -- --check`, Clippy UI nativ und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib feedback` 14 grün, serieller UI-Lib-Lauf, `trunk build` mit Webhook-Umgebung",
       "group": "Runde 161 — Feedback & Bugs über Discord-Webhooks (2026-12-19)"
+    },
+    {
+      "state": "x",
+      "text": "Bericht vollständig eingeordnet: `docs/security/ferroxyn-review.md` (Tabelle: Befund, Urteil, Begründung, Datei)",
+      "group": "Runde 162 — Sicherheitsbefunde aus dem Ferroxyn-Bericht (2026-12-19)"
+    },
+    {
+      "state": "x",
+      "text": "Gateway `mobile_sync/http.rs`: Standard jetzt `127.0.0.1` (Loopback), LAN nur als ausdrückliches Opt-in",
+      "group": "Runde 162 — Sicherheitsbefunde aus dem Ferroxyn-Bericht (2026-12-19)"
+    },
+    {
+      "state": "x",
+      "text": "HTML-Escaping in `crates/app/ui/src` gehärtet: POS-Beleg, Lagermenge-Einheit, Support-Zeitbeschreibung/Kontakt,",
+      "group": "Runde 162 — Sicherheitsbefunde aus dem Ferroxyn-Bericht (2026-12-19)"
+    },
+    {
+      "state": "x",
+      "text": "Test-Passwörter in `auth.rs`, `users.rs`, `settings.rs` als Testdaten kommentiert; Fehlalarme (Benutzer-Enumeration,",
+      "group": "Runde 162 — Sicherheitsbefunde aus dem Ferroxyn-Bericht (2026-12-19)"
+    },
+    {
+      "state": "x",
+      "text": "`.cloud-attachments/.gitignore` um `node_modules/` und `target/` ergänzt",
+      "group": "Runde 162 — Sicherheitsbefunde aus dem Ferroxyn-Bericht (2026-12-19)"
+    },
+    {
+      "state": "x",
+      "text": "Gates: `cargo fmt --all -- --check`, Clippy Core/UI/CLI nativ und Web wasm `-D warnings`,",
+      "group": "Runde 162 — Sicherheitsbefunde aus dem Ferroxyn-Bericht (2026-12-19)"
     }
   ],
   "history": [
+    "17:05 Sicherheitsbericht geprüft: Entwicklungs-Gateway lauscht nur noch lokal (LAN nur per Schalter), HTML-Ausgaben in der alten Oberfläche maskieren Benutzereingaben, Test-Passwörter gekennzeichnet; Fehlalarme dokumentiert",
     "13:15 Feedback & Bugs fertig: Beiträge gehen per Discord-Webhook raus, offline automatisch nachgesendet, Antworten im Thread; im Browser mit echten Klicks belegt",
     "16:20 Schnellkasse mit Fotos, Bon-PDF und E-Mail-Entwurf, Kalender-Druck als PDF, Beispieldaten im Studio; alle Teil-Module auf fertig",
     "15:40 Schließen fragt und beendet wirklich, Ladekarte nach dem Anmelden, klarer Hinweis beim Überspringen der Einrichtung und ein aufgeräumtes Symbolraster mit festem Platz für den App Store",
@@ -2080,10 +2111,9 @@
     "21:10 Vorschau zeigt jede App wirklich: kein Sperrbildschirm mehr, Fenster in Bildschirmgröße; Suchfelder, Tabellen, Dashboard-Kennzeichen und Einkauf-Knöpfe repariert",
     "19:20 Handbuch mit Kapitelliste und Lesetext, Fenster ohne blauen Rahmen, Beispieltexte grau, keine leeren Kästchen mehr in Kasse und Schnellkasse; Schnellkasse-Statistik in zwei Reihen",
     "16:45 Auswahlknöpfe zeigen keinen zweiten Rahmen mehr; der Fokusring kommt nur noch bei Tastaturbedienung — hell und dunkel geprüft",
-    "06:30 Das Restaurant ist fertig: Tische, Küche, Speisekarte und Verlauf wie in der alten Version, ein Klicktest gegen echte Daten und sechs behobene Layoutfehler",
-    "20:35 Die Flotten-Knöpfe sitzen in der Kopfzeile, und der CSV-Export legt im Browser wirklich eine Datei ab — mit Test belegt"
+    "06:30 Das Restaurant ist fertig: Tische, Küche, Speisekarte und Verlauf wie in der alten Version, ein Klicktest gegen echte Daten und sechs behobene Layoutfehler"
   ],
-  "updated": "19.12., 15:56"
+  "updated": "19.12., 16:28"
 };</script>
   <script>
     const data = window.STATUS || {};

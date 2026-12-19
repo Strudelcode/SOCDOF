@@ -348,7 +348,7 @@ function openEditor(id: string | null = null): void {
   contact.innerHTML =
     `<option value="">${t("calendarNoContact")}</option>` +
     contacts
-      .map((entry) => `<option value="${entry.id}">${escapeHtml(contactLabel(entry))}</option>`)
+      .map((entry) => `<option value="${escapeHtml(entry.id)}">${escapeHtml(contactLabel(entry))}</option>`)
       .join("");
   contact.value = appointment?.contact_id ?? "";
   showMessage("");
@@ -453,9 +453,12 @@ function formatTime(millis: number): string {
 }
 
 function escapeHtml(value: string): string {
-  const element = document.createElement("span");
-  element.textContent = value;
-  return element.innerHTML;
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
 }
 
 /// Inline SVG set of the header and sidebar controls, sized like the reference icons (16 px, 14 px

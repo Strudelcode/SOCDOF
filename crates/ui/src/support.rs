@@ -189,6 +189,8 @@ struct GatewayInner {
     running: Option<mobile_sync::Running>,
     inbox: Vec<serde_json::Value>,
     error: Option<String>,
+    /// Explicit opt-in for LAN access; loopback only while false.
+    lan: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -2697,6 +2699,11 @@ fn render_mobile_modal(
     let mut do_import = false;
     #[cfg(not(target_arch = "wasm32"))]
     let (mut toggle_gateway, mut import_inbox) = (false, false);
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut gateway_lan = {
+        let guard = state.gateway.inner.lock().expect("gateway mutex");
+        guard.lan
+    };
 
     modal(
         ctx,
@@ -2755,6 +2762,12 @@ fn render_mobile_modal(
                             .color(theme.palette.text_muted),
                     );
                 }
+                ui.checkbox(&mut gateway_lan, texts.get("support_mobile_gateway_lan"));
+                ui.label(
+                    RichText::new(texts.get("support_mobile_gateway_lan_hint"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
                 if let Some(err) = gw_err {
                     badge(ui, theme, &err, Tone::Danger);
                 }
@@ -2837,20 +2850,29 @@ fn render_mobile_modal(
     state.mobile_open = open;
 
     #[cfg(not(target_arch = "wasm32"))]
-    if toggle_gateway {
+    {
         let mut guard = state.gateway.inner.lock().expect("gateway mutex");
-        if let Some(mut running) = guard.running.take() {
-            running.stop();
-        } else {
-            guard.error = None;
-            let inbox_handle = state.gateway.clone();
-            match mobile_sync::http::start_with(mobile_sync::Options::default(), move |payload| {
-                if let Ok(mut inner) = inbox_handle.inner.lock() {
-                    inner.inbox.push(payload.clone());
+        guard.lan = gateway_lan;
+        if toggle_gateway {
+            if let Some(mut running) = guard.running.take() {
+                running.stop();
+            } else {
+                guard.error = None;
+                let inbox_handle = state.gateway.clone();
+                // Loopback by default; LAN access only after the explicit checkbox opt-in.
+                let options = if guard.lan {
+                    mobile_sync::Options::lan(mobile_sync::DEFAULT_PORT)
+                } else {
+                    mobile_sync::Options::new(mobile_sync::DEFAULT_PORT)
+                };
+                match mobile_sync::http::start_with(options, move |payload| {
+                    if let Ok(mut inner) = inbox_handle.inner.lock() {
+                        inner.inbox.push(payload.clone());
+                    }
+                }) {
+                    Ok(running) => guard.running = Some(running),
+                    Err(error) => guard.error = Some(error.to_string()),
                 }
-            }) {
-                Ok(running) => guard.running = Some(running),
-                Err(error) => guard.error = Some(error.to_string()),
             }
         }
     }
@@ -2886,6 +2908,14 @@ fn render_mobile_modal(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mobile_gateway_defaults_to_loopback_and_lan_is_explicit() {
+        let state = SupportState::new();
+        assert!(!state.gateway.inner.lock().expect("gateway mutex").lan);
+        assert_eq!(mobile_sync::Options::default().host, "127.0.0.1");
+        assert_eq!(mobile_sync::Options::lan(0).host, "0.0.0.0");
+    }
 
     #[test]
     fn ticket_pdf_carries_the_acceptance_and_the_company_footer() {

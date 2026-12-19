@@ -1220,6 +1220,7 @@ fn role_choices(roles: &[Role], texts: &UiTexts) -> Vec<String> {
 mod tests {
     use super::*;
     use socdof_core::domain::settings::Language;
+    // Test-only fixture passwords below (for example "SicheresPasswort1!"); none of these is a real credential.
 
     fn state() -> UsersState {
         let store = Store::open_in_memory().expect("store");

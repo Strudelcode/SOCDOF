@@ -895,3 +895,18 @@
       Offline-Popup und automatischer Versand, HTTP-500-Fehler mit „Erneut senden“, 3 Einträge nach Neuladen,
       dunkles Design; Testbeiträge per Webhook gelöscht (204); Belege `docs/artifacts/gui-parity/r161-*`
 - [x] Gates: `cargo fmt --all -- --check`, Clippy UI nativ und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib feedback` 14 grün, serieller UI-Lib-Lauf, `trunk build` mit Webhook-Umgebung
+
+## Runde 162 — Sicherheitsbefunde aus dem Ferroxyn-Bericht (2026-12-19)
+
+- [x] Bericht vollständig eingeordnet: `docs/security/ferroxyn-review.md` (Tabelle: Befund, Urteil, Begründung, Datei)
+- [x] Gateway `mobile_sync/http.rs`: Standard jetzt `127.0.0.1` (Loopback), LAN nur als ausdrückliches Opt-in
+      (`Options::lan`, CLI `--lan`), Support-Oberfläche mit nicht vorausgewähltem LAN-Schalter und Hinweis in de/en/fr/es;
+      Tests in Core und UI
+- [x] HTML-Escaping in `crates/app/ui/src` gehärtet: POS-Beleg, Lagermenge-Einheit, Support-Zeitbeschreibung/Kontakt,
+      Therapie-Klientendaten, Speicherpfade, IDs in `data-*`; `escapeHtml` escaped jetzt auch Anführungszeichen;
+      `tsc --noEmit` grün
+- [x] Test-Passwörter in `auth.rs`, `users.rs`, `settings.rs` als Testdaten kommentiert; Fehlalarme (Benutzer-Enumeration,
+      Fehlversuch-Sperre bereits im Core, HTTP nur Apple-Plist-DTD, SQL-Konkatenation, `unwrap()` in Tests, Info-Hinweise) dokumentiert
+- [x] `.cloud-attachments/.gitignore` um `node_modules/` und `target/` ergänzt
+- [x] Gates: `cargo fmt --all -- --check`, Clippy Core/UI/CLI nativ und Web wasm `-D warnings`,
+      `cargo test --all-targets` seriell, `trunk build --release`, Katalog 3.850 Keys

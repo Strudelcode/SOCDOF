@@ -3358,6 +3358,8 @@
   "support_form_title": "Modifier le ticket",
   "support_mobile_gateway_active": "Passerelle active",
   "support_mobile_gateway_import": "Importer depuis la passerelle",
+  "support_mobile_gateway_lan": "Autoriser les appareils du réseau local (LAN)",
+  "support_mobile_gateway_lan_hint": "Sans cette option, la passerelle n'est accessible que sur cet ordinateur (127.0.0.1). Avec l'accès LAN, les appareils du même réseau peuvent envoyer des données.",
   "support_mobile_gateway_start": "Démarrer la passerelle",
   "support_mobile_gateway_stop": "Arrêter la passerelle",
   "support_mobile_import": "Importer",

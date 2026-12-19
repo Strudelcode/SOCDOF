@@ -2171,6 +2171,7 @@ mod tests {
     use super::*;
     use socdof_core::domain::settings::Language;
     use socdof_core::now_millis;
+    // Test-only fixture passwords below (for example "Socdof2026!"); none of these is a real credential.
 
     const NOW: i64 = crate::dashboard::SAMPLE_NOW_MS;
 

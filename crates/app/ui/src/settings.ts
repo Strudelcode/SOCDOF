@@ -305,14 +305,14 @@ async function loadStorage(): Promise<void> {
     const view = await invoke<StorageInspectorView>("storage_inspector");
     target.innerHTML = `
       <dl class="facts">
-        <div class="fact"><dt>${t("storageDatabase")}</dt><dd class="path">${view.database}</dd></div>
+        <div class="fact"><dt>${t("storageDatabase")}</dt><dd class="path">${escapeHtml(view.database)}</dd></div>
         <div class="fact"><dt>${t("storageSize")}</dt><dd>${formatBytes(view.database_bytes)}</dd></div>
         <div class="fact"><dt>${t("storageSchema")}</dt><dd>${view.schema_version}</dd></div>
-        <div class="fact"><dt>${t("storageBackupFolder")}</dt><dd class="path">${view.backup_folder}</dd></div>
+        <div class="fact"><dt>${t("storageBackupFolder")}</dt><dd class="path">${escapeHtml(view.backup_folder)}</dd></div>
       </dl>
       <h4>${t("storageTable")}</h4>
       <table><thead><tr><th>${t("storageTable")}</th><th class="numeric">${t("storageRows")}</th></tr></thead><tbody>
-        ${view.counts.map((row) => `<tr><td>${row.name}</td><td class="numeric">${row.rows}</td></tr>`).join("")}
+        ${view.counts.map((row) => `<tr><td>${escapeHtml(row.name)}</td><td class="numeric">${row.rows}</td></tr>`).join("")}
       </tbody></table>`;
   } catch (error) {
     target.textContent = String(error);
@@ -672,7 +672,10 @@ function licenseLabel(license: AppStoreModuleView["license"]): string {
 }
 
 function escapeHtml(value: string): string {
-  const element = document.createElement("span");
-  element.textContent = value;
-  return element.innerHTML;
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
 }

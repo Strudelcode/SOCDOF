@@ -3358,6 +3358,8 @@
   "support_form_title": "Ticket bearbeiten",
   "support_mobile_gateway_active": "Gateway aktiv",
   "support_mobile_gateway_import": "Vom Gateway übernehmen",
+  "support_mobile_gateway_lan": "Für Geräte im lokalen Netzwerk freigeben (LAN)",
+  "support_mobile_gateway_lan_hint": "Ohne diese Option ist das Gateway nur auf diesem Rechner erreichbar (127.0.0.1). Mit LAN-Zugriff können Geräte im selben Netzwerk Beiträge senden.",
   "support_mobile_gateway_start": "Gateway starten",
   "support_mobile_gateway_stop": "Gateway stoppen",
   "support_mobile_import": "Importieren",
