@@ -934,3 +934,24 @@
       Thread-Info-Parser, Tag-Auflösung, eigen/fremd, Fehlertoken-Fall; Offline-Warteschlange grün.
 - [x] Gates: `cargo fmt --all -- --check`, Clippy nativ und wasm `-D warnings`,
       `cargo test --all-targets -- --test-threads=1`, `trunk build --release`, `tsc --noEmit`.
+
+## Runde 164 — Bot-Selbsttest per GitHub-Workflow und Feedback-Ansicht im Browser (2026-12-19)
+
+- [x] Neuer CLI-Unterbefehl `socdof discord-selftest --kind <bug|feedback|idee>`:
+      legt mit dem Bot einen Forenpost mit Standard-Tag an, liest Thread-ID und `applied_tags`
+      zurück, schreibt eine Antwort in den Thread, liest die Nachrichten zurück, löscht Startbeitrag
+      und Thread wieder und gibt eine kurze Tabelle aus. HTTP über System-`curl` mit Konfiguration
+      auf stdin (Token nie in Argumenten oder Log), klare Fehlermeldung mit HTTP-Status, Aufräumen
+      auch bei Fehlern; vier Tests mit gemocktem Transport (`crates/cli/src/discord_selftest.rs`).
+- [x] Neuer Workflow `.github/workflows/discord-selftest.yml`: nur `workflow_dispatch`, Eingabe
+      `kind` (bug/feedback/idee), baut die CLI, ruft den Selbsttest mit Secret `DISCORD_BOT_TOKEN`
+      auf, concurrency-Gruppe, nur `contents: read`. Kein lokaler Token vorhanden, daher noch kein
+      Live-Lauf; der Start erfolgt über Actions → „Discord bot selftest“ → Run workflow.
+- [x] Web-Build (Dummy-Webhook-URLs, alle Discord-Aufrufe in Playwright gemockt) im headless
+      Chromium durch die Einrichtung geklickt und „Feedback & Bugs“ angesehen: Liste, Detailansicht
+      mit Tag-Chips und Antworten (eigen/fremd), Offline-Popup mit „Wartet auf Versand“;
+      Belege `docs/artifacts/gui-parity/r162-*` (PNG, `r162-browser-proof.md`/`.json`).
+- [x] Abgeschnittener Platzhalter im Feld „Modul / Bereich“ behoben: `feedback_field_area_hint`
+      in de/en/fr/es gekürzt, danach Build und Aufnahmen wiederholt.
+- [x] Gates: `cargo fmt --all -- --check`, Clippy nativ und wasm `-D warnings`,
+      `cargo test --all-targets -- --test-threads=1`, `trunk build --release` ohne Webhook-Umgebung.

@@ -1,0 +1,30 @@
+{
+  "viewport": [
+    1440,
+    900
+  ],
+  "url": "http://127.0.0.1:8091/",
+  "steps": [
+    "setup wizard completed, signed in as administrator",
+    "opened Feedback & Bugs, list shows 2 entries from localStorage",
+    "screenshot r162-feedback-list.png: list with two submissions, status badges and offline note",
+    "opened bug detail, refresh loaded 2 messages, applied tags and channel tags visible",
+    "screenshot r162-feedback-detail-tags.png: detail with tag chips, other channel tags and both replies (own/external)",
+    "offline: feedback submitted, popup feedback_offline_saved shown and entry queued",
+    "screenshot r162-feedback-offline-popup.png: offline popup with queued entry and status Wartet auf Versand"
+  ],
+  "entries": [
+    {
+      "kind": "bug",
+      "title": "Absturz beim Speichern der Rechnung",
+      "thread": "1585000000000000001"
+    },
+    {
+      "kind": "feedback",
+      "title": "Schnellere Suche in den Kontakten",
+      "thread": "1585000000000000002"
+    }
+  ],
+  "offline_entry": "Offline-Test (queued, Wartet auf Versand)",
+  "cleanup": "no live Discord posts: webhooks were dummy build-time URLs and every fetch was mocked in Playwright"
+}

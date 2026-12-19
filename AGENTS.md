@@ -73,7 +73,7 @@ Overview (details, code paths and evidence are in the status file):
 | Documentation | `fertig` — manual content (20 chapters, 60 blocks), overview and release archive follow the reference; the real browser start is a manual check |
 | **Quick billing / Schnellkasse (`ios_billing`)** | `fertig` — dish photos offline (Base64, max. 2 MB, schema v30), receipt and journal PDF, mail draft (Runde 154); the TSE signature stays a deterministic checksum (no hardware) |
 | **Spreadsheet (`table`)** | `fertig` — the reference template storage is unused and not ported |
-| Feedback (Discord) | `fertig` — Bug/Feedback/Idee als Forenbeiträge mit Tag über den Discord-Bot (`SOCDOF_DISCORD_BOT_TOKEN`), Tags/Thread-Antworten zurücklesen (eigen/fremd), Offline-Warteschlange mit automatischem Versand; ohne Token Webhook-Rückfall (`SOCDOF_DISCORD_WEBHOOK_BUG`/`_FEEDBACK`/`_IDEE`), Web-Bundle nie mit Bot-Token (Webhooks als Rückfall), Runde 163 |
+| Feedback (Discord) | `fertig` — Bug/Feedback/Idee als Forenbeiträge mit Tag über den Discord-Bot (`SOCDOF_DISCORD_BOT_TOKEN`), Tags/Thread-Antworten zurücklesen (eigen/fremd), Offline-Warteschlange mit automatischem Versand; ohne Token Webhook-Rückfall (`SOCDOF_DISCORD_WEBHOOK_BUG`/`_FEEDBACK`/`_IDEE`), Web-Bundle nie mit Bot-Token (Webhooks als Rückfall), Live-Selbsttest per Workflow `discord-selftest` (`socdof discord-selftest --kind <bug|feedback|idee>`, Secret `DISCORD_BOT_TOKEN`), Runde 163/164 |
 
 Status values: `fertig` = behaviour, persistence and tests verified against `SOCDOF - TS/`;
 `teilweise` = real data path works and the named gap is listed; `offen` = not present in Rust;

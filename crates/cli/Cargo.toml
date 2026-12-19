@@ -9,4 +9,5 @@ license.workspace = true
 [dependencies]
 serde_json.workspace = true
 socdof-core = { path = "../core" }
+socdof-ui = { path = "../ui" }
 uuid = { workspace = true }

@@ -2,6 +2,8 @@
 //!
 //! Used for tooling, data import checks, backups and fast verification without starting a window.
 
+mod discord_selftest;
+
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -45,7 +47,8 @@ const USAGE: &str = "usage: socdof-cli <command> [arguments]\n\
   update-check <feed.json> [current]\n\
   update-stage <channel-dir> <version> <artifact>\n\
   update-current <channel-dir>\n\
-  update-rollback <channel-dir>";
+  update-rollback <channel-dir>\n\
+  discord-selftest --kind <bug|feedback|idee>";
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
@@ -68,6 +71,9 @@ fn run(command: &str, args: &[String]) -> Result<(), Box<dyn std::error::Error>>
         .unwrap_or_else(|| "socdof.db".to_string());
 
     match command {
+        "discord-selftest" => {
+            discord_selftest::run_command(args)?;
+        }
         "update-check" => {
             let feed = args
                 .first()

@@ -1225,7 +1225,7 @@
   "feedback_error_send": "Senden fehlgeschlagen",
   "feedback_error_title": "Bitte einen Kurztitel eingeben.",
   "feedback_field_area": "Modul / Bereich (optional)",
-  "feedback_field_area_hint": "Zum Beispiel Rechnungen, Kontakte …",
+  "feedback_field_area_hint": "z. B. Rechnungen, Kontakte",
   "feedback_field_description": "Beschreibung",
   "feedback_field_description_hint": "Was ist passiert? Bitte so genau wie möglich.",
   "feedback_field_name": "Name (optional)",

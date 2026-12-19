@@ -1225,7 +1225,7 @@
   "feedback_error_send": "Error al enviar",
   "feedback_error_title": "Introduce un título breve.",
   "feedback_field_area": "Módulo / área (opcional)",
-  "feedback_field_area_hint": "Por ejemplo facturas, contactos …",
+  "feedback_field_area_hint": "p. ej. facturas, contactos",
   "feedback_field_description": "Descripción",
   "feedback_field_description_hint": "¿Qué ocurrió? Sé lo más preciso posible.",
   "feedback_field_name": "Nombre (opcional)",

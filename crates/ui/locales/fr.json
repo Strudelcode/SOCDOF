@@ -1225,7 +1225,7 @@
   "feedback_error_send": "Échec de l’envoi",
   "feedback_error_title": "Veuillez saisir un titre court.",
   "feedback_field_area": "Module / domaine (facultatif)",
-  "feedback_field_area_hint": "Par exemple factures, contacts …",
+  "feedback_field_area_hint": "p. ex. factures, contacts",
   "feedback_field_description": "Description",
   "feedback_field_description_hint": "Que s’est-il passé ? Soyez aussi précis que possible.",
   "feedback_field_name": "Nom (facultatif)",

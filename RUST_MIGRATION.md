@@ -6256,3 +6256,26 @@ offline queue tests stay green.
 **Verification.** `cargo fmt --all -- --check`; Clippy native and wasm `-D warnings`;
 `cargo test --all-targets -- --test-threads=1`; `trunk build --release`; `cd crates/app && tsc --noEmit`.
 No live Discord post was created in this round, so nothing had to be deleted.
+
+## Round 164 — Bot selftest workflow and feedback view in the browser (2026-12-19)
+
+**Selftest.** New CLI subcommand `socdof discord-selftest --kind <bug|feedback|idee>`
+(`crates/cli/src/discord_selftest.rs`, depends on `socdof-ui` for the shared payloads/parsers and
+tag constants). It creates a forum post with the default tag through the bot, reads thread id and
+`applied_tags` back, posts a reply, reads the thread messages, deletes the starter post/thread and
+prints a short table. HTTP uses the system `curl` with the token passed through stdin config (never
+in arguments or logs). Errors include the HTTP status; cleanup is attempted even when a step fails.
+Four unit tests use a mocked transport. New workflow `.github/workflows/discord-selftest.yml` is
+`workflow_dispatch` only with input `kind` (bug/feedback/idee), builds the CLI, runs the selftest
+with secret `DISCORD_BOT_TOKEN` and has `contents: read`. No local bot token exists, so the live
+selftest has not run yet; the user starts it in GitHub Actions.
+
+**Browser proof.** Headless Chromium (1440x900) with a dummy-webhook web build and Playwright mocks
+for every `https://discord.com/**` request: setup wizard with real clicks, seeded
+`socdof-feedback-v1` entries, list, detail with tag chips and own/external replies, offline popup
+with queued entry. Artifacts `docs/artifacts/gui-parity/r162-feedback-list.png`,
+`r162-feedback-detail-tags.png`, `r162-feedback-offline-popup.png`, `r162-browser-proof.md`/`.json`.
+The clipped `feedback_field_area_hint` placeholder in de/en/fr/es was shortened and recaptured.
+
+**Verification.** `cargo fmt --all -- --check`; Clippy native and wasm `-D warnings`;
+`cargo test --all-targets -- --test-threads=1`; `trunk build --release` without webhook env.

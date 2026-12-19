@@ -1,0 +1,43 @@
+name: Discord bot selftest
+
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: "Feedback type to create and delete again"
+        required: true
+        default: bug
+        type: choice
+        options:
+          - bug
+          - feedback
+          - idee
+
+permissions:
+  contents: read
+
+concurrency:
+  group: discord-selftest
+  cancel-in-progress: false
+
+jobs:
+  selftest:
+    name: Discord selftest (${{ inputs.kind }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          key: discord-selftest
+
+      - name: Run Discord bot selftest
+        env:
+          # The token is only read at runtime by the CLI; it is never echoed or logged.
+          SOCDOF_DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+        run: cargo run -p socdof-cli -- discord-selftest --kind "${{ inputs.kind }}"

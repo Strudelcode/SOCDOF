@@ -1225,7 +1225,7 @@
   "feedback_error_send": "Sending failed",
   "feedback_error_title": "Please enter a short title.",
   "feedback_field_area": "Module / area (optional)",
-  "feedback_field_area_hint": "For example invoices, contacts …",
+  "feedback_field_area_hint": "e.g. invoices, contacts",
   "feedback_field_description": "Description",
   "feedback_field_description_hint": "What happened? Please be as precise as possible.",
   "feedback_field_name": "Name (optional)",

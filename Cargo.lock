@@ -3302,6 +3302,7 @@ version = "26.0.0"
 dependencies = [
  "serde_json",
  "socdof-core",
+ "socdof-ui",
  "uuid",
 ]
 
