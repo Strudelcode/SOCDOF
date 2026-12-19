@@ -3350,6 +3350,7 @@ dependencies = [
  "eframe",
  "js-sys",
  "log",
+ "serde_json",
  "socdof-core",
  "socdof-ui",
  "uuid",

@@ -6166,3 +6166,37 @@ With two test threads the standard command without `--test-threads=1` finishes: 
 **Remaining.** Only deliberate limits remain: TSE hardware, deliberately deferred third-party
 services (Discord Feedback, offline-first) and manual checks in the native window.
 
+## Round 161 — Discord feedback (Bug/Feedback/Idee) (2026-12-19)
+
+**Feature.** New section "Feedback & Bugs" (own desktop window, reachable from Settings toolbar and
+Home card): three tabs Bug/Feedback/Idee, form (title, description, optional name, area; version and OS
+automatic), local list with type/title/status/date, detail view with thread messages, reply box and
+refresh. Shared logic and UI in `crates/ui/src/feedback.rs` (pure, host-independent via
+`FeedbackRequest` and `on_send_result`/`on_reply_result`/`on_messages_result`; 12 mock tests).
+
+**Discord transport.** Forum posts via webhook `thread_name` + `applied_tags` with the channel and tag
+IDs of `DiscordFeedbackApp.tsx`; replies via `?thread_id=`; payloads, fields and footers match the
+reference. Webhook URLs are secret and come only from environment variables / GitHub Actions secrets
+`SOCDOF_DISCORD_WEBHOOK_BUG`, `SOCDOF_DISCORD_WEBHOOK_FEEDBACK`, `SOCDOF_DISCORD_WEBHOOK_IDEE`
+(web: build-time `option_env!` in `crates/web/src/feedback_host.rs`, mapped in `.github/workflows/rust.yml`;
+native: runtime env in `crates/ui/src/feedback_native.rs`, HTTP through system `curl` with the URL passed
+on stdin). Missing URL: clear notice, sending disabled. Errors carry only the HTTP status, never the URL.
+
+**Offline queue.** Native `feedback.json` in the data folder, web `localStorage` key `socdof-feedback-v1`.
+Offline submit shows the popup "Offline gespeichert. Dein Beitrag wird automatisch gesendet, sobald du
+wieder online bist."; flush runs at start, on opening and every 3 s (web). Failed sends keep status
+"Fehler" with a clear message and a "Erneut senden" button.
+
+**Thread reading.** Discord webhooks have no list-messages endpoint (`GET {webhook}/messages?thread_id=...`
+returns 404 `Unknown Webhook Service`). Optional bot token `SOCDOF_DISCORD_BOT_TOKEN` (CI: existing
+`DISCORD_BOT_TOKEN` secret) reads `GET /channels/{thread_id}/messages?limit=50` with `Authorization: Bot`;
+without a token the requested webhook GET is attempted, 404 counts as empty, and own replies are merged
+from local state. `feedback_refresh` added in de/en/fr/es (catalogue 3848).
+
+**Verification.** `cargo fmt --all -- --check`; Clippy `-p socdof-ui --all-targets -- -D warnings` and
+`-p socdof-web --target wasm32-unknown-unknown --all-targets -- -D warnings`; `cargo test -p socdof-ui --lib feedback`
+14 passed; full serial `cargo test -p socdof-ui --lib -- --test-threads=1` passed. Web proof in headless
+Chromium (Playwright, 1440x900) with real clicks: online send, reply, refresh, offline queue with popup and
+auto-send, routed HTTP 500 with retry, 3 entries after reload, dark theme; all test posts deleted via
+webhook DELETE (204). Evidence `docs/artifacts/gui-parity/r161-*.png`, `r161-browser-proof.md`/`.json`.
+Open: bot-token thread read is unit-tested only (no token available locally); native window not manually checked.

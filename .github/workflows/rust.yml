@@ -1059,6 +1059,11 @@ jobs:
 
       - name: Build web bundle
         working-directory: crates/web
+        env:
+          SOCDOF_DISCORD_WEBHOOK_BUG: ${{ secrets.SOCDOF_DISCORD_WEBHOOK_BUG }}
+          SOCDOF_DISCORD_WEBHOOK_FEEDBACK: ${{ secrets.SOCDOF_DISCORD_WEBHOOK_FEEDBACK }}
+          SOCDOF_DISCORD_WEBHOOK_IDEE: ${{ secrets.SOCDOF_DISCORD_WEBHOOK_IDEE }}
+          SOCDOF_DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
         run: trunk build --release
 
       - name: Check the bundle

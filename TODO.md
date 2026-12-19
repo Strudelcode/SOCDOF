@@ -871,4 +871,27 @@
 - [x] Kontakte: Batch-Dialog bei 360 px ohne Überlauf (Feldbreite an den Dialog angepasst, Knopfzeile `horizontal_wrapped`); Telefon-Sweep 1496 Fälle, 0 Überläufe
 - [x] Testkonfiguration: `.cargo/config.toml` setzt `RUST_TEST_THREADS = "2"`; der Standardaufruf `cargo test -p socdof-ui --lib` (ohne `--test-threads=1`) läuft vollständig durch — 570 bestanden, 0 rot, 430,59 s (zuvor Abbruch mit Exit-Code 1 ohne Meldung bei 8 Threads auf 16-GB-Rechnern)
 - [x] Gates: `cargo fmt --all -- --check`, Clippy UI/Web `--all-targets -- -D warnings` (nativ und wasm), serieller Lauf 570 bestanden / 0 rot (585,70 s)
-- [ ] Bewusst offen: TSE-Hardware, zurückgestellte Drittanbieter (Discord Feedback, offline-first), Handprüfungen am nativen Fenster
+- [ ] Bewusst offen: TSE-Hardware, Handprüfungen am nativen Fenster (Feedback-Discord ist in Runde 161 umgesetzt)
+
+## Runde 161 — Feedback & Bugs über Discord-Webhooks (2026-12-19)
+
+- [x] Neuer Bereich „Feedback & Bugs“ (aus den Einstellungen über die Werkzeugleiste und die Startseiten-Karte, eigenes Fenster):
+      Reiter Bug/Feedback/Idee, Formular (Titel, Beschreibung, optionaler Name, Bereich; Version und System automatisch),
+      Liste mit Typ/Titel/Status/Datum, Detailansicht mit Thread-Nachrichten, Antwortfeld und „Aktualisieren“
+      (`crates/ui/src/feedback.rs`, `crates/ui/src/settings.rs`, `crates/ui/src/chrome.rs`, `crates/ui/src/lib.rs`)
+- [x] Discord-Versand: Forenbeitrag über Webhook (`thread_name` + `applied_tags`, feste Kanal-/Tag-IDs),
+      Antwort über `thread_id`, Embeds/Texte/Footer wie `DiscordFeedbackApp.tsx`; Webhook-Adressen nur aus
+      Umgebungsvariablen/CI-Secrets (`SOCDOF_DISCORD_WEBHOOK_BUG`, `SOCDOF_DISCORD_WEBHOOK_FEEDBACK`,
+      `SOCDOF_DISCORD_WEBHOOK_IDEE`), fehlende Adresse zeigt Hinweis und deaktiviert Senden;
+      Fehlermeldungen nennen nur den HTTP-Status
+- [x] Offline-Warteschlange nativ (`feedback.json` im Datenordner) und Web (`localStorage` `socdof-feedback-v1`),
+      Popup „Offline gespeichert. Dein Beitrag wird automatisch gesendet, sobald du wieder online bist.“,
+      automatischer Versand beim Start, Öffnen und alle 3 s, Fehlerstatus mit „Erneut senden“
+      (`crates/ui/src/feedback_native.rs`, `crates/web/src/feedback_host.rs`)
+- [x] Thread-Lesen: Discord-Webhooks haben keinen Lese-Endpunkt; mit optionalem `SOCDOF_DISCORD_BOT_TOKEN`
+      (CI: `DISCORD_BOT_TOKEN`) über die Kanal-API, ohne Token leerer Thread plus lokal gemergte eigene Antworten
+- [x] Texte in de/en/fr/es (`feedback_refresh` neu, Katalog 3.848), CI-Umgebung in `.github/workflows/rust.yml`
+- [x] Browser-Beweis in headless Chromium (1440 × 900) mit echten Klicks: Online-Versand, Antwort, Aktualisieren,
+      Offline-Popup und automatischer Versand, HTTP-500-Fehler mit „Erneut senden“, 3 Einträge nach Neuladen,
+      dunkles Design; Testbeiträge per Webhook gelöscht (204); Belege `docs/artifacts/gui-parity/r161-*`
+- [x] Gates: `cargo fmt --all -- --check`, Clippy UI nativ und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib feedback` 14 grün, serieller UI-Lib-Lauf, `trunk build` mit Webhook-Umgebung

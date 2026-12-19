@@ -42,6 +42,34 @@ pub mod documentation;
 mod documentation_content;
 mod documentation_releases;
 pub mod editor;
+pub mod feedback;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod feedback_native;
+/// Browser placeholder of the native feedback host so shared screen code compiles on wasm.
+#[cfg(target_arch = "wasm32")]
+pub mod feedback_native {
+    use crate::feedback::FeedbackState;
+
+    /// Placeholder host; the browser host in `socdof-web` performs the real work.
+    #[derive(Default)]
+    pub struct NativeFeedback;
+
+    impl NativeFeedback {
+        /// Creates the placeholder host.
+        pub fn new() -> Self {
+            Self
+        }
+    }
+
+    /// Loads nothing; the browser host keeps its own local storage.
+    pub fn load(_state: &mut FeedbackState) {}
+
+    /// Applies nothing; the browser host configures the state itself.
+    pub fn configure(_state: &mut FeedbackState) {}
+
+    /// Does nothing; the browser host drives the state.
+    pub fn tick(_ctx: &egui::Context, _state: &mut FeedbackState, _host: &mut NativeFeedback) {}
+}
 pub mod file_pick;
 pub mod file_save;
 pub mod fleet;
@@ -125,6 +153,10 @@ pub use desktop::{
 };
 pub use editor::{
     editor, seed_documents, DocumentDraft, EditorState, SAMPLE_NOW_MS as EDITOR_SAMPLE_NOW_MS,
+};
+pub use feedback::{
+    feedback_window, FeedbackConfig, FeedbackEntry, FeedbackKind, FeedbackRequest, FeedbackState,
+    FeedbackStatus, SendOutcome, ThreadMessage,
 };
 pub use fleet::{fleet, FleetState, FleetView};
 pub use focus::{focus_ring, FocusState};

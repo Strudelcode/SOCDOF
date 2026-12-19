@@ -1,0 +1,71 @@
+{
+  "steps": [
+    "view {\"screen\":[1440,900],\"pixelsPerPoint\":1,\"zoom\":1,\"canvas\":[1440,900],\"client\":[1440,900],\"dpr\":1}",
+    "opened Feedback & Bugs from Settings",
+    "screenshot r161-feedback-form-light.png",
+    "screenshot r161-feedback-form-filled.png",
+    "online bug sent, thread 1583833028998991924",
+    "screenshot r161-online-sent.png",
+    "thread reply posted and shown",
+    "screenshot r161-thread-messages.png",
+    "offline feedback saved with popup and status queued",
+    "screenshot r161-offline-popup.png",
+    "offline feedback auto-sent, thread 1583833097802088501",
+    "screenshot r161-auto-sent.png",
+    "idea failed with: HTTP 500",
+    "screenshot r161-failed-retry.png",
+    "idea retried and sent, thread 1583833126499524609",
+    "screenshot r161-retry-sent.png",
+    "after reload 3 entries persisted, list shows 3",
+    "screenshot r161-after-reload.png",
+    "screenshot r161-feedback-dark.png",
+    "cleanup: [{\"kind\":\"idea\",\"message\":\"1583833126499524609\",\"status\":204},{\"kind\":\"feedback\",\"message\":\"1583833097802088501\",\"status\":204},{\"kind\":\"bug\",\"message\":\"1583833048984723588\",\"status\":204},{\"kind\":\"bug\",\"message\":\"1583833028998991924\",\"status\":204}]"
+  ],
+  "entries": [
+    {
+      "kind": "bug",
+      "title": "Browser-Beweis Bug 2026-12-19",
+      "thread": "1583833028998991924",
+      "message": "1583833028998991924"
+    },
+    {
+      "kind": "reply",
+      "content": "Antwort aus der App (Browser-Beweis)",
+      "message": "1583833048984723588"
+    },
+    {
+      "kind": "feedback",
+      "title": "Browser-Beweis Feedback offline",
+      "thread": "1583833097802088501",
+      "message": "1583833097802088501"
+    },
+    {
+      "kind": "idea",
+      "title": "Browser-Beweis Idee mit Fehlerpfad",
+      "thread": "1583833126499524609",
+      "message": "1583833126499524609"
+    }
+  ],
+  "cleanup": [
+    {
+      "kind": "idea",
+      "message": "1583833126499524609",
+      "status": 204
+    },
+    {
+      "kind": "feedback",
+      "message": "1583833097802088501",
+      "status": 204
+    },
+    {
+      "kind": "bug",
+      "message": "1583833048984723588",
+      "status": 204
+    },
+    {
+      "kind": "bug",
+      "message": "1583833028998991924",
+      "status": 204
+    }
+  ]
+}

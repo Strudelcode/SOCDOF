@@ -610,6 +610,10 @@ pub struct GalleryState {
     pub support: SupportState,
     /// Whether the support screen is shown instead of the gallery.
     pub support_open: bool,
+    /// Feedback & Bugs module state.
+    pub feedback: crate::feedback::FeedbackState,
+    /// Native host of the feedback module.
+    pub feedback_native: crate::feedback_native::NativeFeedback,
     /// Reports module state.
     pub reports: ReportsState,
     /// Whether the reports screen is shown instead of the gallery.
@@ -777,6 +781,9 @@ impl GalleryState {
 
         let app_store_state = AppStoreState::new();
         let support_state = SupportState::new();
+        let mut feedback_state = crate::feedback::FeedbackState::new();
+        crate::feedback_native::load(&mut feedback_state);
+        crate::feedback_native::configure(&mut feedback_state);
         let reports_state = ReportsState::new();
         let therapie_state = TherapieState::new();
 
@@ -874,6 +881,8 @@ impl GalleryState {
             app_store_open: false,
             support: support_state,
             support_open: false,
+            feedback: feedback_state,
+            feedback_native: crate::feedback_native::NativeFeedback::new(),
             reports: reports_state,
             reports_open: false,
             therapie: therapie_state,
@@ -1615,6 +1624,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             .iter()
             .map(|icon| icon.app().as_str())
             .collect();
+        let mut open_feedback = false;
         let outcome = desktop_with_content(
             ctx,
             DesktopFrame {
@@ -1976,8 +1986,27 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                         store,
                         now,
                     );
+                    if state.settings.take_feedback_request() {
+                        open_feedback = true;
+                    }
                     let back = state.settings.back;
                     state.settings.back = false;
+                    back
+                }
+                "feedback" => {
+                    crate::feedback::feedback_window(
+                        ctx,
+                        active,
+                        ui,
+                        theme,
+                        texts,
+                        focus,
+                        &mut state.feedback,
+                        texts.language(),
+                        now,
+                    );
+                    let back = state.feedback.back;
+                    state.feedback.back = false;
                     back
                 }
                 _ => {
@@ -1987,6 +2016,20 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             },
         );
         state.shell.widgets = widget_layer;
+        if open_feedback {
+            state.feedback.reset_for_open(now);
+            let app = AppId::new("feedback");
+            let area = work_area(state.screen_rect);
+            let index = state.desktop_windows.windows().len();
+            state.desktop_windows.open(
+                Window::new(
+                    app,
+                    app_label(&texts, app),
+                    crate::desktop::app_window_rect(area, app, index),
+                ),
+                now,
+            );
+        }
         state.serve_app_store_requests(&texts, now);
         // The desktop only asks for an import; the host runs the platform picker so the UI layer
         // stays free of blocking dialogs and the WASM build keeps compiling.
@@ -2166,6 +2209,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             crate::auth::desktop_loading(ctx, &theme, &texts);
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
+        crate::feedback_native::tick(ctx, &mut state.feedback, &mut state.feedback_native);
         state.focus.finish_frame();
         return;
     }

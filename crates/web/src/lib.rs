@@ -24,6 +24,7 @@
 
 mod audio;
 mod desktop_pins;
+mod feedback_host;
 mod storage;
 mod upload;
 
@@ -53,6 +54,7 @@ use socdof_ui::desktop::{
 };
 use socdof_ui::documentation::{documentation_window, DocumentationState};
 use socdof_ui::editor::{editor_window, EditorState};
+use socdof_ui::feedback::{feedback_window, FeedbackConfig, FeedbackKind, FeedbackState};
 use socdof_ui::fleet::{fleet_window, FleetState};
 use socdof_ui::focus::FocusState;
 use socdof_ui::i18n::{load_texts, UiTexts};
@@ -230,6 +232,10 @@ struct WebApp {
     therapie: TherapieState,
     /// Projects module.
     projects: ProjectsState,
+    /// Feedback & Bugs module.
+    feedback: FeedbackState,
+    /// Network and storage host of the feedback module.
+    feedback_host: feedback_host::FeedbackHost,
     /// Fleet module.
     fleet: FleetState,
     /// Restaurant module.
@@ -279,6 +285,14 @@ impl WebApp {
         shell.onboarding = Onboarding::restore(true);
         let icons = desktop_icons(&texts, &active, auth.account_type);
         let system_dark = prefers_dark();
+        let mut feedback = FeedbackState::new();
+        feedback_host::load(&mut feedback);
+        feedback.set_configured(
+            feedback_host::webhook_url(FeedbackKind::Bug).is_some(),
+            feedback_host::webhook_url(FeedbackKind::Feedback).is_some(),
+            feedback_host::webhook_url(FeedbackKind::Idea).is_some(),
+        );
+        feedback.config = feedback_config();
         Self {
             store,
             texts,
@@ -315,6 +329,8 @@ impl WebApp {
             reports: ReportsState::new(),
             therapie: TherapieState::new(),
             projects: ProjectsState::new(),
+            feedback,
+            feedback_host: feedback_host::FeedbackHost::new(),
             fleet: FleetState::new(),
             restaurant: RestaurantState::new(),
             documentation: DocumentationState::default(),
@@ -652,6 +668,7 @@ impl WebApp {
             "editor" => self.editor.reset_for_open(&self.store)?,
             "app-store" => self.app_store.reset_for_open(&self.store)?,
             "support" => self.support.reset_for_open(&self.store)?,
+            "feedback" => self.feedback.reset_for_open(now),
             "reports" => self.reports.reset_for_open(&self.store, now)?,
             "therapy" => self.therapie.reset_for_open(&self.store)?,
             "projects" => self.projects.reset_for_open(&self.store)?,
@@ -779,6 +796,7 @@ impl WebApp {
         // The widgets window edits the widget layer of the shell, which the desktop frame already
         // borrows, so the layer is edited as a copy and handed back after the frame.
         let mut widget_layer = self.shell.widgets.clone();
+        let mut open_feedback = false;
         let outcome = {
             let Self {
                 store,
@@ -804,6 +822,7 @@ impl WebApp {
                 reports,
                 therapie,
                 projects,
+                feedback,
                 fleet,
                 restaurant,
                 documentation,
@@ -897,7 +916,24 @@ impl WebApp {
                     }
                     "settings" => {
                         settings_window(ctx, active, ui, theme, texts, focus, settings, store, now);
+                        if settings.take_feedback_request() {
+                            open_feedback = true;
+                        }
                         std::mem::take(&mut settings.back)
+                    }
+                    "feedback" => {
+                        feedback_window(
+                            ctx,
+                            active,
+                            ui,
+                            theme,
+                            texts,
+                            focus,
+                            feedback,
+                            texts.language(),
+                            now,
+                        );
+                        std::mem::take(&mut feedback.back)
                     }
                     "users" => {
                         users_window(ctx, active, ui, theme, texts, focus, users, store, now);
@@ -964,6 +1000,20 @@ impl WebApp {
             )
         };
         self.shell.widgets = widget_layer;
+        if open_feedback {
+            let _ = self.open_screen(AppId::new("feedback"), now);
+            let area = work_area(ctx.screen_rect());
+            let app = AppId::new("feedback");
+            let index = self.windows.windows().len();
+            self.windows.open(
+                Window::new(
+                    app,
+                    app_title(texts, app_chrome(app.as_str())),
+                    app_window_rect(area, app, index),
+                ),
+                now,
+            );
+        }
         // The App Store's desktop pin changes the grid; the host owns the tiles, so it runs the
         // request and stores the new order in the same frame.
         if let Some(module) = self.app_store.pin_request.take() {
@@ -1698,6 +1748,9 @@ impl eframe::App for WebApp {
         } else if self.desktop_transition_until != 0 {
             self.desktop_transition_until = 0;
         }
+        let feedback_config = feedback_config();
+        self.feedback_host
+            .tick(ctx, &mut self.feedback, &feedback_config);
         self.apply_display_effects(ctx);
         self.focus.finish_frame();
         let user_acted = ctx.input(|input| {
@@ -1712,6 +1765,14 @@ impl eframe::App for WebApp {
         });
         self.persist(now, user_acted);
         self.sync_session_token();
+    }
+}
+
+/// Build information the feedback embed shows.
+fn feedback_config() -> FeedbackConfig {
+    FeedbackConfig {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        os: feedback_host::browser_os(),
     }
 }
 
@@ -1773,6 +1834,9 @@ impl WebApp {
                 }
             }
             "ios_billing" => self.preview_quick_billing(&scene, now),
+            "feedback" => {
+                let _ = self.open_screen(AppId::new("feedback"), now);
+            }
             "restaurant" => {
                 let _ = app_store::set_active(&self.store, "restaurant", true);
                 let active = self.active_modules();

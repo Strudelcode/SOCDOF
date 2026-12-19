@@ -73,7 +73,7 @@ Overview (details, code paths and evidence are in the status file):
 | Documentation | `fertig` — manual content (20 chapters, 60 blocks), overview and release archive follow the reference; the real browser start is a manual check |
 | **Quick billing / Schnellkasse (`ios_billing`)** | `fertig` — dish photos offline (Base64, max. 2 MB, schema v30), receipt and journal PDF, mail draft (Runde 154); the TSE signature stays a deterministic checksum (no hardware) |
 | **Spreadsheet (`table`)** | `fertig` — the reference template storage is unused and not ported |
-| Feedback (Discord) | `zurückgestellt` — third-party service, deliberately deferred (no third-party services, offline-first) |
+| Feedback (Discord) | `fertig` — Bug/Feedback/Idee als Forenbeiträge über Discord-Webhooks, Offline-Warteschlange mit automatischem Versand, Thread-Ansicht mit Antworten; Webhook-Adressen nur über Umgebungsvariablen/CI-Secrets (`SOCDOF_DISCORD_WEBHOOK_BUG`/`_FEEDBACK`/`_IDEE`), Thread-Lesen optional mit Bot-Token (`SOCDOF_DISCORD_BOT_TOKEN`), Runde 161 |
 
 Status values: `fertig` = behaviour, persistence and tests verified against `SOCDOF - TS/`;
 `teilweise` = real data path works and the named gap is listed; `offen` = not present in Rust;

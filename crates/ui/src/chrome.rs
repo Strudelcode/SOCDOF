@@ -78,7 +78,7 @@ pub fn identity(app: AppChrome) -> crate::tokens::AccentPreset {
 }
 
 /// Every application of the suite, in the order of the legacy app launcher.
-pub const APPS: [AppChrome; 24] = [
+pub const APPS: [AppChrome; 25] = [
     AppChrome {
         slug: "dashboard",
         title_key: "app_dashboard",
@@ -270,6 +270,14 @@ pub const APPS: [AppChrome; 24] = [
         tint: 0xfd9b00,
         tint_mid: None,
         tint_to: 0xf54a00,
+    },
+    AppChrome {
+        slug: "feedback",
+        title_key: "app_feedback",
+        icon: Icon::Message,
+        tint: 0x5865f2,
+        tint_mid: None,
+        tint_to: 0x3b82f6,
     },
 ];
 

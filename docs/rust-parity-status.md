@@ -198,8 +198,12 @@ Farbfelder, Währungschips, Sprachzeilen, Tabs); jetzt versteckt `FocusState.poi
 - [x] Schnellkasse (Runde 154): Gerichtefotos offline (Base64, max. 2 MB, Schema v30), Bon- und Journal-PDF mit Vorschau, E-Mail-Entwurf; die TSE-Signatur bleibt eine deterministische Prüfsumme (keine Hardware, §4)
 - [x] Projekte: Aufgaben-Übergänge (ein Schritt je Klick, Sprünge abgelehnt), CSV-Export nach dem GoBD-Aufbau der Vorlage und Rechnungsnummern aus der Referenzserie `INV/YYYY/NNNN` mit `BEGIN IMMEDIATE`-Vergabe (Runde 126)
 - [x] App Store, Support, Editor/Textwerk: Workflows durch Tests belegt (App Store Filter/Anheften, Support Tickets/Zeiten/Rechnung/Mobile-Import/Work Items, Editor/Textwerk Speichern/Export); echte Companion-Hardware ist nicht Teil der Vorlage (§4)
-- [x] Alle machbaren Teil-Punkte sind geschlossen; offen bleiben nur TSE-Hardware, bewusst
-zurückgestellte Drittanbieter (Discord Feedback, offline-first) und Handprüfungen am nativen Fenster
+- [x] Feedback (Discord) (Runde 161): Bereich „Feedback & Bugs“ mit drei Reitern, Formular, Offline-Warteschlange
+und automatischem Versand, Forenbeitrag über Webhook (`thread_name` + `applied_tags`), Antworten über
+`thread_id`, Thread-Ansicht mit Antwortfeld (`crates/ui/src/feedback.rs`, `crates/ui/src/feedback_native.rs`,
+`crates/web/src/feedback_host.rs`; Belege `r161-*`); Webhook-Adressen nur aus Umgebungsvariablen/CI-Secrets,
+Thread-Lesen optional über Bot-Token (§4)
+- [x] Alle machbaren Teil-Punkte sind geschlossen; offen bleiben nur TSE-Hardware und Handprüfungen am nativen Fenster
 (siehe `TODO.md`)
 - [x] Rechnungen: Status-Filterchips mit Zählern und Rechnung duplizieren (Detailansicht; die Vorlage
       setzt das Symbol in jede Listenzeile) — `crates/ui/src/invoices.rs`, Beleg `rust-51`
@@ -227,6 +231,7 @@ zurückgestellte Drittanbieter (Discord Feedback, offline-first) und Handprüfun
 | OS-Tray/Autostart | kein Tray-Symbol und keine Autostart-Verknüpfung in der nativen Shell | die Vorlage ist eine Browser-App ohne Tray; die native Shell bleibt schlank |
 | Studio-Reiter | die Schublade hat Briefkopf, Daten (Zählwerte, Clean Mode, Beispieldaten) und Layout; Design und Buchhaltung liegen in den Einstellungen | die Vorlage doppelt Theme-/Währungseinstellungen im Studio; Rust hält sie an einem Ort |
 | Monitor-Layout | nur Erkennung und Vorschau, kein Schreiben von Auflösung/Ausrichtung/Primärmonitor | die Vorlage hat ebenfalls keine Funktion zum Schreiben eines Layouts |
+| Feedback (Discord) | Versand nur über Webhook-Adressen aus Umgebungsvariablen/CI-Secrets; Forenbeitrag und Antworten wie die Vorlage, Thread-Lesen mit optionalem Bot-Token (`SOCDOF_DISCORD_BOT_TOKEN`, CI: `DISCORD_BOT_TOKEN`) über die Kanal-API, ohne Token leerer Thread plus lokal gemergte eigene Antworten | Discord-Webhooks haben keinen Endpunkt zum Lesen von Nachrichten (`GET .../messages` → 404); die Vorlage liest mit Bot-Token |
 | Mobile Companion | Import über JSON/QR-Nutzlast, keine Gerätekopplung | die Vorlage kennt nur den JSON-Import; echte Hardware ist nicht Teil der Referenz |
 | TSE-Signatur | deterministische Prüfsumme statt Hardware-Signatur | keine TSE-Hardware und kein Netzwerk-Backend (offline-first) |
 | Restaurant-Bon/TSE | kein Bondrucker und keine TSE-Hardware | wie POS: Beleg liegt als PDF vor, Zahlarten werden erfasst |

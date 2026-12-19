@@ -853,6 +853,8 @@ pub struct SettingsState {
     data_folder_draft: String,
     /// Pending data folder request for the host; see [`DataFolderRequest`].
     pub data_folder_request: Option<DataFolderRequest>,
+    /// The overview asked the host to open the Feedback & Bugs screen.
+    pub feedback_request: bool,
     /// The audio tab asked for the test tone; the host plays it once and clears the flag.
     sound_test: bool,
     user_editor: Option<UserDraft>,
@@ -924,6 +926,7 @@ impl Default for SettingsState {
             data_folder: DataFolderView::default(),
             data_folder_draft: String::new(),
             data_folder_request: None,
+            feedback_request: false,
             sound_test: false,
             user_editor: None,
             role_editor: None,
@@ -1096,6 +1099,12 @@ impl SettingsState {
     pub fn reset_for_open(&mut self) {
         self.set_tab(SettingsTab::General);
         self.back = false;
+        self.feedback_request = false;
+    }
+
+    /// Takes the pending request to open the Feedback & Bugs screen.
+    pub fn take_feedback_request(&mut self) -> bool {
+        std::mem::take(&mut self.feedback_request)
     }
 
     /// Loads the personalisation row; an unreadable or invalid row falls back to the defaults.
@@ -2381,6 +2390,18 @@ fn header(
                             crate::parity::record("settings-search", "query", field.response.rect);
                         },
                     );
+                    ui.add_space(8.0);
+                    let hit = button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("settings_feedback_open"),
+                        ButtonVariant::Secondary,
+                    );
+                    crate::parity::record("settings-feedback", "open", hit.response.rect);
+                    if hit.activated {
+                        state.feedback_request = true;
+                    }
                 });
             }
         });
@@ -2395,6 +2416,18 @@ fn header(
                 0.0,
             );
             crate::parity::record("settings-search", "query", field.response.rect);
+            ui.add_space(SETTINGS_ROW_GAP);
+            let hit = button(
+                ui,
+                theme,
+                focus,
+                texts.get("settings_feedback_open"),
+                ButtonVariant::Secondary,
+            );
+            crate::parity::record("settings-feedback", "open", hit.response.rect);
+            if hit.activated {
+                state.feedback_request = true;
+            }
         }
         let query = state.section_search.trim().to_lowercase();
         if query.is_empty() {
@@ -3106,6 +3139,33 @@ fn home_tab(
                 columns[index % 2].add_space(SETTINGS_ROW_GAP);
             }
         });
+    });
+    ui.add_space(SETTINGS_GROUP_GAP);
+    crate::components::card_padded(ui, theme, SETTINGS_CARD_PADDING, |ui| {
+        ui.label(
+            RichText::new(texts.get("settings_feedback_title"))
+                .size(FONT_BODY)
+                .family(crate::theme::semibold())
+                .color(theme.palette.text),
+        );
+        ui.add_space(SETTINGS_LABEL_GAP);
+        ui.label(
+            RichText::new(texts.get("settings_feedback_desc"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+        ui.add_space(SETTINGS_HEADER_GAP);
+        if crate::components::button(
+            ui,
+            theme,
+            focus,
+            texts.get("settings_feedback_open"),
+            ButtonVariant::Primary,
+        )
+        .activated
+        {
+            state.feedback_request = true;
+        }
     });
     if let Some(tab) = selected {
         state.set_tab(tab);

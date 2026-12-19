@@ -16,6 +16,13 @@
 
 ## Unreleased
 
+- **Discord feedback (Bug/Feedback/Idee):** new "Feedback & Bugs" section opens from Settings and sends
+  forum posts through Discord webhooks (payloads, fields and footers of `DiscordFeedbackApp.tsx`), with an
+  offline queue (`feedback.json` natively, `localStorage` in the browser), automatic sending when back
+  online, thread view with replies and a retry button on failed sends. Webhook URLs come only from
+  environment variables / CI secrets (`SOCDOF_DISCORD_WEBHOOK_BUG`, `SOCDOF_DISCORD_WEBHOOK_FEEDBACK`,
+  `SOCDOF_DISCORD_WEBHOOK_IDEE`); thread reading uses an optional bot token (`SOCDOF_DISCORD_BOT_TOKEN`).
+
 - **Purchases closes the last open pair: purchases 98.85/0.9174 light, purchases 98.48/0.9061 dark**,
   from 98.09/0.8549 and 97.63/0.8407. Every pair of the 22-pair set now meets both targets, so
   `docs/parity/check_consistency.py` reports no open module screen and `OPEN_BELOW_TARGET` is empty.
