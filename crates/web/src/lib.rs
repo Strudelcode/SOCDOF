@@ -287,6 +287,9 @@ impl WebApp {
         let system_dark = prefers_dark();
         let mut feedback = FeedbackState::new();
         feedback_host::load(&mut feedback);
+        // The web bundle has no bot token (anything compiled into wasm is public); the browser
+        // uses the webhook fallback only.
+        feedback.set_bot_available(false);
         feedback.set_configured(
             feedback_host::webhook_url(FeedbackKind::Bug).is_some(),
             feedback_host::webhook_url(FeedbackKind::Feedback).is_some(),

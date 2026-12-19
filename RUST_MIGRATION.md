@@ -6230,3 +6230,29 @@ Info-only performance/maintenance suggestions were not acted on.
 
 **Verification.** `cargo fmt --all -- --check`; Clippy core/ui/cli native and web wasm `-D warnings`;
 `cargo test --all-targets -- --test-threads=1`; `trunk build --release`; `cd crates/app && tsc --noEmit`.
+
+## Round 163 — Discord feedback through the bot (2026-12-19)
+
+**Feature.** The native host now prefers `SOCDOF_DISCORD_BOT_TOKEN` and creates forum posts through
+the Discord bot (`POST /channels/{channel_id}/threads?wait=true` with `name`, `applied_tags` and the
+starter `message` embed; same fields, footer and titles as before). Replies use
+`POST /channels/{thread_id}/messages`. Refresh reads `GET /channels/{thread_id}` (`applied_tags`,
+`parent_id`), `GET /channels/{parent_id}` (`available_tags`, so new Discord tags need no code change)
+and `GET /channels/{thread_id}/messages?limit=50`. The detail view shows applied tags with name and
+colour, other channel tags, and messages marked as own or external (`ThreadMessage::own`).
+
+**Fallback and secrets.** Without a token the native host falls back to the three webhooks and shows
+a clear hint; the app runs normally. The web bundle never gets the bot token: `feedback_host.rs` no
+longer reads `SOCDOF_DISCORD_BOT_TOKEN`, and `.github/workflows/rust.yml` passes `DISCORD_BOT_TOKEN`
+only to the native desktop build steps, never to `trunk build --release`. The browser uses the
+webhooks as fallback (secrets stay) and cannot read forum tags or replies from others. Six new texts
+in de/en/fr/es (catalogue 3856).
+
+**Tests (fake JSON responses, no network).** `bot_forum_payload_creates_a_forum_post_with_tag_and_the_same_embed`,
+`bot_reply_payload_has_no_username_override`, `tags_and_thread_info_are_read_from_fake_responses`,
+`bot_post_reads_back_tags_and_replies_with_owner_flags`, `missing_bot_token_only_disables_the_bot_path`;
+offline queue tests stay green.
+
+**Verification.** `cargo fmt --all -- --check`; Clippy native and wasm `-D warnings`;
+`cargo test --all-targets -- --test-threads=1`; `trunk build --release`; `cd crates/app && tsc --noEmit`.
+No live Discord post was created in this round, so nothing had to be deleted.

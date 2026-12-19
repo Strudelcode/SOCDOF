@@ -166,6 +166,10 @@ jobs:
 
       - name: Build native Rust desktop host
         if: runner.os != 'macOS'
+        env:
+          # Native runtime token for the Discord bot path (forum posts with tags, reading tags and
+          # replies). It is read at runtime and never passed to the web build.
+          SOCDOF_DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
         run: cargo build --release -p socdof-ui --features window --bin socdof-ui-desktop
 
       - name: Build native Rust desktop host (macOS universal)
@@ -537,6 +541,8 @@ jobs:
         run: npm run build
 
       - name: Build native Rust desktop host (release)
+        env:
+          SOCDOF_DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
         run: cargo build --release -p socdof-ui --features window --bin socdof-ui-desktop
 
       - name: Build Tauri binary
@@ -1063,7 +1069,8 @@ jobs:
           SOCDOF_DISCORD_WEBHOOK_BUG: ${{ secrets.SOCDOF_DISCORD_WEBHOOK_BUG }}
           SOCDOF_DISCORD_WEBHOOK_FEEDBACK: ${{ secrets.SOCDOF_DISCORD_WEBHOOK_FEEDBACK }}
           SOCDOF_DISCORD_WEBHOOK_IDEE: ${{ secrets.SOCDOF_DISCORD_WEBHOOK_IDEE }}
-          SOCDOF_DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          # Never pass DISCORD_BOT_TOKEN to the web build: anything compiled into the wasm bundle
+          # is public. The browser uses the webhook fallback only.
         run: trunk build --release
 
       - name: Check the bundle

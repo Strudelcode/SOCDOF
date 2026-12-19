@@ -3848,5 +3848,11 @@
   "window_reopen_cancel": "Cancel",
   "window_reopen_confirm": "Open",
   "window_reopen_title": "Open again?",
-  "window_restore": "Restore"
+  "window_restore": "Restore",
+  "feedback_bot_fallback": "No bot token active. Posts use the webhook fallback; tags and replies from others can only be read with a bot token.",
+  "feedback_message_external": "Team / Discord",
+  "feedback_message_own": "Own reply",
+  "feedback_tags_available": "More tags in the channel:",
+  "feedback_tags_empty": "No tags loaded yet.",
+  "feedback_tags_title": "Tags of this post"
 }

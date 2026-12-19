@@ -3848,5 +3848,11 @@
   "window_reopen_cancel": "Annuler",
   "window_reopen_confirm": "Ouvrir",
   "window_reopen_title": "Rouvrir ?",
-  "window_restore": "Restaurer"
+  "window_restore": "Restaurer",
+  "feedback_bot_fallback": "Aucun jeton de bot actif. Les contributions passent par le webhook de secours ; les tags et les réponses des autres ne sont lisibles qu’avec un jeton de bot.",
+  "feedback_message_external": "Équipe / Discord",
+  "feedback_message_own": "Votre réponse",
+  "feedback_tags_available": "Autres tags du canal :",
+  "feedback_tags_empty": "Aucun tag chargé pour l’instant.",
+  "feedback_tags_title": "Tags de la contribution"
 }

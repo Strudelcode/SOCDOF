@@ -3848,5 +3848,11 @@
   "window_reopen_cancel": "Abbrechen",
   "window_reopen_confirm": "Öffnen",
   "window_reopen_title": "Erneut öffnen?",
-  "window_restore": "Wiederherstellen"
+  "window_restore": "Wiederherstellen",
+  "feedback_bot_fallback": "Kein Bot-Token aktiv. Beiträge werden über den Webhook-Rückfall gesendet; Tags und fremde Antworten lassen sich nur mit Bot-Token lesen.",
+  "feedback_message_external": "Team / Discord",
+  "feedback_message_own": "Eigene Antwort",
+  "feedback_tags_available": "Weitere Tags im Kanal:",
+  "feedback_tags_empty": "Noch keine Tags geladen.",
+  "feedback_tags_title": "Tags des Beitrags"
 }

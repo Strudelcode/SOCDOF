@@ -32,3 +32,5 @@ inklusive Foren-Startbeitrag samt Thread). Details in `r161-browser-proof.json`.
   bis auf eigene Antworten, die lokal gemerged werden. Der Bot-Token-Pfad ist nur per Unit-Test belegt.
 - Popup-Text, Status, Fehlermeldungen und Formular sind in de/en/fr/es übersetzt; Fehlermeldungen
   nennen nur den HTTP-Status, nie die Webhook-Adresse.
+- Seit Runde 163 liest der Web-Build nie einen Bot-Token; im Browser gelten die Webhooks als
+  Rückfall, Tags und fremde Antworten liest nur die Desktop-App mit `SOCDOF_DISCORD_BOT_TOKEN`.

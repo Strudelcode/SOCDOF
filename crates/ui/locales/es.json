@@ -3848,5 +3848,11 @@
   "window_reopen_cancel": "Cancelar",
   "window_reopen_confirm": "Abrir",
   "window_reopen_title": "¿Volver a abrir?",
-  "window_restore": "Restaurar"
+  "window_restore": "Restaurar",
+  "feedback_bot_fallback": "No hay token de bot activo. Las contribuciones se envían por el webhook de respaldo; las etiquetas y respuestas ajenas solo se pueden leer con un token de bot.",
+  "feedback_message_external": "Equipo / Discord",
+  "feedback_message_own": "Respuesta propia",
+  "feedback_tags_available": "Más etiquetas del canal:",
+  "feedback_tags_empty": "Aún no se han cargado etiquetas.",
+  "feedback_tags_title": "Etiquetas de la contribución"
 }

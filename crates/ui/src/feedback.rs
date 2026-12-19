@@ -1,13 +1,17 @@
 //! Feedback & Bugs: submit bug reports, feedback and ideas to the SOCDOF Discord forum.
 //!
-//! The module owns the data model, the Discord webhook payloads, the offline queue state machine,
-//! the thread message parser and the screen. It never performs network calls or storage writes
-//! itself: the host (the browser host or the native desktop) drains [`FeedbackState::take_requests`],
-//! calls the result methods and persists [`FeedbackState::persisted_entries`]. That keeps the whole
-//! queue and payload logic testable without a network connection.
+//! The module owns the data model, the Discord webhook and bot payloads, the forum tag and thread
+//! parsers, the offline queue state machine and the screen. It never performs network calls or
+//! storage writes itself: the host (the browser host or the native desktop) drains
+//! [`FeedbackState::take_requests`], calls the result methods and persists
+//! [`FeedbackState::persisted_entries`]. That keeps the whole queue, payload and parser logic
+//! testable without a network connection.
 //!
-//! Webhook URLs are secrets. They are read by the host from build/runtime environment variables and
-//! never stored in this module, in the state, in error messages or in the UI.
+//! Secrets never live in this module, in the state, in error messages or in the UI. The native host
+//! reads the bot token from the runtime environment (`SOCDOF_DISCORD_BOT_TOKEN`) and posts forum
+//! threads with its tag over the Discord bot API. Without a token the native host and the browser
+//! host fall back to the Discord webhooks (build/runtime variables `SOCDOF_DISCORD_WEBHOOK_*`).
+//! The bot token is never compiled into the web bundle.
 
 use egui::{Context, RichText, ScrollArea, TextEdit};
 use serde::{Deserialize, Serialize};
@@ -26,6 +30,10 @@ pub const WEBHOOK_ENV_BUG: &str = "SOCDOF_DISCORD_WEBHOOK_BUG";
 pub const WEBHOOK_ENV_FEEDBACK: &str = "SOCDOF_DISCORD_WEBHOOK_FEEDBACK";
 /// Environment variable that carries the idea webhook URL.
 pub const WEBHOOK_ENV_IDEE: &str = "SOCDOF_DISCORD_WEBHOOK_IDEE";
+/// Environment variable that carries the Discord bot token (native runtime only, never web).
+pub const BOT_TOKEN_ENV: &str = "SOCDOF_DISCORD_BOT_TOKEN";
+/// Discord API base used by the bot endpoints.
+const DISCORD_API: &str = "https://discord.com/api/v10";
 
 /// Display name the webhook posts under, so the posts are recognisable as SOCDOF App posts.
 pub const WEBHOOK_USERNAME: &str = "SOCDOF App";
@@ -215,6 +223,19 @@ pub struct FailedReply {
     pub message: String,
 }
 
+/// One tag of a Discord forum channel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForumTag {
+    /// Discord tag id (snowflake).
+    pub id: String,
+    /// Tag name shown in Discord.
+    pub name: String,
+    /// Optional tag colour as `0xRRGGBB`. Discord currently sends no colour for forum tags, so
+    /// this is `None` for live responses; the UI then uses [`effective_tag_color`].
+    #[serde(default)]
+    pub color: Option<u32>,
+}
+
 /// One message of the Discord thread.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadMessage {
@@ -228,6 +249,30 @@ pub struct ThreadMessage {
     pub timestamp: String,
     /// Whether the author is a bot or webhook.
     pub bot: bool,
+    /// Whether the message comes from the app itself (our bot or webhook), as opposed to the team
+    /// or other Discord users.
+    #[serde(default)]
+    pub own: bool,
+}
+
+/// A snapshot of the thread read back from Discord.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadSnapshot {
+    /// Messages of the thread, oldest first.
+    pub messages: Vec<ThreadMessage>,
+    /// Tag ids currently applied to the forum post.
+    pub applied_tags: Vec<String>,
+    /// Tags available in the forum channel.
+    pub available_tags: Vec<ForumTag>,
+}
+
+/// Thread fields returned by `GET /channels/{thread_id}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadInfo {
+    /// Tag ids currently applied to the post.
+    pub applied_tags: Vec<String>,
+    /// Parent forum channel id, if Discord returned one.
+    pub parent_id: Option<String>,
 }
 
 /// One submission stored locally.
@@ -272,6 +317,12 @@ pub struct FeedbackEntry {
     /// Message id returned by Discord after the first successful send.
     #[serde(default)]
     pub message_id: Option<String>,
+    /// Tag ids currently applied to the forum post; starts with the default tag of the kind.
+    #[serde(default)]
+    pub applied_tags: Vec<String>,
+    /// Tags available in the forum channel, loaded on demand through the bot.
+    #[serde(default)]
+    pub available_tags: Vec<ForumTag>,
     /// Replies waiting to be posted into the thread.
     #[serde(default)]
     pub pending_replies: Vec<QueuedReply>,
@@ -300,6 +351,23 @@ impl FeedbackEntry {
     pub fn has_thread(&self) -> bool {
         self.thread_id.as_deref().is_some_and(|id| !id.is_empty())
             && !matches!(self.status, FeedbackStatus::Queued)
+    }
+
+    /// Tags applied to the post with resolved names and colours.
+    pub fn resolved_tags(&self) -> Vec<ForumTag> {
+        self.applied_tags
+            .iter()
+            .map(|id| resolve_tag(id, &self.available_tags))
+            .collect()
+    }
+
+    /// Channel tags that are not applied to this post.
+    pub fn other_available_tags(&self) -> Vec<ForumTag> {
+        self.available_tags
+            .iter()
+            .filter(|tag| !self.applied_tags.iter().any(|id| id == &tag.id))
+            .cloned()
+            .collect()
     }
 }
 
@@ -377,6 +445,7 @@ pub struct FeedbackState {
     /// Visible popup, if any.
     pub popup: Option<FeedbackPopup>,
     configured: [bool; 3],
+    bot_available: bool,
     online: bool,
     /// Entry whose thread is currently loading.
     pub loading_thread: Option<String>,
@@ -404,6 +473,7 @@ impl Default for FeedbackState {
             reply_error: None,
             popup: None,
             configured: [false; 3],
+            bot_available: false,
             online: true,
             loading_thread: None,
             back: false,
@@ -462,14 +532,28 @@ impl FeedbackState {
         std::mem::take(&mut self.requests)
     }
 
-    /// Reports which kinds have a configured webhook.
+    /// Reports which kinds have a configured webhook fallback.
     pub fn set_configured(&mut self, bug: bool, feedback: bool, idea: bool) {
         self.configured = [bug, feedback, idea];
     }
 
-    /// Whether the given kind can be sent in this build.
+    /// Reports whether the Discord bot token is available in this host.
+    ///
+    /// A missing token only disables the bot path (forum tags, reading tags and thread replies);
+    /// sending still works through the webhook fallback when one is configured. The web host never
+    /// sets this to `true`.
+    pub fn set_bot_available(&mut self, available: bool) {
+        self.bot_available = available;
+    }
+
+    /// Whether the Discord bot path is available.
+    pub fn bot_available(&self) -> bool {
+        self.bot_available
+    }
+
+    /// Whether the given kind can be sent in this build (bot or webhook fallback).
     pub fn is_configured(&self, kind: FeedbackKind) -> bool {
-        self.configured[kind.index()]
+        self.bot_available || self.configured[kind.index()]
     }
 
     /// Whether the selected kind is configured.
@@ -606,6 +690,8 @@ impl FeedbackState {
             tag_id: kind.tag_id().to_string(),
             thread_id: None,
             message_id: None,
+            applied_tags: vec![kind.tag_id().to_string()],
+            available_tags: Vec::new(),
             pending_replies: Vec::new(),
             failed_replies: Vec::new(),
             messages: Vec::new(),
@@ -775,6 +861,12 @@ impl FeedbackState {
                         });
                     }
                 }
+                if self.bot_available {
+                    // Read back the applied tags and the thread right after the bot created it.
+                    self.requests.push(FeedbackRequest::RefreshThread {
+                        entry_id: id.to_string(),
+                    });
+                }
                 self.show_popup("feedback_sent", Tone::Success, now);
             }
             SendOutcome::Offline => {
@@ -848,16 +940,33 @@ impl FeedbackState {
         };
         match outcome {
             Ok(messages) => {
-                // Keep locally posted webhook answers that the remote list does not contain, so a
-                // refresh never hides a reply that was just sent.
-                let mut merged = messages;
-                for existing in &entry.messages {
-                    if existing.bot && !merged.iter().any(|message| message.id == existing.id) {
-                        merged.push(existing.clone());
-                    }
+                apply_messages(entry, messages);
+                entry.thread_error = None;
+            }
+            Err(message) => {
+                entry.thread_error = Some(message);
+            }
+        }
+        if self.loading_thread.as_deref() == Some(entry_id) {
+            self.loading_thread = None;
+        }
+        self.dirty = true;
+    }
+
+    /// Applies a full thread refresh: messages, applied tags and the channel's tag list.
+    pub fn on_thread_result(&mut self, entry_id: &str, outcome: Result<ThreadSnapshot, String>) {
+        let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == entry_id) else {
+            return;
+        };
+        match outcome {
+            Ok(snapshot) => {
+                apply_messages(entry, snapshot.messages);
+                if !snapshot.applied_tags.is_empty() {
+                    entry.applied_tags = snapshot.applied_tags;
                 }
-                merged.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
-                entry.messages = merged;
+                if !snapshot.available_tags.is_empty() {
+                    entry.available_tags = snapshot.available_tags;
+                }
                 entry.thread_error = None;
             }
             Err(message) => {
@@ -882,8 +991,47 @@ impl FeedbackState {
     }
 }
 
+fn apply_messages(entry: &mut FeedbackEntry, messages: Vec<ThreadMessage>) {
+    // Keep locally posted webhook answers that the remote list does not contain, so a refresh
+    // never hides a reply that was just sent.
+    let mut merged = messages;
+    for existing in &entry.messages {
+        if existing.bot && !merged.iter().any(|message| message.id == existing.id) {
+            merged.push(existing.clone());
+        }
+    }
+    merged.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
+    entry.messages = merged;
+}
+
 /// Builds the JSON body of a forum webhook post.
 pub fn forum_payload(entry: &FeedbackEntry) -> serde_json::Value {
+    serde_json::json!({
+        "username": WEBHOOK_USERNAME,
+        "thread_name": entry.kind.thread_title(&entry.title),
+        "applied_tags": [entry.tag_id],
+        "allowed_mentions": { "parse": [] },
+        "embeds": [forum_embed(entry)],
+    })
+}
+
+/// Builds the JSON body of a forum post created by the bot in a forum channel.
+///
+/// Same title, tag, embed fields and footer as the webhook post; only the envelope differs because
+/// the Discord bot endpoint expects `name` and the starter `message` object and posts under the
+/// bot's own name instead of a webhook username override.
+pub fn bot_forum_payload(entry: &FeedbackEntry) -> serde_json::Value {
+    serde_json::json!({
+        "name": entry.kind.thread_title(&entry.title),
+        "applied_tags": [entry.tag_id],
+        "message": {
+            "embeds": [forum_embed(entry)],
+            "allowed_mentions": { "parse": [] },
+        },
+    })
+}
+
+fn forum_embed(entry: &FeedbackEntry) -> serde_json::Value {
     let kind = entry.kind;
     let fields = match kind {
         FeedbackKind::Bug => vec![
@@ -912,18 +1060,11 @@ pub fn forum_payload(entry: &FeedbackEntry) -> serde_json::Value {
         FeedbackKind::Feedback => "SOCDOF Community Feedback • SOCDOF".to_string(),
         FeedbackKind::Idea => format!("Vielen Dank für deine Idee! • SOCDOF • v{}", entry.version),
     };
-    let embed = serde_json::json!({
+    serde_json::json!({
         "title": kind.embed_title(),
         "color": kind.embed_color(),
         "fields": fields,
         "footer": { "text": footer },
-    });
-    serde_json::json!({
-        "username": WEBHOOK_USERNAME,
-        "thread_name": kind.thread_title(&entry.title),
-        "applied_tags": [entry.tag_id],
-        "allowed_mentions": { "parse": [] },
-        "embeds": [embed],
     })
 }
 
@@ -968,6 +1109,14 @@ pub fn reply_payload(content: &str) -> serde_json::Value {
     })
 }
 
+/// Builds the JSON body of a thread reply posted by the bot. Bots cannot override the username.
+pub fn bot_reply_payload(content: &str) -> serde_json::Value {
+    serde_json::json!({
+        "content": truncate_chars(content.trim(), 2000),
+        "allowed_mentions": { "parse": [] },
+    })
+}
+
 /// Extracts thread id and message id from a forum webhook response.
 pub fn parse_forum_post_response(
     json: &serde_json::Value,
@@ -978,6 +1127,132 @@ pub fn parse_forum_post_response(
         .ok_or_else(|| "Antwort ohne Thread-ID".to_string())?;
     let message_id = json_field(json, "id").and_then(json_string);
     Ok((thread_id, message_id))
+}
+
+/// Extracts thread id and starter message id from a bot forum thread response.
+///
+/// The bot endpoint returns the created thread channel (`id`); with `?wait=true` the starter
+/// `message` object is included. A forum starter message shares its id with the thread in
+/// Discord, so the thread id is used when Discord omits the message object.
+pub fn parse_bot_forum_response(
+    json: &serde_json::Value,
+) -> Result<(String, Option<String>), String> {
+    let thread_id = json_field(json, "id")
+        .and_then(json_string)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "Antwort ohne Thread-ID".to_string())?;
+    let message_id = json_field(json, "message")
+        .and_then(|message| json_field(message, "id"))
+        .and_then(json_string)
+        .or_else(|| Some(thread_id.clone()));
+    Ok((thread_id, message_id))
+}
+
+/// Parses `GET /channels/{thread_id}` into the applied tags and parent channel id.
+pub fn parse_thread_info(json: &serde_json::Value) -> Result<ThreadInfo, String> {
+    if !json.is_object() {
+        return Err("Unerwartete Antwort des Servers".to_string());
+    }
+    let applied_tags = json_field(json, "applied_tags")
+        .and_then(|value| value.as_array())
+        .map(|items| items.iter().filter_map(json_string).collect())
+        .unwrap_or_default();
+    let parent_id = json_field(json, "parent_id")
+        .and_then(json_string)
+        .filter(|value| !value.is_empty());
+    Ok(ThreadInfo {
+        applied_tags,
+        parent_id,
+    })
+}
+
+/// Parses `GET /channels/{forum_channel_id}` into the available forum tags.
+///
+/// Accepts a channel object with `available_tags` or a bare tag array. Discord currently sends
+/// `id`, `name`, `moderated`, `emoji_id` and `emoji_name`; an optional `color` is kept when a
+/// response includes one.
+pub fn parse_forum_channel_tags(json: &serde_json::Value) -> Result<Vec<ForumTag>, String> {
+    let array = match json_field(json, "available_tags").and_then(|value| value.as_array()) {
+        Some(array) => array,
+        None if json.is_object() => return Ok(Vec::new()),
+        None => json
+            .as_array()
+            .ok_or_else(|| "Unerwartete Antwort des Servers".to_string())?,
+    };
+    let mut tags = Vec::new();
+    for item in array {
+        let Some(id) = json_field(item, "id").and_then(json_string) else {
+            continue;
+        };
+        let name = json_field(item, "name")
+            .and_then(json_string)
+            .filter(|name| !name.trim().is_empty())
+            .or_else(|| known_tag_name(&id).map(str::to_string))
+            .unwrap_or_else(|| format!("Tag {id}"));
+        let color = json_field(item, "color")
+            .and_then(|value| value.as_u64())
+            .map(|value| (value & 0x00ff_ffff) as u32);
+        tags.push(ForumTag { id, name, color });
+    }
+    Ok(tags)
+}
+
+/// Built-in name of the three default forum tags, used until the channel tag list is loaded.
+pub fn known_tag_name(tag_id: &str) -> Option<&'static str> {
+    match tag_id {
+        "1535711015902384269" => Some("Prüfung ausstehend"),
+        "1583819169386991848" => Some("SOCDOF"),
+        "1554561002043867246" => Some("Prüfung ausstehend"),
+        _ => None,
+    }
+}
+
+/// Colour of a forum tag for the UI.
+///
+/// Uses the tag's own `color` when Discord sent one; otherwise the default tags use the colour of
+/// their kind and any other tag gets a stable colour derived from its id.
+pub fn effective_tag_color(tag: &ForumTag) -> u32 {
+    if let Some(color) = tag.color {
+        return color & 0x00ff_ffff;
+    }
+    match tag.id.as_str() {
+        "1535711015902384269" => FeedbackKind::Bug.embed_color(),
+        "1583819169386991848" => FeedbackKind::Feedback.embed_color(),
+        "1554561002043867246" => FeedbackKind::Idea.embed_color(),
+        _ => {
+            const PALETTE: [u32; 7] = [
+                0x3b_82_f6, 0x10_b9_81, 0x0f_9e_0b, 0xef_44_44, 0x8b_5c_f6, 0xec_48_99, 0x14_b8_a6,
+            ];
+            let hash = tag
+                .id
+                .bytes()
+                .fold(0usize, |acc, byte| acc.wrapping_add(byte as usize));
+            PALETTE[hash % PALETTE.len()]
+        }
+    }
+}
+
+/// Resolves an applied tag id against the channel tag list and the built-in defaults.
+pub fn resolve_tag(tag_id: &str, available: &[ForumTag]) -> ForumTag {
+    if let Some(tag) = available.iter().find(|tag| tag.id == tag_id) {
+        let mut resolved = tag.clone();
+        if resolved.color.is_none() {
+            resolved.color = Some(effective_tag_color(tag));
+        }
+        return resolved;
+    }
+    let name = known_tag_name(tag_id)
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("Tag {tag_id}"));
+    let tag = ForumTag {
+        id: tag_id.to_string(),
+        name,
+        color: None,
+    };
+    ForumTag {
+        color: Some(effective_tag_color(&tag)),
+        ..tag
+    }
 }
 
 /// Parses one webhook message response into a [`ThreadMessage`].
@@ -1038,6 +1313,7 @@ fn parse_message(json: &serde_json::Value) -> Option<ThreadMessage> {
         content,
         timestamp,
         bot,
+        own: bot,
     })
 }
 
@@ -1070,7 +1346,22 @@ pub fn format_message_time(timestamp: &str) -> String {
 
 /// Discord channel endpoint URL for the messages of a thread (needs a bot token).
 pub fn channel_messages_url(thread_id: &str) -> String {
-    format!("https://discord.com/api/v10/channels/{thread_id}/messages?limit={MESSAGE_LIMIT}")
+    format!("{DISCORD_API}/channels/{thread_id}/messages?limit={MESSAGE_LIMIT}")
+}
+
+/// Bot endpoint URL that creates a forum thread with its starter message in a channel.
+pub fn bot_forum_threads_url(channel_id: &str) -> String {
+    format!("{DISCORD_API}/channels/{channel_id}/threads?wait=true")
+}
+
+/// Bot endpoint URL that posts a plain message into a thread channel.
+pub fn bot_thread_messages_url(thread_id: &str) -> String {
+    format!("{DISCORD_API}/channels/{thread_id}/messages?wait=true")
+}
+
+/// Bot endpoint URL of a channel: thread info (`applied_tags`, `parent_id`) or forum tag list.
+pub fn bot_channel_url(channel_id: &str) -> String {
+    format!("{DISCORD_API}/channels/{channel_id}")
 }
 
 /// Webhook endpoint URL for the messages of a thread.
@@ -1206,6 +1497,13 @@ fn form_view(
                 theme,
                 texts.get("feedback_not_configured"),
                 Tone::Warning,
+            );
+            ui.add_space(8.0);
+        } else if !state.bot_available() {
+            ui.label(
+                RichText::new(texts.get("feedback_bot_fallback"))
+                    .size(FONT_SMALL)
+                    .color(Tone::Warning.color(theme)),
             );
             ui.add_space(8.0);
         }
@@ -1511,6 +1809,42 @@ fn detail_view(
                 }
             });
         }
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new(texts.get("feedback_tags_title"))
+                .size(FONT_BODY)
+                .family(crate::theme::semibold())
+                .color(theme.palette.text),
+        );
+        ui.add_space(4.0);
+        let tags = entry.resolved_tags();
+        if tags.is_empty() {
+            ui.label(
+                RichText::new(texts.get("feedback_tags_empty"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                for tag in &tags {
+                    tag_badge(ui, theme, tag, true);
+                }
+            });
+        }
+        let other_tags = entry.other_available_tags();
+        if !other_tags.is_empty() {
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(texts.get("feedback_tags_available"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                for tag in &other_tags {
+                    tag_badge(ui, theme, tag, false);
+                }
+            });
+        }
         ui.add_space(10.0);
         ui.separator();
         ui.add_space(8.0);
@@ -1550,6 +1884,13 @@ fn detail_view(
                         .color(theme.palette.text_muted),
                 );
             }
+            if !state.bot_available() {
+                ui.label(
+                    RichText::new(texts.get("feedback_bot_fallback"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+            }
             if let Some(error) = &entry.thread_error {
                 ui.label(
                     RichText::new(format!("{} ({error})", texts.get("feedback_thread_error")))
@@ -1584,6 +1925,16 @@ fn detail_view(
                                     .size(FONT_SMALL)
                                     .color(theme.palette.text_muted),
                             );
+                            if message.own {
+                                badge(ui, theme, texts.get("feedback_message_own"), Tone::Accent);
+                            } else {
+                                badge(
+                                    ui,
+                                    theme,
+                                    texts.get("feedback_message_external"),
+                                    Tone::Neutral,
+                                );
+                            }
                         });
                         ui.label(
                             RichText::new(&message.content)
@@ -1729,6 +2080,43 @@ fn detail_view(
     }
 }
 
+fn tag_badge(ui: &mut egui::Ui, theme: &Theme, tag: &ForumTag, active: bool) {
+    let rgb = effective_tag_color(tag);
+    let color = egui::Color32::from_rgb(
+        ((rgb >> 16) & 0xff) as u8,
+        ((rgb >> 8) & 0xff) as u8,
+        (rgb & 0xff) as u8,
+    );
+    let fill = if active {
+        egui::Color32::from_rgba_unmultiplied(
+            ((rgb >> 16) & 0xff) as u8,
+            ((rgb >> 8) & 0xff) as u8,
+            (rgb & 0xff) as u8,
+            38,
+        )
+    } else {
+        theme.palette.surface_muted
+    };
+    let stroke = if active { color } else { theme.palette.border };
+    egui::Frame::none()
+        .fill(fill)
+        .stroke(egui::Stroke::new(1.0_f32, stroke))
+        .rounding(egui::Rounding::same(999.0))
+        .inner_margin(egui::Margin::symmetric(8.0, 3.0))
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(&tag.name)
+                    .size(FONT_SMALL)
+                    .family(crate::theme::semibold())
+                    .color(if active {
+                        color
+                    } else {
+                        theme.palette.text_muted
+                    }),
+            );
+        });
+}
+
 fn label(ui: &mut egui::Ui, theme: &Theme, text: &str) {
     ui.label(
         RichText::new(text)
@@ -1818,6 +2206,8 @@ mod tests {
             tag_id: kind.tag_id().to_string(),
             thread_id: None,
             message_id: None,
+            applied_tags: vec![kind.tag_id().to_string()],
+            available_tags: Vec::new(),
             pending_replies: Vec::new(),
             failed_replies: Vec::new(),
             messages: Vec::new(),
@@ -1948,8 +2338,10 @@ mod tests {
         assert_eq!(messages[0].author, "SOCDOF App");
         assert_eq!(messages[0].content, "Meine Nachricht");
         assert!(messages[0].bot);
+        assert!(messages[0].own);
         assert_eq!(messages[1].author, "StrudelTeam Helper");
         assert!(!messages[1].bot);
+        assert!(!messages[1].own);
         assert_eq!(
             format_message_time(&messages[1].timestamp),
             "2026-12-19 12:05"
@@ -2140,6 +2532,209 @@ mod tests {
         state.title = "Titel".to_string();
         assert!(!state.submit_form(1_000, Language::De));
         assert_eq!(state.form_error, Some("feedback_error_description"));
+    }
+
+    #[test]
+    fn bot_forum_payload_creates_a_forum_post_with_tag_and_the_same_embed() {
+        let entry = sample_entry(FeedbackKind::Bug);
+        let webhook = forum_payload(&entry);
+        let bot = bot_forum_payload(&entry);
+        assert!(json_field(&bot, "username").is_none());
+        assert_eq!(bot["name"], "[Bug] Kurzer Titel • SOCDOF");
+        assert_eq!(bot["applied_tags"][0], "1535711015902384269");
+        assert_eq!(bot["message"]["embeds"], webhook["embeds"]);
+        assert!(bot["message"]["allowed_mentions"]["parse"]
+            .as_array()
+            .expect("parse array")
+            .is_empty());
+        assert_eq!(
+            bot_forum_threads_url("1535709136363462757"),
+            "https://discord.com/api/v10/channels/1535709136363462757/threads?wait=true"
+        );
+
+        let created = serde_json::json!({
+            "id": "777000000000000001",
+            "type": 11,
+            "applied_tags": ["1535711015902384269"],
+            "message": { "id": "777000000000000001" }
+        });
+        let (thread_id, message_id) = parse_bot_forum_response(&created).expect("thread");
+        assert_eq!(thread_id, "777000000000000001");
+        assert_eq!(message_id.as_deref(), Some("777000000000000001"));
+        // Without the starter message object the forum thread id doubles as the message id.
+        let bare = serde_json::json!({ "id": "777000000000000002" });
+        let (thread_id, message_id) = parse_bot_forum_response(&bare).expect("thread");
+        assert_eq!(thread_id, "777000000000000002");
+        assert_eq!(message_id.as_deref(), Some("777000000000000002"));
+        assert!(parse_bot_forum_response(&serde_json::json!({})).is_err());
+    }
+
+    #[test]
+    fn bot_reply_payload_has_no_username_override() {
+        let payload = bot_reply_payload("  Hallo Team  ");
+        assert!(json_field(&payload, "username").is_none());
+        assert_eq!(payload["content"], "Hallo Team");
+        assert!(payload["allowed_mentions"]["parse"]
+            .as_array()
+            .expect("parse array")
+            .is_empty());
+        assert_eq!(
+            bot_thread_messages_url("42"),
+            "https://discord.com/api/v10/channels/42/messages?wait=true"
+        );
+    }
+
+    #[test]
+    fn tags_and_thread_info_are_read_from_fake_responses() {
+        let thread = serde_json::json!({
+            "id": "777",
+            "parent_id": "1535709136363462757",
+            "applied_tags": ["1535711015902384269", "999"]
+        });
+        let info = parse_thread_info(&thread).expect("thread info");
+        assert_eq!(
+            info.applied_tags,
+            vec!["1535711015902384269".to_string(), "999".to_string()]
+        );
+        assert_eq!(info.parent_id.as_deref(), Some("1535709136363462757"));
+        assert!(parse_thread_info(&serde_json::json!([])).is_err());
+
+        let channel = serde_json::json!({
+            "id": "1535709136363462757",
+            "available_tags": [
+                { "id": "1535711015902384269", "name": "Prüfung ausstehend", "moderated": false },
+                { "id": "1583819169386991848", "name": "SOCDOF", "moderated": false },
+                { "id": "999", "name": "Neu in Discord", "moderated": false, "color": 11184810 }
+            ]
+        });
+        let tags = parse_forum_channel_tags(&channel).expect("tags");
+        assert_eq!(tags.len(), 3);
+        assert_eq!(tags[0].name, "Prüfung ausstehend");
+        assert_eq!(tags[0].color, None);
+        assert_eq!(tags[2].name, "Neu in Discord");
+        assert_eq!(tags[2].color, Some(0xaa_aa_aa));
+        assert_eq!(
+            bot_channel_url("1535709136363462757"),
+            "https://discord.com/api/v10/channels/1535709136363462757"
+        );
+        // A channel without tags yields an empty list, not an error.
+        assert!(parse_forum_channel_tags(&serde_json::json!({ "id": "1" }))
+            .expect("empty tags")
+            .is_empty());
+        assert!(parse_forum_channel_tags(&serde_json::json!("x")).is_err());
+
+        // New Discord tags need no code change: their name and colour come from the response.
+        let resolved = resolve_tag("999", &tags);
+        assert_eq!(resolved.name, "Neu in Discord");
+        assert_eq!(effective_tag_color(&resolved), 0xaa_aa_aa);
+        // Known default tags keep their fallback name and kind colour before any fetch.
+        let fallback = resolve_tag("1583819169386991848", &[]);
+        assert_eq!(fallback.name, "SOCDOF");
+        assert_eq!(
+            effective_tag_color(&fallback),
+            FeedbackKind::Feedback.embed_color()
+        );
+        let unknown = resolve_tag("123", &[]);
+        assert!(unknown.name.contains("123"));
+        assert!((0..=0xff_ffff).contains(&effective_tag_color(&unknown)));
+    }
+
+    #[test]
+    fn bot_post_reads_back_tags_and_replies_with_owner_flags() {
+        let mut state = configured_state();
+        state.set_bot_available(true);
+        state.set_configured(false, false, false);
+        state.title = "Forenpost".to_string();
+        state.description = "Text".to_string();
+        assert!(state.submit_form(1_000, Language::De));
+        let id = state.entries()[0].id.clone();
+        state.take_requests();
+        state.on_send_result(
+            &id,
+            SendOutcome::Sent {
+                thread_id: "777".to_string(),
+                message_id: Some("777".to_string()),
+            },
+            1_100,
+        );
+        // The bot path reads the created post back right after sending.
+        assert!(state.take_requests().iter().any(|request| matches!(
+            request,
+            FeedbackRequest::RefreshThread { entry_id } if entry_id == &id
+        )));
+
+        let messages = parse_thread_messages(&serde_json::json!([
+            {
+                "id": "777",
+                "content": "",
+                "author": { "id": "1", "username": "SOCDOF Bot", "bot": true },
+                "timestamp": "2026-12-19T12:00:00+00:00"
+            },
+            {
+                "id": "m2",
+                "content": "Wir prüfen das.",
+                "author": { "id": "7", "username": "helper", "bot": false },
+                "timestamp": "2026-12-19T12:05:00+00:00"
+            }
+        ]))
+        .expect("messages");
+        assert_eq!(messages.len(), 1);
+        assert!(!messages[0].own);
+
+        let snapshot = ThreadSnapshot {
+            messages,
+            applied_tags: vec!["1535711015902384269".to_string(), "999".to_string()],
+            available_tags: vec![
+                ForumTag {
+                    id: "1535711015902384269".to_string(),
+                    name: "Prüfung ausstehend".to_string(),
+                    color: None,
+                },
+                ForumTag {
+                    id: "999".to_string(),
+                    name: "Neu in Discord".to_string(),
+                    color: Some(0xaa_aa_aa),
+                },
+            ],
+        };
+        state.on_thread_result(&id, Ok(snapshot));
+        assert!(state.loading_thread.is_none());
+        let entry = state
+            .selected_entry()
+            .or_else(|| state.entries().first())
+            .unwrap();
+        let resolved = entry.resolved_tags();
+        let names: Vec<&str> = resolved.iter().map(|tag| tag.name.as_str()).collect();
+        assert_eq!(names, vec!["Prüfung ausstehend", "Neu in Discord"]);
+        assert_eq!(entry.messages.len(), 1);
+        assert_eq!(entry.messages[0].author, "helper");
+        assert!(!entry.messages[0].own);
+        assert!(entry.thread_error.is_none());
+    }
+
+    #[test]
+    fn missing_bot_token_only_disables_the_bot_path() {
+        let mut state = FeedbackState::new();
+        state.set_bot_available(false);
+        state.set_configured(true, false, false);
+        assert!(state.is_configured(FeedbackKind::Bug));
+        assert!(!state.is_configured(FeedbackKind::Feedback));
+        state.title = "Fallback".to_string();
+        state.description = "Text".to_string();
+        assert!(state.submit_form(1_000, Language::De));
+        let entry = &state.entries()[0];
+        assert_eq!(
+            entry.applied_tags,
+            vec![FeedbackKind::Bug.tag_id().to_string()]
+        );
+        assert!(!state.bot_available());
+
+        let mut bot = FeedbackState::new();
+        bot.set_bot_available(true);
+        bot.set_configured(false, false, false);
+        assert!(FeedbackKind::ALL
+            .iter()
+            .all(|kind| bot.is_configured(*kind)));
     }
 
     #[test]

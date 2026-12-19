@@ -910,3 +910,27 @@
 - [x] `.cloud-attachments/.gitignore` um `node_modules/` und `target/` ergänzt
 - [x] Gates: `cargo fmt --all -- --check`, Clippy Core/UI/CLI nativ und Web wasm `-D warnings`,
       `cargo test --all-targets` seriell, `trunk build --release`, Katalog 3.850 Keys
+
+## Runde 163 — Discord-Feedback über den Bot (2026-12-19)
+
+- [x] Nativer Versand über den Discord-Bot statt Webhook: `POST /channels/{channel_id}/threads?wait=true`
+      mit `name`, `applied_tags` (Standard-Tag je Typ, Kanal-/Tag-IDs unverändert) und `message.embeds`;
+      Embeds, Felder, Footer und Titel wie bisher (`bot_forum_payload`, `forum_payload` bleibt Rückfall).
+- [x] Antworten im Thread über `POST /channels/{thread_id}/messages` (`bot_reply_payload`).
+- [x] Zurücklesen mit dem Bot: Thread-ID, angewendete Tags (Name und Farbe), Kanal-Tags über
+      `GET /channels/{thread_id}` und `GET /channels/{parent_id}` (`available_tags`, neue Discord-Tags
+      ohne Code-Änderung) sowie Nachrichten über `GET /channels/{thread_id}/messages?limit=50`;
+      Detailansicht zeigt Tag-Chips, „Weitere Tags im Kanal“ und Antworten mit eigen/fremd;
+      „Aktualisieren“ lädt alles neu, nach dem Bot-Versand wird automatisch zurückgelesen.
+- [x] `SOCDOF_DISCORD_BOT_TOKEN` (nativ zur Laufzeit) bzw. GitHub-Secret `DISCORD_BOT_TOKEN`:
+      Workflow reicht es nur an die nativen Desktop-Schritte durch; fehlt der Token, bleibt der
+      Webhook-Rückfall aktiv und die App zeigt einen klaren Hinweis.
+- [x] Web-Bundle enthält nie den Bot-Token: `feedback_host.rs` liest keinen Token mehr, der
+      Web-Build-Step bekommt `DISCORD_BOT_TOKEN` nicht mehr; Browser nutzt die drei Webhooks als
+      Rückfall (Secrets bleiben) und zeigt den Hinweis, dass Tags/fremde Antworten nur nativ lesbar sind.
+- [x] Texte in de/en/fr/es (`feedback_bot_fallback`, `feedback_message_external`, `feedback_message_own`,
+      `feedback_tags_available`, `feedback_tags_empty`, `feedback_tags_title`; Katalog 3.856).
+- [x] Tests mit gefälschten JSON-Antworten (kein Netz): Bot-Post mit Tag, Reply-Payload, Tag- und
+      Thread-Info-Parser, Tag-Auflösung, eigen/fremd, Fehlertoken-Fall; Offline-Warteschlange grün.
+- [x] Gates: `cargo fmt --all -- --check`, Clippy nativ und wasm `-D warnings`,
+      `cargo test --all-targets -- --test-threads=1`, `trunk build --release`, `tsc --noEmit`.

@@ -1,10 +1,14 @@
 //! Native host of the Feedback & Bugs screen.
 //!
-//! The desktop keeps the entries in `feedback.json` inside the SOCDOF data folder, posts to the
-//! Discord webhooks through the system `curl` in a worker thread and reports the results back to
-//! [`FeedbackState`]. The webhook URLs are read from the runtime environment (`SOCDOF_DISCORD_
-//! WEBHOOK_BUG`, `_FEEDBACK`, `_IDEE`); the process arguments and the log stay free of them because
-//! `curl` reads the configuration (including the URL) from standard input.
+//! The desktop keeps the entries in `feedback.json` inside the SOCDOF data folder, talks to Discord
+//! through the system `curl` in a worker thread and reports the results back to [`FeedbackState`].
+//!
+//! With `SOCDOF_DISCORD_BOT_TOKEN` in the runtime environment the host uses the Discord bot API:
+//! it creates the forum post with its tag, posts replies into the thread and reads back applied
+//! tags, channel tags and thread messages. Without a token only the bot path is disabled; the host
+//! then falls back to the webhook URLs (`SOCDOF_DISCORD_WEBHOOK_BUG`, `_FEEDBACK`, `_IDEE`). Both
+//! secrets are read at runtime; process arguments and logs stay free of them because `curl` reads
+//! the configuration (including URL and auth header) from standard input.
 
 use std::collections::HashSet;
 use std::io::Write;
@@ -16,10 +20,13 @@ use egui::Context;
 use socdof_core::now_millis;
 
 use crate::feedback::{
-    channel_messages_url, forum_payload, json_field, parse_forum_post_response,
-    parse_message_response, parse_thread_messages, reply_payload, webhook_forum_url,
-    webhook_messages_url, webhook_thread_url, FeedbackConfig, FeedbackEntry, FeedbackKind,
-    FeedbackRequest, FeedbackState, FeedbackStatus, SendOutcome, ThreadMessage, WEBHOOK_USERNAME,
+    bot_channel_url, bot_forum_payload, bot_forum_threads_url, bot_reply_payload,
+    bot_thread_messages_url, channel_messages_url, forum_payload, json_field,
+    parse_bot_forum_response, parse_forum_channel_tags, parse_forum_post_response,
+    parse_message_response, parse_thread_info, parse_thread_messages, reply_payload,
+    webhook_forum_url, webhook_messages_url, webhook_thread_url, FeedbackConfig, FeedbackEntry,
+    FeedbackKind, FeedbackRequest, FeedbackState, FeedbackStatus, SendOutcome, ThreadMessage,
+    ThreadSnapshot, BOT_TOKEN_ENV, WEBHOOK_USERNAME,
 };
 
 /// File name of the local feedback store inside the data folder.
@@ -39,6 +46,10 @@ enum NativeEvent {
     Messages {
         entry_id: String,
         outcome: Result<Vec<ThreadMessage>, String>,
+    },
+    Thread {
+        entry_id: String,
+        outcome: Result<ThreadSnapshot, String>,
     },
 }
 
@@ -82,7 +93,7 @@ fn webhook_url(kind: FeedbackKind) -> Option<String> {
 
 /// Reads the optional Discord bot token from the runtime environment.
 fn bot_token() -> Option<String> {
-    let raw = std::env::var("SOCDOF_DISCORD_BOT_TOKEN").ok()?;
+    let raw = std::env::var(BOT_TOKEN_ENV).ok()?;
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
         None
@@ -91,8 +102,12 @@ fn bot_token() -> Option<String> {
     }
 }
 
-/// Applies the runtime configuration (webhook presence, version and OS) to the state.
+/// Applies the runtime configuration (bot token / webhook presence, version and OS) to the state.
+///
+/// A missing bot token only disables the bot path: sending falls back to the webhooks and the UI
+/// shows a clear hint.
 pub fn configure(state: &mut FeedbackState) {
+    state.set_bot_available(bot_token().is_some());
     state.set_configured(
         webhook_url(FeedbackKind::Bug).is_some(),
         webhook_url(FeedbackKind::Feedback).is_some(),
@@ -170,6 +185,10 @@ pub fn tick(ctx: &Context, state: &mut FeedbackState, host: &mut NativeFeedback)
                 host.in_flight.remove(&format!("thread:{entry_id}"));
                 state.on_messages_result(&entry_id, outcome);
             }
+            NativeEvent::Thread { entry_id, outcome } => {
+                host.in_flight.remove(&format!("thread:{entry_id}"));
+                state.on_thread_result(&entry_id, outcome);
+            }
         }
     }
     let entries: Vec<FeedbackEntry> = state.entries().to_vec();
@@ -211,25 +230,44 @@ fn start_send_entry(host: &mut NativeFeedback, state: &FeedbackState, id: &str) 
     let Some(entry) = state.entries().iter().find(|entry| entry.id == id).cloned() else {
         return;
     };
-    let Some(webhook) = webhook_url(entry.kind) else {
+    let token = bot_token();
+    let (url, body, auth) = if let Some(token) = &token {
+        (
+            bot_forum_threads_url(&entry.channel_id),
+            bot_forum_payload(&entry).to_string(),
+            Some(token.clone()),
+        )
+    } else if let Some(webhook) = webhook_url(entry.kind) {
+        (
+            webhook_forum_url(&webhook),
+            forum_payload(&entry).to_string(),
+            None,
+        )
+    } else {
         return;
     };
     if !host.in_flight.insert(format!("entry:{id}")) {
         return;
     }
-    let url = webhook_forum_url(&webhook);
-    let body = forum_payload(&entry).to_string();
     let sender = host.sender.clone();
     let entry_id = entry.id.clone();
+    let bot_path = auth.is_some();
     std::thread::spawn(move || {
-        let outcome = match curl_json("POST", &url, Some(&body), None) {
-            Ok(json) => match parse_forum_post_response(&json) {
-                Ok((thread_id, message_id)) => SendOutcome::Sent {
-                    thread_id,
-                    message_id,
-                },
-                Err(message) => SendOutcome::Failed(message),
-            },
+        let outcome = match curl_json("POST", &url, Some(&body), auth.as_deref()) {
+            Ok(json) => {
+                let parsed = if bot_path {
+                    parse_bot_forum_response(&json)
+                } else {
+                    parse_forum_post_response(&json)
+                };
+                match parsed {
+                    Ok((thread_id, message_id)) => SendOutcome::Sent {
+                        thread_id,
+                        message_id,
+                    },
+                    Err(message) => SendOutcome::Failed(message),
+                }
+            }
             Err(outcome) => outcome,
         };
         let _ = sender.send(NativeEvent::SendResult { entry_id, outcome });
@@ -248,10 +286,23 @@ fn start_send_reply(
     let Some(thread_id) = entry.thread_id.clone() else {
         return;
     };
-    let Some(webhook) = webhook_url(entry.kind) else {
+    let Some(reply) = state.pending_reply(entry_id, reply_id) else {
         return;
     };
-    let Some(reply) = state.pending_reply(entry_id, reply_id) else {
+    let token = bot_token();
+    let (url, body, auth) = if let Some(token) = &token {
+        (
+            bot_thread_messages_url(&thread_id),
+            bot_reply_payload(&reply.content).to_string(),
+            Some(token.clone()),
+        )
+    } else if let Some(webhook) = webhook_url(entry.kind) {
+        (
+            webhook_thread_url(&webhook, &thread_id),
+            reply_payload(&reply.content).to_string(),
+            None,
+        )
+    } else {
         return;
     };
     if !host
@@ -260,14 +311,12 @@ fn start_send_reply(
     {
         return;
     }
-    let url = webhook_thread_url(&webhook, &thread_id);
-    let body = reply_payload(&reply.content).to_string();
     let sender = host.sender.clone();
     let entry_id = entry_id.to_string();
     let reply_id = reply_id.to_string();
     let content = reply.content.clone();
     std::thread::spawn(move || {
-        let outcome = match curl_json("POST", &url, Some(&body), None) {
+        let outcome = match curl_json("POST", &url, Some(&body), auth.as_deref()) {
             Ok(json) => Ok(parse_message_response(&json).unwrap_or(ThreadMessage {
                 id: json_field(&json, "id")
                     .and_then(|value| value.as_str())
@@ -280,6 +329,7 @@ fn start_send_reply(
                     .unwrap_or_default()
                     .to_string(),
                 bot: true,
+                own: true,
             })),
             Err(SendOutcome::Offline) => Err(SendOutcome::Offline),
             Err(SendOutcome::Failed(message)) => Err(SendOutcome::Failed(message)),
@@ -300,31 +350,78 @@ fn start_refresh(host: &mut NativeFeedback, state: &FeedbackState, entry_id: &st
     let Some(thread_id) = entry.thread_id.clone() else {
         return;
     };
-    let Some(webhook) = webhook_url(entry.kind) else {
+    let token = bot_token();
+    let webhook = webhook_url(entry.kind);
+    if token.is_none() && webhook.is_none() {
+        // Missing bot token and no webhook fallback: show a load error instead of hanging.
+        state_error_event(
+            host,
+            entry_id,
+            "Kein Discord-Zugang eingerichtet".to_string(),
+        );
         return;
-    };
+    }
     if !host.in_flight.insert(format!("thread:{entry_id}")) {
         return;
     }
-    let token = bot_token();
-    let url = match token {
-        Some(_) => channel_messages_url(&thread_id),
-        None => webhook_messages_url(&webhook, &thread_id),
-    };
     let sender = host.sender.clone();
     let entry_id = entry_id.to_string();
+    let channel_id = entry.channel_id.clone();
     std::thread::spawn(move || {
-        let outcome = match curl_json("GET", &url, None, token.as_deref()) {
-            Ok(json) => parse_thread_messages(&json),
-            Err(SendOutcome::Failed(message)) if message == "HTTP 404" && token.is_none() => {
-                Ok(Vec::new())
-            }
-            Err(SendOutcome::Offline) => Err("Offline".to_string()),
-            Err(SendOutcome::Failed(message)) => Err(message),
-            Err(SendOutcome::Sent { .. }) => Err("Antwort".to_string()),
-        };
-        let _ = sender.send(NativeEvent::Messages { entry_id, outcome });
+        if let Some(token) = token {
+            // Bot path: thread info (applied tags, parent), channel tags and thread messages.
+            let outcome = (|| -> Result<ThreadSnapshot, String> {
+                let thread_json =
+                    curl_json("GET", &bot_channel_url(&thread_id), None, Some(&token))
+                        .map_err(curl_error_text)?;
+                let info = parse_thread_info(&thread_json)?;
+                let parent = info
+                    .parent_id
+                    .clone()
+                    .filter(|parent| !parent.is_empty())
+                    .unwrap_or_else(|| channel_id.clone());
+                let channel_json = curl_json("GET", &bot_channel_url(&parent), None, Some(&token))
+                    .map_err(curl_error_text)?;
+                let available_tags = parse_forum_channel_tags(&channel_json).unwrap_or_default();
+                let messages_json =
+                    curl_json("GET", &channel_messages_url(&thread_id), None, Some(&token))
+                        .map_err(curl_error_text)?;
+                let messages = parse_thread_messages(&messages_json)?;
+                Ok(ThreadSnapshot {
+                    messages,
+                    applied_tags: info.applied_tags,
+                    available_tags,
+                })
+            })();
+            let _ = sender.send(NativeEvent::Thread { entry_id, outcome });
+        } else {
+            let webhook = webhook.unwrap_or_default();
+            let url = webhook_messages_url(&webhook, &thread_id);
+            let outcome = match curl_json("GET", &url, None, None) {
+                Ok(json) => parse_thread_messages(&json),
+                Err(SendOutcome::Failed(message)) if message == "HTTP 404" => Ok(Vec::new()),
+                Err(outcome) => Err(curl_error_text(outcome)),
+            };
+            let _ = sender.send(NativeEvent::Messages { entry_id, outcome });
+        }
     });
+}
+
+/// Reports a thread load error through the normal event channel.
+fn state_error_event(host: &NativeFeedback, entry_id: &str, message: String) {
+    let _ = host.sender.send(NativeEvent::Messages {
+        entry_id: entry_id.to_string(),
+        outcome: Err(message),
+    });
+}
+
+/// Human readable, secret-free text of a failed curl call for thread errors.
+fn curl_error_text(outcome: SendOutcome) -> String {
+    match outcome {
+        SendOutcome::Offline => "Offline".to_string(),
+        SendOutcome::Failed(message) => message,
+        SendOutcome::Sent { .. } => "Antwort".to_string(),
+    }
 }
 
 /// Escapes a value for a quoted curl config line.

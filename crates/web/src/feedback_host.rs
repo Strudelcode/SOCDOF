@@ -6,6 +6,10 @@
 //! stored entries, in error messages or in logs. Errors only name the HTTP status or a generic
 //! reason.
 //!
+//! The web bundle never contains the Discord bot token: anything compiled into the wasm bundle can
+//! be read by every visitor. The browser therefore uses the webhooks as its only send path and
+//! cannot use the bot endpoints (forum tags and replies from others stay unreadable in the browser).
+//!
 //! The UI never awaits a request: [`FeedbackHost::tick`] drains the requests of the state, starts
 //! the asynchronous fetches, applies the finished results on a later frame and saves the entries
 //! when they changed. Every completion asks egui for a repaint, so a background answer is painted
@@ -16,10 +20,9 @@ use std::rc::Rc;
 
 use eframe::egui::Context;
 use socdof_ui::feedback::{
-    channel_messages_url, forum_payload, parse_forum_post_response, parse_message_response,
-    parse_thread_messages, reply_payload, webhook_messages_url, FeedbackConfig, FeedbackEntry,
-    FeedbackKind, FeedbackRequest, FeedbackState, FeedbackStatus, SendOutcome, ThreadMessage,
-    WEBHOOK_USERNAME,
+    forum_payload, parse_forum_post_response, parse_message_response, parse_thread_messages,
+    reply_payload, webhook_messages_url, FeedbackConfig, FeedbackEntry, FeedbackKind,
+    FeedbackRequest, FeedbackState, FeedbackStatus, SendOutcome, ThreadMessage, WEBHOOK_USERNAME,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -45,21 +48,6 @@ pub fn webhook_url(kind: FeedbackKind) -> Option<&'static str> {
         Some(trimmed)
     } else {
         None
-    }
-}
-
-/// Optional Discord bot token from the build-time environment.
-///
-/// Thread messages of a forum post can only be listed with a bot token; the webhook API has no
-/// list endpoint. Without a token the webhook endpoint is tried, and a missing route counts as an
-/// empty thread (the locally stored answers stay visible).
-pub fn bot_token() -> Option<&'static str> {
-    let raw = option_env!("SOCDOF_DISCORD_BOT_TOKEN")?;
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {
-        None
-    } else {
-        Some(trimmed)
     }
 }
 
@@ -315,6 +303,7 @@ impl FeedbackHost {
                             .unwrap_or_default()
                             .to_string(),
                         bot: true,
+                        own: true,
                     });
                     Ok(message)
                 }
@@ -345,20 +334,14 @@ impl FeedbackHost {
         if !self.claim(&key) {
             return;
         }
-        let token = bot_token();
-        let url = match token {
-            Some(_) => channel_messages_url(&thread_id),
-            None => webhook_messages_url(webhook, &thread_id),
-        };
+        let url = webhook_messages_url(webhook, &thread_id);
         let events = Rc::clone(&self.events);
         let repaint = ctx.clone();
         let entry_id = entry_id.to_string();
         spawn_local(async move {
-            let outcome = match get_json(&url, token).await {
+            let outcome = match get_json(&url).await {
                 Ok(json) => parse_thread_messages(&json),
-                Err(SendOutcome::Failed(message)) if message == "HTTP 404" && token.is_none() => {
-                    Ok(Vec::new())
-                }
+                Err(SendOutcome::Failed(message)) if message == "HTTP 404" => Ok(Vec::new()),
                 Err(SendOutcome::Offline) => Err("Offline".to_string()),
                 Err(SendOutcome::Failed(message)) => Err(message),
                 Err(SendOutcome::Sent { .. }) => Err("Antwort".to_string()),
@@ -382,28 +365,17 @@ impl FeedbackHost {
     }
 }
 
-/// Builds a JSON request init with the given method, optional body and optional bearer token.
-fn request_init(
-    method: &str,
-    body: Option<&str>,
-    auth: Option<&str>,
-) -> Result<RequestInit, SendOutcome> {
+/// Builds a JSON request init with the given method and optional body.
+fn request_init(method: &str, body: Option<&str>) -> Result<RequestInit, SendOutcome> {
     let options = RequestInit::new();
     options.set_method(method);
     options.set_mode(RequestMode::Cors);
-    if body.is_some() || auth.is_some() {
+    if let Some(body) = body {
         let headers = Headers::new().map_err(|_| SendOutcome::Offline)?;
-        if let Some(body) = body {
-            options.set_body(&JsValue::from_str(body));
-            headers
-                .set("Content-Type", "application/json")
-                .map_err(|_| SendOutcome::Offline)?;
-        }
-        if let Some(token) = auth {
-            headers
-                .set("Authorization", &format!("Bot {token}"))
-                .map_err(|_| SendOutcome::Offline)?;
-        }
+        options.set_body(&JsValue::from_str(body));
+        headers
+            .set("Content-Type", "application/json")
+            .map_err(|_| SendOutcome::Offline)?;
         options.set_headers(&headers);
     }
     Ok(options)
@@ -414,9 +386,8 @@ async fn send_json(
     method: &str,
     url: &str,
     body: Option<&str>,
-    auth: Option<&str>,
 ) -> Result<serde_json::Value, SendOutcome> {
-    let options = request_init(method, body, auth)?;
+    let options = request_init(method, body)?;
     let request =
         Request::new_with_str_and_init(url, &options).map_err(|_| SendOutcome::Offline)?;
     let window = web_sys::window().ok_or(SendOutcome::Offline)?;
@@ -441,9 +412,9 @@ async fn send_json(
 }
 
 async fn post_json(url: &str, body: &str) -> Result<serde_json::Value, SendOutcome> {
-    send_json("POST", url, Some(body), None).await
+    send_json("POST", url, Some(body)).await
 }
 
-async fn get_json(url: &str, token: Option<&str>) -> Result<serde_json::Value, SendOutcome> {
-    send_json("GET", url, None, token).await
+async fn get_json(url: &str) -> Result<serde_json::Value, SendOutcome> {
+    send_json("GET", url, None).await
 }
