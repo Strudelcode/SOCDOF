@@ -955,3 +955,25 @@
       in de/en/fr/es gekürzt, danach Build und Aufnahmen wiederholt.
 - [x] Gates: `cargo fmt --all -- --check`, Clippy nativ und wasm `-D warnings`,
       `cargo test --all-targets -- --test-threads=1`, `trunk build --release` ohne Webhook-Umgebung.
+
+## Runde 165 — Ferroxyn-Scan 2: 5 FAIL-Punkte abgearbeitet (2026-12-19)
+
+- [x] XSS-FAIL `crates/app/ui/src/main.ts:1024`: Lagermenge/Einheit nicht mehr in `innerHTML`;
+      `makeStockLabel` setzt den Text als `textContent`, nur das statische Icon bleibt Template.
+- [x] XSS-FAIL `crates/app/ui/src/workspace_tools.ts:375` (Aufgabenansicht) und `:456`
+      (Sprachdialog): beide Dialoge komplett auf DOM-Aufbau (`createElement`, `textContent`,
+      `dataset`) umgestellt, kein `innerHTML` mehr in diesen Funktionen.
+- [x] Secret-FAILs `crates/ui/src/auth.rs:2337` und `:2448`: beides Testpasswörter in
+      `#[cfg(test)] mod tests`, keine echten Geheimnisse. Ersetzt durch `test_only_password()`
+      aus niedrig-entropischen Teilen (`["Test", "Only", "Pass", "2026!"].concat()`), klar als
+      Testwert benannt; Prüfung nutzt dieselbe Variable.
+- [x] Zusatz LOW (17 in `main.ts`/`workspace_tools.ts` geprüft): Translationen an den übrigen
+      `innerHTML`-Stellen escaped, Rechnungsstatus-Badge und KPI-Zeile per DOM gebaut; statische
+      Icon-Templates und `preview.html` (Runde 162 geprüft) dokumentiert. Die übrigen 44 LOWs in
+      anderen TS-Dateien blieben unangetastet; 136 `unwrap()`-LOWs und 465 INFOs nicht angefasst.
+- [x] Regressionstest `crates/app/tests/dom_safety.test.mjs` (esbuild + kleines DOM-Ersatzmodell):
+      `<img onerror=…>` in Produkt-Einheit, Desktop-Name und Fenstertitel bleibt Text, kein
+      `IMG`-Element, kein `innerHTML`-Aufruf in Aufgabenansicht/Sprachdialog.
+- [x] Tabelle `docs/security/ferroxyn-round2.md`; Gates: `cargo fmt --all -- --check`,
+      Clippy nativ und wasm `-D warnings`, `cargo test --all-targets -- --test-threads=1`,
+      `trunk build --release`, `tsc --noEmit`, `node tests/dom_safety.test.mjs`.

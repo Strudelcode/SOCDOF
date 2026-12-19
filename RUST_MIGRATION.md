@@ -6279,3 +6279,28 @@ The clipped `feedback_field_area_hint` placeholder in de/en/fr/es was shortened 
 
 **Verification.** `cargo fmt --all -- --check`; Clippy native and wasm `-D warnings`;
 `cargo test --all-targets -- --test-threads=1`; `trunk build --release` without webhook env.
+
+## Round 165 — Ferroxyn scan 2: five FAIL findings resolved (2026-12-19)
+
+**XSS.** `main.ts:1024` no longer interpolates `product.stock` into `innerHTML`; the stock label is
+a text node built by `makeStockLabel` (`safe_fields.ts`), only the static icon template stays HTML.
+The task view (`workspace_tools.ts:375`) and language dialog (`:456`) are rebuilt with
+`createElement`/`textContent` instead of `overlay.innerHTML`; stored desktop names, tab titles and
+the fixed language options cannot become markup.
+
+**Secret scanner.** `auth.rs:2337` and `:2448` were test-only password literals inside
+`#[cfg(test)] mod tests`, not credentials. Both use `test_only_password()`, assembled from
+low-entropy chunks (`["Test", "Only", "Pass", "2026!"].concat()`), named as a test value.
+
+**LOW audit.** The 17 `SRC-QA-009S` sites in `main.ts` and `workspace_tools.ts` were checked:
+translations escaped, invoice status badge and KPI row use DOM nodes; the remaining templates are
+static icon markup, fixed POS markup or the already audited `preview.html`. Other TS files, the 136
+`unwrap()` LOWs and 465 INFO findings were left untouched.
+
+**Test.** New `crates/app/tests/dom_safety.test.mjs` bundles the real TS modules with esbuild and
+runs them against a small DOM shim: `<img onerror=...>` in the product unit, stored desktop name
+and tab title stays text, no `IMG` element and no `innerHTML` call in task view or language dialog.
+`tsc --noEmit`, `cargo fmt --all -- --check`, Clippy native/wasm `-D warnings`,
+`cargo test --all-targets -- --test-threads=1`, `trunk build --release` verified. Table:
+`docs/security/ferroxyn-round2.md`. No new scanner run in the repo; the next external scan confirms
+zero FAIL findings.

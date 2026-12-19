@@ -28,6 +28,7 @@ import { renderLauncher } from "./appstore";
 import { applyTranslations, detectLanguage, format, translate, type TranslationKey } from "./i18n";
 import { initExternalAssets, loadExternalAssets } from "./external_assets";
 import { confirmDialog } from "./dialogs";
+import { makeStockLabel } from "./safe_fields";
 import { PARITY_TEXT } from "./parity_text";
 import { parseFatturaPa } from "./fattura_import";
 
@@ -822,8 +823,8 @@ function renderContacts(contacts: Contact[]): void {
     const empty = makeElement("div", "contacts-empty-state");
     empty.innerHTML = `
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-      <p>${pageText.contactsEmpty}</p>
-      <button type="button">${pageText.contactsCreateFirst}</button>`;
+      <p>${escapeHtml(pageText.contactsEmpty)}</p>
+      <button type="button">${escapeHtml(pageText.contactsCreateFirst)}</button>`;
     empty.querySelector("button")?.addEventListener("click", () => openContactDialog());
     contactsList.appendChild(empty);
     return;
@@ -960,7 +961,7 @@ function renderProductPills(products: Product[]): void {
   const lowPill = makeElement("button", "products-pill products-pill-low", "");
   lowPill.type = "button";
   lowPill.setAttribute("role", "tab");
-  lowPill.innerHTML = `${productIcon("alert")}<span>${translate(language, "productsLowStockPill")} (${lowCount})</span>`;
+  lowPill.innerHTML = `${productIcon("alert")}<span>${escapeHtml(translate(language, "productsLowStockPill"))} (${lowCount})</span>`;
   if (productFilter === "__low_stock__") {
     lowPill.classList.add("is-active");
     lowPill.setAttribute("aria-selected", "true");
@@ -1021,7 +1022,10 @@ function renderProductRow(product: Product): HTMLTableRowElement {
   const stockStack = makeElement("div", "products-stock-stack");
   const stockPill = makeElement("span", low ? "products-stock is-low" : "products-stock", "");
   if (low) {
-    stockPill.innerHTML = `${productIcon("alert")}<span>${product.stock} ${escapeHtml(product.unit || "Stk.")}</span>`;
+    // Only the static icon template goes through innerHTML; stock and unit are text nodes so a
+    // unit such as `<img onerror=...>` can never become markup.
+    stockPill.innerHTML = productIcon("alert");
+    stockPill.appendChild(makeStockLabel(product.stock, product.unit || "Stk."));
   } else {
     stockPill.textContent = `${product.stock} ${product.unit || "Stk."}`;
   }
@@ -1041,13 +1045,13 @@ function renderProductRow(product: Product): HTMLTableRowElement {
   if (low) {
     const reorder = makeElement("button", "products-row-reorder", "");
     reorder.type = "button";
-    reorder.innerHTML = `${productIcon("cart")}<span>${translate(language, "reorderButton")}</span>`;
+    reorder.innerHTML = `${productIcon("cart")}<span>${escapeHtml(translate(language, "reorderButton"))}</span>`;
     reorder.addEventListener("click", () => void openReorderDialog());
     actions.appendChild(reorder);
   }
   const book = makeElement("button", "products-row-book", "");
   book.type = "button";
-  book.innerHTML = `${productIcon("arrowDown")}<span>${translate(language, "productsBookStock")}</span>`;
+  book.innerHTML = `${productIcon("arrowDown")}<span>${escapeHtml(translate(language, "productsBookStock"))}</span>`;
   book.addEventListener("click", () => openProductDialog(product));
   actions.appendChild(book);
   const iconActions: Array<[keyof typeof PRODUCT_ICONS, string, string, () => void]> = [
@@ -1382,12 +1386,12 @@ async function loadPos(): Promise<void> {
     const sum = totals();
     const dialog = byId<HTMLDialogElement>("pos-payment-dialog");
     selectedCash = Math.ceil(sum.gross / 100) * 100;
-    dialog.innerHTML = `<form method="dialog" class="pos-payment"><header><h2>${posT("posPaymentTitle")}</h2><button value="cancel" class="icon-button">×</button></header><div class="pos-payment-total"><small>${posT("posAmount")}</small><strong>${posMoney(sum.gross)}</strong></div><div class="pos-payment-methods"><button type="button" data-method="cash">${posT("posCash")}</button><button type="button" data-method="card">${posT("posCard")}</button><button type="button" data-method="nfc">${posT("posNfc")}</button></div><label class="field pos-cash-field"><span>${posT("posCashReceived")}</span><input id="pos-cash-dialog" type="number" min="0" step="0.01" value="${(selectedCash / 100).toFixed(2)}"></label><p class="pos-change"></p><div class="dialog-actions"><button value="cancel" class="secondary">${posT("posClose")}</button><button id="pos-complete" value="default" class="primary">${posT("posComplete")}</button></div></form>`;
+    dialog.innerHTML = `<form method="dialog" class="pos-payment"><header><h2>${escapeHtml(posT("posPaymentTitle"))}</h2><button value="cancel" class="icon-button">×</button></header><div class="pos-payment-total"><small>${escapeHtml(posT("posAmount"))}</small><strong>${posMoney(sum.gross)}</strong></div><div class="pos-payment-methods"><button type="button" data-method="cash">${escapeHtml(posT("posCash"))}</button><button type="button" data-method="card">${escapeHtml(posT("posCard"))}</button><button type="button" data-method="nfc">${escapeHtml(posT("posNfc"))}</button></div><label class="field pos-cash-field"><span>${escapeHtml(posT("posCashReceived"))}</span><input id="pos-cash-dialog" type="number" min="0" step="0.01" value="${(selectedCash / 100).toFixed(2)}"></label><p class="pos-change"></p><div class="dialog-actions"><button value="cancel" class="secondary">${escapeHtml(posT("posClose"))}</button><button id="pos-complete" value="default" class="primary">${escapeHtml(posT("posComplete"))}</button></div></form>`;
     const change = dialog.querySelector<HTMLElement>(".pos-change")!;
     const cashInput = dialog.querySelector<HTMLInputElement>("#pos-cash-dialog")!;
     const updatePayment = (): void => {
       const cash = Math.round(Number(cashInput.value || 0) * 100);
-      change.textContent = `${posT("posChange")}: ${posMoney(Math.max(0, cash - sum.gross))}`;
+      change.textContent = `${escapeHtml(posT("posChange"))}: ${posMoney(Math.max(0, cash - sum.gross))}`;
       dialog.querySelector(".pos-cash-field")?.toggleAttribute("hidden", paymentMethod !== "cash");
     };
     for (const button of dialog.querySelectorAll<HTMLButtonElement>("[data-method]")) {
@@ -1441,10 +1445,10 @@ async function loadPos(): Promise<void> {
 
   function openReceipt(receipt: PosView): void {
     const dialog = byId<HTMLDialogElement>("pos-receipt-dialog");
-    const companyLines = [company.name, company.street, company.zip_city, company.tax_id ? `${posT("posTaxId")}: ${company.tax_id}` : ""].filter((line): line is string => Boolean(line)).map((line) => escapeHtml(line));
+    const companyLines = [company.name, company.street, company.zip_city, company.tax_id ? `${escapeHtml(posT("posTaxId"))}: ${company.tax_id}` : ""].filter((line): line is string => Boolean(line)).map((line) => escapeHtml(line));
     const payment = receipt.payment_method === "nfc" ? posT("posNfc") : receipt.payment_method === "card" ? posT("posCard") : posT("posCash");
-    const tendered = receipt.cash_given_cents === null ? "" : `<div><span>${posT("posCashReceived")}</span><strong>${posMoney(receipt.cash_given_cents)}</strong></div><div><span>${posT("posChange")}</span><strong>${posMoney(receipt.change_cents ?? 0)}</strong></div>`;
-    dialog.innerHTML = `<div class="pos-receipt"><header><h2>${escapeHtml(company.name || posT("posTitle"))}</h2>${companyLines.slice(1).map((line) => `<small>${line}</small>`).join("<br>")}<small>${posT("posReceiptNumber")}: ${escapeHtml(receipt.receipt_number ?? "")} · ${new Date(receipt.paid_at).toLocaleTimeString(language)}</small></header><div class="pos-receipt-lines"></div><div class="pos-receipt-total"><span>${posT("posTotal")}</span><strong>${posMoney(receipt.gross_cents)}</strong></div><div class="pos-receipt-meta"><div><span>${posT("posPayment")}</span><strong>${payment}</strong></div>${tendered}</div><div class="dialog-actions"><button id="pos-print" class="primary">${posT("posPrint")}</button><button id="pos-receipt-close" class="secondary">${posT("posClose")}</button></div></div>`;
+    const tendered = receipt.cash_given_cents === null ? "" : `<div><span>${escapeHtml(posT("posCashReceived"))}</span><strong>${posMoney(receipt.cash_given_cents)}</strong></div><div><span>${escapeHtml(posT("posChange"))}</span><strong>${posMoney(receipt.change_cents ?? 0)}</strong></div>`;
+    dialog.innerHTML = `<div class="pos-receipt"><header><h2>${escapeHtml(company.name || posT("posTitle"))}</h2>${companyLines.slice(1).map((line) => `<small>${line}</small>`).join("<br>")}<small>${escapeHtml(posT("posReceiptNumber"))}: ${escapeHtml(receipt.receipt_number ?? "")} · ${new Date(receipt.paid_at).toLocaleTimeString(language)}</small></header><div class="pos-receipt-lines"></div><div class="pos-receipt-total"><span>${escapeHtml(posT("posTotal"))}</span><strong>${posMoney(receipt.gross_cents)}</strong></div><div class="pos-receipt-meta"><div><span>${escapeHtml(posT("posPayment"))}</span><strong>${escapeHtml(payment)}</strong></div>${tendered}</div><div class="dialog-actions"><button id="pos-print" class="primary">${escapeHtml(posT("posPrint"))}</button><button id="pos-receipt-close" class="secondary">${escapeHtml(posT("posClose"))}</button></div></div>`;
     const lines = dialog.querySelector<HTMLElement>(".pos-receipt-lines")!;
     for (const line of receipt.lines) {
       const row = document.createElement("div");
@@ -5637,11 +5641,6 @@ function invoiceStatusText(status: string): string {
   return translate(language, "invoiceStatusSent");
 }
 
-function invoiceStatusBadge(status: string): string {
-  const bucket = invoiceBucket(status);
-  return `<span class="invoice-status invoice-status-${bucket}">${invoiceStatusText(status)}</span>`;
-}
-
 function visibleInvoices(): InvoiceView[] {
   const bucket = (invoiceStatusFilter.value || "all") as "all" | "draft" | "sent" | "paid";
   const query = invoiceSearch.value.trim().toLowerCase();
@@ -5729,7 +5728,7 @@ function renderInvoices(): void {
 
     const status = document.createElement("td");
     status.className = "center";
-    status.innerHTML = invoiceStatusBadge(invoice.status);
+    status.replaceChildren(makeElement("span", `invoice-status invoice-status-${invoiceBucket(invoice.status)}`, invoiceStatusText(invoice.status)));
     row.appendChild(status);
 
     const total = document.createElement("td");

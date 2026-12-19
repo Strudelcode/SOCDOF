@@ -327,10 +327,22 @@ export function openWidgets(): void {
     .then((payload) => {
       const target = overlay.querySelector("[data-widget-kpis]");
       if (target) {
-        target.innerHTML = `<div><span>${escapeHtml(t("dashboardRevenue"))}</span><strong>${moneyFormat.format(payload.summary.gross / 100)}</strong></div>` +
-          `<div><span>${escapeHtml(t("dashboardOpen"))}</span><strong>${moneyFormat.format(payload.summary.open / 100)}</strong></div>` +
-          `<div><span>${escapeHtml(t("dashboardContacts"))}</span><strong>${numberFormat.format(payload.summary.contacts)}</strong></div>` +
-          `<div><span>${escapeHtml(t("dashboardProducts"))}</span><strong>${numberFormat.format(payload.summary.products)}</strong></div>`;
+        target.replaceChildren();
+        const rows: Array<[TranslationKey, string]> = [
+          ["dashboardRevenue", moneyFormat.format(payload.summary.gross / 100)],
+          ["dashboardOpen", moneyFormat.format(payload.summary.open / 100)],
+          ["dashboardContacts", numberFormat.format(payload.summary.contacts)],
+          ["dashboardProducts", numberFormat.format(payload.summary.products)],
+        ];
+        for (const [key, value] of rows) {
+          const row = document.createElement("div");
+          const label = document.createElement("span");
+          label.textContent = t(key);
+          const strong = document.createElement("strong");
+          strong.textContent = value;
+          row.append(label, strong);
+          target.appendChild(row);
+        }
       }
     })
     .catch((error) => {
@@ -372,71 +384,115 @@ export function openTaskView(): void {
     .filter((entry) => entry.id);
 
   const render = () => {
-    overlay.innerHTML = `
-      <section class="tool-window taskview-window" role="dialog" aria-modal="true" aria-label="${escapeHtml(t("taskviewTitle"))}">
-        <header class="tool-head">
-          <div><p class="eyebrow">${escapeHtml(t("taskviewEyebrow"))}</p><h2>${escapeHtml(t("taskviewTitle"))}</h2><p class="hint">${escapeHtml(t("taskviewHint"))}</p></div>
-          <button type="button" class="icon-button" data-taskview-close aria-label="${escapeHtml(t("close"))}">×</button>
-        </header>
-        <div class="desktop-strip">
-          ${desktops
-            .map(
-              (desktop) => `<button type="button" class="desktop-card ${desktop.id === active ? "is-active" : ""}" data-desktop="${escapeHtml(desktop.id)}">
-                <span class="desktop-preview">${escapeHtml(String(desktop.name.charAt(0)))}</span>
-                <strong>${escapeHtml(desktop.name)}</strong>
-                ${desktops.length > 1 ? `<span class="desktop-remove" data-desktop-remove="${escapeHtml(desktop.id)}">×</span>` : ""}
-              </button>`,
-            )
-            .join("")}
-          <button type="button" class="desktop-card desktop-add" data-desktop-add><span class="desktop-preview">+</span><strong>${escapeHtml(t("taskviewNewDesktop"))}</strong></button>
-        </div>
-        <div class="task-window-grid">
-          ${windows
-            .map(
-              (window) => `<button type="button" class="task-window-card" data-task-window="${escapeHtml(window.id)}">
-                <span class="task-window-icon">${escapeHtml(window.title.charAt(0))}</span>
-                <strong>${escapeHtml(window.title)}</strong>
-                <small>${escapeHtml(t("taskviewOpenWindow"))}</small>
-              </button>`,
-            )
-            .join("")}
-        </div>
-      </section>`;
+    overlay.replaceChildren();
+    const section = document.createElement("section");
+    section.className = "tool-window taskview-window";
+    section.setAttribute("role", "dialog");
+    section.setAttribute("aria-modal", "true");
+    section.setAttribute("aria-label", t("taskviewTitle"));
 
-    overlay.querySelector("[data-taskview-close]")?.addEventListener("click", () => hide(overlay));
-    for (const card of overlay.querySelectorAll<HTMLButtonElement>("[data-desktop]")) {
+    const header = document.createElement("header");
+    header.className = "tool-head";
+    const heading = document.createElement("div");
+    const eyebrow = document.createElement("p");
+    eyebrow.className = "eyebrow";
+    eyebrow.textContent = t("taskviewEyebrow");
+    const title = document.createElement("h2");
+    title.textContent = t("taskviewTitle");
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = t("taskviewHint");
+    heading.append(eyebrow, title, hint);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "icon-button";
+    close.dataset.taskviewClose = "";
+    close.setAttribute("aria-label", t("close"));
+    close.textContent = "×";
+    close.addEventListener("click", () => hide(overlay));
+    header.append(heading, close);
+    section.appendChild(header);
+
+    const strip = document.createElement("div");
+    strip.className = "desktop-strip";
+    for (const desktop of desktops) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = `desktop-card ${desktop.id === active ? "is-active" : ""}`;
+      card.dataset.desktop = desktop.id;
+      const preview = document.createElement("span");
+      preview.className = "desktop-preview";
+      preview.textContent = String(desktop.name.charAt(0));
+      const name = document.createElement("strong");
+      name.textContent = desktop.name;
+      card.append(preview, name);
+      if (desktops.length > 1) {
+        const remove = document.createElement("span");
+        remove.className = "desktop-remove";
+        remove.dataset.desktopRemove = desktop.id;
+        remove.textContent = "×";
+        remove.addEventListener("click", (event) => {
+          event.stopPropagation();
+          const index = desktops.findIndex((entry) => entry.id === desktop.id);
+          if (index >= 0) desktops.splice(index, 1);
+          if (active === desktop.id) active = desktops[0]?.id ?? "desktop-1";
+          localStorage.setItem(DESKTOPS_KEY, JSON.stringify(desktops));
+          render();
+        });
+        card.appendChild(remove);
+      }
       card.addEventListener("click", (event) => {
         if ((event.target as HTMLElement).dataset.desktopRemove) return;
-        active = card.dataset.desktop ?? active;
+        active = desktop.id;
         localStorage.setItem("socdof.desktop.active", active);
         render();
       });
+      strip.appendChild(card);
     }
-    for (const remove of overlay.querySelectorAll<HTMLElement>("[data-desktop-remove]")) {
-      remove.addEventListener("click", (event) => {
-        event.stopPropagation();
-        const id = remove.dataset.desktopRemove;
-        const index = desktops.findIndex((desktop) => desktop.id === id);
-        if (index >= 0) desktops.splice(index, 1);
-        if (active === id) active = desktops[0]?.id ?? "desktop-1";
-        localStorage.setItem(DESKTOPS_KEY, JSON.stringify(desktops));
-        render();
-      });
-    }
-    overlay.querySelector("[data-desktop-add]")?.addEventListener("click", () => {
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "desktop-card desktop-add";
+    add.dataset.desktopAdd = "";
+    const plus = document.createElement("span");
+    plus.className = "desktop-preview";
+    plus.textContent = "+";
+    const addLabel = document.createElement("strong");
+    addLabel.textContent = t("taskviewNewDesktop");
+    add.append(plus, addLabel);
+    add.addEventListener("click", () => {
       desktops.push({ id: `desktop-${Date.now()}`, name: `${t("taskviewDesktop")} ${desktops.length + 1}` });
       localStorage.setItem(DESKTOPS_KEY, JSON.stringify(desktops));
       render();
     });
-    for (const card of overlay.querySelectorAll<HTMLButtonElement>("[data-task-window]")) {
+    strip.appendChild(add);
+    section.appendChild(strip);
+
+    const grid = document.createElement("div");
+    grid.className = "task-window-grid";
+    for (const entry of windows) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "task-window-card";
+      card.dataset.taskWindow = entry.id;
+      const icon = document.createElement("span");
+      icon.className = "task-window-icon";
+      icon.textContent = entry.title.charAt(0);
+      const name = document.createElement("strong");
+      name.textContent = entry.title;
+      const small = document.createElement("small");
+      small.textContent = t("taskviewOpenWindow");
+      card.append(icon, name, small);
       card.addEventListener("click", () => {
         hide(overlay);
-        document.querySelector<HTMLButtonElement>(`[data-view="${card.dataset.taskWindow}"]`)?.click();
+        document.querySelector<HTMLButtonElement>(`[data-view="${entry.id}"]`)?.click();
       });
+      grid.appendChild(card);
     }
-    overlay.addEventListener("click", (event) => {
-      if (event.target === overlay) hide(overlay);
-    });
+    section.appendChild(grid);
+    overlay.appendChild(section);
+  };
+  overlay.onclick = (event) => {
+    if (event.target === overlay) hide(overlay);
   };
   render();
   show(overlay);
@@ -447,38 +503,65 @@ export function openTaskView(): void {
 export function openLanguageModal(): void {
   const overlay = backdrop("language-overlay", "tool-overlay");
   const current = detectLanguage();
-  const options = [
+  const options: Array<[string, string, string]> = [
     ["de", "Deutsch", "Deutsch"],
     ["en", "English", "English"],
     ["fr", "Français", "Français"],
     ["es", "Español", "Español"],
   ];
-  overlay.innerHTML = `
-    <section class="tool-window language-window" role="dialog" aria-modal="true" aria-label="${escapeHtml(t("languageTitle"))}">
-      <header class="tool-head">
-        <div><p class="eyebrow">${escapeHtml(t("languageEyebrow"))}</p><h2>${escapeHtml(t("languageTitle"))}</h2><p class="hint">${escapeHtml(t("languageHint"))}</p></div>
-        <button type="button" class="icon-button" data-language-close aria-label="${escapeHtml(t("close"))}">×</button>
-      </header>
-      <div class="language-grid">
-        ${options
-          .map(
-            ([code, name, native]) => `<button type="button" class="language-card ${code === current ? "is-active" : ""}" data-language="${code}">
-              <span class="language-code">${code.toUpperCase()}</span><strong>${escapeHtml(native)}</strong><small>${escapeHtml(name)}</small>
-            </button>`,
-          )
-          .join("")}
-      </div>
-    </section>`;
-  overlay.querySelector("[data-language-close]")?.addEventListener("click", () => hide(overlay));
-  overlay.addEventListener("click", (event) => {
-    if (event.target === overlay) hide(overlay);
-  });
-  for (const button of overlay.querySelectorAll<HTMLButtonElement>("[data-language]")) {
+  overlay.replaceChildren();
+  const section = document.createElement("section");
+  section.className = "tool-window language-window";
+  section.setAttribute("role", "dialog");
+  section.setAttribute("aria-modal", "true");
+  section.setAttribute("aria-label", t("languageTitle"));
+  const header = document.createElement("header");
+  header.className = "tool-head";
+  const heading = document.createElement("div");
+  const eyebrow = document.createElement("p");
+  eyebrow.className = "eyebrow";
+  eyebrow.textContent = t("languageEyebrow");
+  const title = document.createElement("h2");
+  title.textContent = t("languageTitle");
+  const hint = document.createElement("p");
+  hint.className = "hint";
+  hint.textContent = t("languageHint");
+  heading.append(eyebrow, title, hint);
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "icon-button";
+  close.dataset.languageClose = "";
+  close.setAttribute("aria-label", t("close"));
+  close.textContent = "×";
+  close.addEventListener("click", () => hide(overlay));
+  header.append(heading, close);
+  section.appendChild(header);
+  const grid = document.createElement("div");
+  grid.className = "language-grid";
+  for (const [code, name, native] of options) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `language-card ${code === current ? "is-active" : ""}`;
+    button.dataset.language = code;
+    const label = document.createElement("span");
+    label.className = "language-code";
+    label.textContent = code.toUpperCase();
+    const nativeName = document.createElement("strong");
+    nativeName.textContent = native;
+    const translatedName = document.createElement("small");
+    translatedName.textContent = name;
+    button.append(label, nativeName, translatedName);
     button.addEventListener("click", () => {
-      localStorage.setItem("socdof.language", button.dataset.language ?? "de");
+      localStorage.setItem("socdof.language", code);
       window.location.reload();
     });
+    grid.appendChild(button);
   }
+  section.appendChild(grid);
+  overlay.appendChild(section);
+  overlay.onclick = (event) => {
+    if (event.target === overlay) hide(overlay);
+  };
   show(overlay);
 }
 
