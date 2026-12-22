@@ -1614,7 +1614,7 @@ fn warn_center(
                 Icon::Warning.draw(
                     ui.painter(),
                     Rect::from_center_size(tile.center(), Vec2::splat(19.0)),
-                    theme.palette.accent_on,
+                    crate::theme::contrast_text(theme.palette.warning),
                     1.8,
                 );
                 ui.add_space(10.0);

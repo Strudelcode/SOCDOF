@@ -466,79 +466,91 @@ fn create_dialog(
     // Dim the journal behind the form, like the other modals of the suite.
     crate::components::modal_scrim(ctx);
     let products = store.list_products().unwrap_or_default();
-    let mut open = state.create_open;
+    let open = state.create_open;
     let mut save = false;
-    egui::Window::new(texts.get("stock_journal_new_title"))
-        .id(egui::Id::new("stock-journal-create"))
-        .collapsible(false)
-        .resizable(true)
-        .open(&mut open)
+    egui::Area::new(egui::Id::new("stock-journal-create"))
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {
-            egui::ComboBox::from_id_source("stock-journal-product")
-                .selected_text(
-                    products
-                        .iter()
-                        .find(|p| Some(p.id) == state.draft.product_id)
-                        .map(|p| p.name.clone())
-                        .unwrap_or_else(|| texts.get("stock_journal_product").to_string()),
-                )
-                .show_ui(ui, |ui| {
-                    for product in &products {
-                        ui.selectable_value(
-                            &mut state.draft.product_id,
-                            Some(product.id),
-                            format!("{} · {}", product.name, product.sku),
+            egui::Frame::none()
+                .fill(theme.palette.surface)
+                .stroke(egui::Stroke::new(1.0_f32, theme.palette.border))
+                .rounding(egui::Rounding::same(crate::tokens::RADIUS_DIALOG))
+                .inner_margin(egui::Margin::same(crate::tokens::CARD_PADDING))
+                .show(ui, |ui| {
+                    ui.set_width((ctx.screen_rect().width() - 96.0).clamp(260.0, 440.0));
+                    ui.label(egui::RichText::new(texts.get("stock_journal_new_title")).strong());
+                    ui.add_space(8.0);
+                    egui::ComboBox::from_id_source("stock-journal-product")
+                        .selected_text(
+                            products
+                                .iter()
+                                .find(|p| Some(p.id) == state.draft.product_id)
+                                .map(|p| p.name.clone())
+                                .unwrap_or_else(|| texts.get("stock_journal_product").to_string()),
+                        )
+                        .show_ui(ui, |ui| {
+                            for product in &products {
+                                ui.selectable_value(
+                                    &mut state.draft.product_id,
+                                    Some(product.id),
+                                    format!("{} · {}", product.name, product.sku),
+                                );
+                            }
+                        });
+                    ui.horizontal(|ui| {
+                        ui.label(texts.get("stock_journal_quantity"));
+                        ui.add(
+                            TextEdit::singleline(&mut state.draft.quantity).desired_width(100.0),
                         );
-                    }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(texts.get("stock_journal_source"));
+                        location_combo(ui, "stock-journal-source", texts, &mut state.draft.source);
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(texts.get("stock_journal_destination"));
+                        location_combo(
+                            ui,
+                            "stock-journal-destination",
+                            texts,
+                            &mut state.draft.destination,
+                        );
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(texts.get("stock_journal_reference"));
+                        ui.add(
+                            TextEdit::singleline(&mut state.draft.reference).desired_width(220.0),
+                        );
+                    });
+                    ui.label(texts.get("stock_journal_notes"));
+                    ui.add(TextEdit::multiline(&mut state.draft.notes).desired_rows(2));
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if button(
+                            ui,
+                            theme,
+                            focus,
+                            texts.get("stock_journal_save"),
+                            ButtonVariant::Primary,
+                        )
+                        .activated
+                        {
+                            save = true;
+                        }
+                        if button(
+                            ui,
+                            theme,
+                            focus,
+                            texts.get("stock_journal_cancel"),
+                            ButtonVariant::Secondary,
+                        )
+                        .activated
+                        {
+                            state.create_open = false;
+                        }
+                    });
                 });
-            ui.horizontal(|ui| {
-                ui.label(texts.get("stock_journal_quantity"));
-                ui.add(TextEdit::singleline(&mut state.draft.quantity).desired_width(100.0));
-            });
-            ui.horizontal(|ui| {
-                ui.label(texts.get("stock_journal_source"));
-                location_combo(ui, "stock-journal-source", texts, &mut state.draft.source);
-            });
-            ui.horizontal(|ui| {
-                ui.label(texts.get("stock_journal_destination"));
-                location_combo(
-                    ui,
-                    "stock-journal-destination",
-                    texts,
-                    &mut state.draft.destination,
-                );
-            });
-            ui.horizontal(|ui| {
-                ui.label(texts.get("stock_journal_reference"));
-                ui.add(TextEdit::singleline(&mut state.draft.reference).desired_width(220.0));
-            });
-            ui.label(texts.get("stock_journal_notes"));
-            ui.add(TextEdit::multiline(&mut state.draft.notes).desired_rows(2));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("stock_journal_save"),
-                    ButtonVariant::Primary,
-                )
-                .activated
-                {
-                    save = true;
-                }
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("stock_journal_cancel"),
-                    ButtonVariant::Secondary,
-                )
-                .activated
-                {
-                    state.create_open = false;
-                }
-            });
         });
     state.create_open = open && state.create_open;
     if save {

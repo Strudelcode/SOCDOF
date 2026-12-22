@@ -105,8 +105,16 @@ pub fn button_with_id(
     let focused = focus.register(id);
     let (fill, stroke, text) = match variant {
         ButtonVariant::Primary => (theme.accent.base, Stroke::NONE, theme.palette.accent_on),
-        ButtonVariant::Danger => (theme.palette.danger, Stroke::NONE, theme.palette.accent_on),
-        ButtonVariant::Warning => (theme.palette.warning, Stroke::NONE, theme.palette.accent_on),
+        ButtonVariant::Danger => (
+            theme.palette.danger,
+            Stroke::NONE,
+            crate::theme::contrast_text(theme.palette.danger),
+        ),
+        ButtonVariant::Warning => (
+            theme.palette.warning,
+            Stroke::NONE,
+            crate::theme::contrast_text(theme.palette.warning),
+        ),
         ButtonVariant::Secondary => (
             theme.palette.surface,
             Stroke::new(1.0_f32, theme.palette.border),

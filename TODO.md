@@ -1023,3 +1023,24 @@
       Browser-Belege `r167-invoice-light`, `r167-editor-light/dark`, `r167-contact-light`,
       `r167-contact-editor-light`, `r167-browser-proof.md`; `docs/fuer-strudelgame-offen.md` um
       Schritt 9 ergänzt
+
+
+## Runde 168 — Dunkles Design, Kontraste und Tastaturdialoge (2026-12-22)
+
+- [x] Dialoge sichtbar über dem Modulfenster: App-Store-Detail, Flottenformulare (Fahrzeug, Fahrt,
+      Tankbeleg, Löschen) und Lagerjournal-Anlegen als `Order::Foreground`-Fläche mit Kartenrahmen
+      und Titel (`app_store.rs`, `fleet.rs`, `stock_moves.rs`)
+- [x] Fokusfalle und Escape: App-Store-Detail und Flottenformulare fangen Tab im Dialog, Escape
+      schließt und gibt den Fokus an den Auslöser zurück (`focus.open_overlay_for`/`collecting`/
+      `close_overlay`)
+- [x] Kontraste: `theme::contrast_text` wählt Weiß oder dunkle Tinte für Danger/Warning/Success,
+      aktive Restaurant-Chips, Koch-fertig-Haken, Dashboard-Warnkachel, Fenster-X und Chrome-Ziel;
+      helle Palette auf WCAG AA nachgezogen; Test `palette_text_and_status_colours_keep_wcag_aa_contrast`
+- [x] Browser-Belege hell/dunkel `r168-*` für Kontakt, Rechnung, Editor, Textwerk, Einstellungen,
+      App-Store-Dialog, Flotte (Fahrtenbuch, Fahrzeuge, Tankbelege, Formular), Restaurant
+      (Tische, Speisekarte, Verlauf), inklusive leerer Flottenlisten und leerer Speisekarte/Historie;
+      `r168-browser-proof.md`
+- [x] Handprüfung in `docs/fuer-strudelgame-offen.md` um Schritt 10 (Tastatur/Dunkelmodus am nativen
+      Fenster) ergänzt
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy UI/Core/CLI/App und Web wasm `-D warnings`,
+      `cargo test -p socdof-ui --lib` (599 grün), `trunk build --release`

@@ -1,6 +1,6 @@
 # Für Strudelgame offen — was nur du tun kannst
 
-Stand: 22. Dezember 2026, Runde 166. Alles, was ohne dich machbar war, ist im Repository auf
+Stand: 22. Dezember 2026, Runde 168. Alles, was ohne dich machbar war, ist im Repository auf
 `main` erledigt und lokal geprüft. Dieses Dokument listet die Handgriffe, die deinen Account, deinen
 Rechner oder dein GitHub brauchen. Jeder Schritt ist für Einsteiger beschrieben.
 
@@ -112,6 +112,16 @@ ersetzen.
    **Im Editor öffnen**: Erwartung: Entwurf „Kontakt <Name>“ mit Anschrift, E-Mail und Telefon.
    Die Texte stammen aus den Stammdaten; der Entwurf ist ungespeichert und wird erst mit
    **Speichern** im Editor als Dokument abgelegt.
+
+10. **Tastatur und Dunkelmodus an den Modulen:** Schalte auf Dunkel um und öffne nacheinander
+    **Flotte**, **Restaurant**, **App Store**, **Rechnungen** und **Kontakte**. Drücke in jeder
+    Ansicht mehrmals **Tab** und **Umschalt+Tab**: Der Fokusring bleibt sichtbar und wandert in
+    Lesereihenfolge durch die Bedienelemente. Öffne in der Flotte **Fahrzeug hinzufügen** und im
+    App Store eine Karte: Der Dialog liegt vollständig über dem Fenster; **Tab** bleibt im Dialog,
+    **Enter** oder **Leertaste** löst den markierten Knopf aus, **Escape** schließt den Dialog und
+    setzt den Fokus zurück auf den Auslöser. Prüfe im Dunkeln, dass gefüllte Knöpfe (rot „Löschen“,
+    gelb „Neues Gericht“, grün „Verfügbar“) und aktive Reiter klar lesbar sind. Im Browser sind
+    diese Wege mit `r168-*` belegt; offen bleibt die echte Tastatur am nativen Fenster.
 
 Wenn etwas nicht so aussieht oder sich nicht so anfühlt, mache ein Bildschirmfoto und beschreibe
 den Schritt; ich kann es dann nachstellen.

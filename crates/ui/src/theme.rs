@@ -189,10 +189,10 @@ impl Palette {
                 surface_muted: Color32::from_rgb(0xf1, 0xf5, 0xf9),
                 border: Color32::from_rgb(0xe2, 0xe8, 0xf0),
                 text: Color32::from_rgb(0x0f, 0x17, 0x2a),
-                text_muted: Color32::from_rgb(0x64, 0x74, 0x8b),
-                success: Color32::from_rgb(0x05, 0x96, 0x69),
-                warning: Color32::from_rgb(0xd9, 0x77, 0x06),
-                danger: Color32::from_rgb(0xe1, 0x1d, 0x48),
+                text_muted: Color32::from_rgb(0x5b, 0x6b, 0x80),
+                success: Color32::from_rgb(0x04, 0x78, 0x57),
+                warning: Color32::from_rgb(0xb4, 0x53, 0x09),
+                danger: Color32::from_rgb(0xbe, 0x12, 0x3c),
                 accent_on: Color32::WHITE,
             },
             Appearance::Dark => Self {
@@ -208,6 +208,40 @@ impl Palette {
                 accent_on: Color32::WHITE,
             },
         }
+    }
+}
+
+/// Relative luminance of a colour in the WCAG 2.1 sense.
+fn relative_luminance(color: Color32) -> f32 {
+    let channel = |value: u8| {
+        let value = f32::from(value) / 255.0;
+        if value <= 0.03928 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+}
+
+/// WCAG contrast ratio of two opaque colours.
+pub fn contrast_ratio(first: Color32, second: Color32) -> f32 {
+    let a = relative_luminance(first);
+    let b = relative_luminance(second);
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// Text colour with the higher contrast on a filled status chip or button.
+///
+/// The light danger and warning tones are dark enough for white text, while their dark-theme
+/// tones are bright semantic colours where white text dropped to a 2–3:1 contrast. Choosing the
+/// better of white and the dark body ink keeps every filled status control readable.
+pub fn contrast_text(background: Color32) -> Color32 {
+    let ink = Color32::from_rgb(0x0f, 0x17, 0x2a);
+    if contrast_ratio(background, Color32::WHITE) >= contrast_ratio(background, ink) {
+        Color32::WHITE
+    } else {
+        ink
     }
 }
 
@@ -588,6 +622,44 @@ mod tests {
         assert!((text_scale(&ctx) - 1.5).abs() < 0.001);
         apply_text_scale(&ctx, 1.0);
         assert!((text_scale(&ctx) - 1.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn palette_text_and_status_colours_keep_wcag_aa_contrast() {
+        for appearance in [Appearance::Light, Appearance::Dark] {
+            let palette = Palette::of(appearance);
+            for (name, colour) in [
+                ("text", palette.text),
+                ("text_muted", palette.text_muted),
+                ("success", palette.success),
+                ("warning", palette.warning),
+                ("danger", palette.danger),
+            ] {
+                for (surface_name, surface) in [
+                    ("background", palette.background),
+                    ("surface", palette.surface),
+                    ("surface_muted", palette.surface_muted),
+                ] {
+                    let ratio = contrast_ratio(colour, surface);
+                    assert!(
+                        ratio >= 4.5,
+                        "{appearance:?} {name} on {surface_name} has only {ratio:.2}:1"
+                    );
+                }
+            }
+            for status in [palette.success, palette.warning, palette.danger] {
+                let text = contrast_text(status);
+                let ratio = contrast_ratio(status, text);
+                assert!(
+                    ratio >= 4.5,
+                    "{appearance:?} filled status {status:?} text has only {ratio:.2}:1"
+                );
+            }
+            assert_eq!(
+                contrast_text(Color32::from_rgb(0x02, 0x06, 0x17)),
+                Color32::WHITE
+            );
+        }
     }
 
     #[test]

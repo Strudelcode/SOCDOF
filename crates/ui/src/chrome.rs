@@ -757,7 +757,7 @@ fn title_button(
         );
     }
     let target_color = if hover_fill.is_some() {
-        theme.palette.accent_on
+        crate::theme::contrast_text(target_fill)
     } else {
         theme.accent_text()
     };

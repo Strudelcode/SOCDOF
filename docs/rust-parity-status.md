@@ -20,6 +20,15 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 168 (2026-12-22).** Dunkles Design und Tastaturbedienung angeglichen: App-Store-Detail,
+> Flottenformulare und Lagerjournal-Dialog liegen jetzt als `Order::Foreground`-Fläche sichtbar über
+> dem Modulfenster, App Store und Flotte fangen den Tastaturfokus im Dialog und geben ihn nach
+> Escape an den Auslöser zurück. `theme::contrast_text` wählt Weiß oder dunkle Tinte für
+> Statusfüllungen (Danger/Warning/Success, aktive Chips, Icon-Kacheln); helle Palette auf WCAG AA
+> nachgezogen, Test `palette_text_and_status_colours_keep_wcag_aa_contrast`. Belege hell/dunkel
+> inklusive leerer Flotten- und Restaurantzustände: `r168-*`, `r168-browser-proof.md`.
+> Offene Handgriffe: `docs/fuer-strudelgame-offen.md` (Schritt 10).
+
 > **Runde 167 (2026-12-22).** Rechnung und Kontakt öffnen jetzt direkt einen Textentwurf im
 > Editor: „Im Editor öffnen“ im Rechnungsdetail übergibt Nummer, Kontakt, Daten, Positionen,
 > Summen und Notiz, im Kontaktdetail Anschrift, E-Mail, Telefon und Notizen. Dazu Konsistenz:

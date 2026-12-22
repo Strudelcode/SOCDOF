@@ -2127,7 +2127,7 @@ fn desktop_controls(
                     painter.rect(button, Rounding::ZERO, fill, Stroke::NONE);
                 }
                 let color = if close_hover {
-                    theme.palette.accent_on
+                    crate::theme::contrast_text(theme.palette.danger)
                 } else if hovered {
                     theme.palette.text
                 } else {

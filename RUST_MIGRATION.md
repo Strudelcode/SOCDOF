@@ -6357,3 +6357,31 @@ row wraps on narrow phone panels. Shared buttons, tabs, fields and icon buttons 
 `r167-editor-light`, `r167-editor-dark`, `r167-contact-light`, `r167-contact-editor-light` in
 `docs/artifacts/gui-parity/` and `r167-browser-proof.md`. User-only checks are in
 `docs/fuer-strudelgame-offen.md` (new step 9).
+
+
+## Runde 168 — Dunkles Design, Kontraste und Tastaturdialoge (2026-12-22)
+
+**Dark design and contrast.** `theme.rs` gained WCAG luminance helpers
+(`relative_luminance`, `contrast_ratio`, `contrast_text`): filled status colours now choose white or
+dark ink (#0f172a), whichever gives the higher ratio. Danger and warning buttons, the dashboard
+warning tile, the window close hover, the chrome target button and the restaurant active chips,
+add-button hover and kitchen-ready check all use it. The light palette moved to AA-compliant
+values (`text_muted #5b6b80`, `success #047857`, `warning #b45309`, `danger #be123c`); a new test
+pins text and status colours against background, surface and muted surface in both appearances.
+
+**Dialog layering and keyboard focus.** The App Store detail dialog, all four fleet dialogs
+(vehicle, trip, fuel, delete) and the stock journal create dialog were `egui::Window` calls at
+`Order::Middle`, behind the desktop module window at `Order::Foreground`, and were therefore
+invisible. They now render as foreground `Area`s with card frames and titles. App Store detail and
+fleet dialogs trap the keyboard focus while open (`focus.open_overlay_for` / `collecting` /
+`close_overlay`), Escape closes them and focus returns to the trigger; the App Store test
+`clicking_a_card_opens_the_detail_and_escape_closes_it` asserts the trap and its release.
+
+**Evidence.** Release browser captures light/dark for contact detail, invoice detail, editor,
+textwerk, settings, App Store detail dialog, fleet logbook/vehicles/fuel and form dialog,
+restaurant tables/menu/history, plus empty states for fleet lists, restaurant menu and restaurant
+history; keyboard focus and after-Escape screenshots. All files `r168-*` and
+`r168-browser-proof.md` in `docs/artifacts/gui-parity/`.
+
+**Gates.** `cargo fmt --all -- --check`, Clippy UI/Core/CLI/App and Web wasm `-D warnings`,
+`cargo test -p socdof-ui --lib`, `trunk build --release`.

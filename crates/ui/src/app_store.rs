@@ -393,6 +393,9 @@ pub fn app_store_window(
         // modal that keeps the store behind it.
         if state.detail.is_some() {
             state.detail = None;
+            if focus.overlay_key() == Some(egui::Id::new("socdof-app-store-detail")) {
+                focus.close_overlay();
+            }
         } else {
             state.back = true;
         }
@@ -887,6 +890,9 @@ fn detail_dialog(
         .cloned()
     else {
         state.detail = None;
+        if focus.overlay_key() == Some(egui::Id::new("socdof-app-store-detail")) {
+            focus.close_overlay();
+        }
         return;
     };
     modal_scrim(ctx);
@@ -898,303 +904,331 @@ fn detail_dialog(
     let mut toggle = false;
     let mut open = false;
     let chrome = app_chrome(module.module.as_str());
-    egui::Window::new(texts.get("app_store_title"))
-        .id(egui::Id::new("socdof-app-store-detail"))
-        .title_bar(false)
-        .collapsible(false)
-        .resizable(false)
+    let dialog_key = egui::Id::new("socdof-app-store-detail");
+    if focus.overlay_key() != Some(dialog_key) {
+        let return_to = focus
+            .focused()
+            .unwrap_or_else(|| egui::Id::new("socdof-app-store-list"));
+        focus.open_overlay_for(dialog_key, return_to);
+    }
+    focus.collecting(true);
+    egui::Area::new(dialog_key)
+        .order(egui::Order::Foreground)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-        .frame(
+        .show(ctx, |ui| {
             egui::Frame::none()
                 .fill(theme.palette.surface)
                 .stroke(egui::Stroke::new(1.0_f32, theme.palette.border))
-                .rounding(egui::Rounding::same(crate::tokens::RADIUS_CARD)),
-        )
-        .show(ctx, |ui| {
-            ui.set_width(width);
-            ui.set_max_width(width);
-            ui.spacing_mut().item_spacing.y = 0.0;
-            // Tinted header band, like `bg-slate-50 … border-b` of the reference.
-            let (band, _) = ui.allocate_exact_size(egui::vec2(width, 96.0), egui::Sense::hover());
-            ui.painter().rect_filled(
-                band,
-                egui::Rounding {
-                    nw: crate::tokens::RADIUS_CARD,
-                    sw: 0.0,
-                    ne: crate::tokens::RADIUS_CARD,
-                    se: 0.0,
-                },
-                theme.palette.surface_muted,
-            );
-            let mut head = ui.child_ui(
-                band.shrink2(egui::vec2(18.0, 16.0)),
-                egui::Layout::left_to_right(egui::Align::Center),
-            );
-            let (tile, _) = head.allocate_exact_size(egui::vec2(56.0, 56.0), egui::Sense::hover());
-            head.painter().rect(
-                tile,
-                egui::Rounding::same(14.0),
-                tint(chrome),
-                egui::Stroke::NONE,
-            );
-            chrome.icon.draw(
-                head.painter(),
-                egui::Rect::from_center_size(tile.center(), egui::Vec2::splat(28.0)),
-                egui::Color32::WHITE,
-                1.7,
-            );
-            head.add_space(14.0);
-            let text_width = (head.available_width() - 44.0).max(120.0);
-            head.allocate_ui_with_layout(
-                egui::vec2(text_width, 56.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    ui.set_max_width(text_width);
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(texts.get(module.name_key))
-                                    .size(18.0)
-                                    .strong(),
-                            )
-                            .truncate(true),
-                        );
-                        badge(
-                            ui,
-                            theme,
-                            texts.get(if module.active {
-                                "app_store_detail_active"
-                            } else {
-                                "app_store_detail_inactive"
-                            }),
-                            if module.active {
-                                Tone::Success
-                            } else {
-                                Tone::Neutral
-                            },
-                        );
-                    });
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(format!(
-                                "{} • Version {} • {}",
-                                module.author(),
-                                module.version,
-                                texts.get(module.category().label_key()).to_uppercase()
-                            ))
-                            .size(FONT_SMALL)
-                            .color(theme.palette.text_muted),
-                        )
-                        .truncate(true),
-                    );
-                },
-            );
-            head.allocate_ui_with_layout(
-                egui::vec2(40.0, 56.0),
-                egui::Layout::right_to_left(egui::Align::Min),
-                |ui| {
-                    if icon_button(
-                        ui,
-                        theme,
-                        focus,
-                        Icon::Close,
-                        texts.get("app_store_detail_close"),
-                    )
-                    .activated
-                    {
-                        close = true;
-                    }
-                },
-            );
-            egui::Frame::none()
-                .inner_margin(egui::Margin {
-                    left: 20.0,
-                    right: 20.0,
-                    top: 16.0,
-                    bottom: 16.0,
-                })
+                .rounding(egui::Rounding::same(crate::tokens::RADIUS_CARD))
                 .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    let heading = |ui: &mut egui::Ui, key: &str| {
-                        ui.label(
-                            RichText::new(texts.get(key))
-                                .size(11.0)
-                                .strong()
-                                .color(theme.palette.text_muted),
-                        );
-                    };
-                    egui::ScrollArea::vertical()
-                        .id_source("app-store-detail-body")
-                        .max_height(body_max_height)
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            heading(ui, "app_store_detail_description");
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new(texts.get(module.description_key)).size(FONT_SMALL),
-                            );
-                            if module.is_financial() {
-                                ui.add_space(12.0);
-                                egui::Frame::none()
-                                    .fill(theme.palette.surface_muted)
-                                    .stroke(egui::Stroke::new(1.0_f32, theme.palette.border))
-                                    .rounding(egui::Rounding::same(12.0))
-                                    .inner_margin(egui::Margin::same(12.0))
-                                    .show(ui, |ui| {
-                                        ui.set_width(ui.available_width());
-                                        ui.horizontal_wrapped(|ui| {
-                                            let (tile, _) = ui.allocate_exact_size(
-                                                egui::vec2(20.0, 20.0),
-                                                egui::Sense::hover(),
-                                            );
-                                            Icon::CreditCard.draw(
-                                                ui.painter(),
-                                                tile.shrink(2.0),
-                                                theme.accent.base,
-                                                1.7,
-                                            );
-                                            ui.add_space(6.0);
-                                            ui.label(
-                                                RichText::new(
-                                                    texts.get("app_store_detail_payment_title"),
-                                                )
-                                                .size(FONT_SMALL)
-                                                .strong(),
-                                            );
-                                            badge(
-                                                ui,
-                                                theme,
-                                                texts.get("app_store_detail_payment_badge"),
-                                                Tone::Accent,
-                                            );
-                                        });
-                                        ui.add_space(6.0);
-                                        ui.label(
-                                            RichText::new(
-                                                texts.get("app_store_detail_payment_body"),
-                                            )
-                                            .size(FONT_SMALL)
-                                            .color(theme.palette.text_muted),
-                                        );
-                                        ui.add_space(10.0);
-                                        ui.columns(2, |columns| {
-                                            payment_option(
-                                                &mut columns[0],
-                                                theme,
-                                                Icon::CreditCard,
-                                                texts.get("app_store_detail_card"),
-                                                texts.get("app_store_detail_card_state"),
-                                            );
-                                            payment_option(
-                                                &mut columns[1],
-                                                theme,
-                                                Icon::Bag,
-                                                texts.get("app_store_detail_cash"),
-                                                texts.get("app_store_detail_cash_state"),
-                                            );
-                                        });
-                                    });
-                            }
-                            ui.add_space(12.0);
-                            heading(ui, "app_store_detail_tags");
-                            ui.add_space(6.0);
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
-                                for key in module.tags() {
-                                    badge(ui, theme, texts.get(key), Tone::Neutral);
-                                }
-                            });
-                            if module.required {
-                                ui.add_space(12.0);
-                                notice(
-                                    ui,
-                                    theme,
-                                    Icon::Shield,
-                                    theme.accent_text(),
-                                    texts.get("app_store_detail_system_title"),
-                                    texts.get("app_store_detail_system_body"),
+                    ui.set_width(width);
+                    ui.set_max_width(width);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    // Tinted header band, like `bg-slate-50 … border-b` of the reference.
+                    let (band, _) =
+                        ui.allocate_exact_size(egui::vec2(width, 96.0), egui::Sense::hover());
+                    ui.painter().rect_filled(
+                        band,
+                        egui::Rounding {
+                            nw: crate::tokens::RADIUS_CARD,
+                            sw: 0.0,
+                            ne: crate::tokens::RADIUS_CARD,
+                            se: 0.0,
+                        },
+                        theme.palette.surface_muted,
+                    );
+                    let mut head = ui.child_ui(
+                        band.shrink2(egui::vec2(18.0, 16.0)),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                    );
+                    let (tile, _) =
+                        head.allocate_exact_size(egui::vec2(56.0, 56.0), egui::Sense::hover());
+                    head.painter().rect(
+                        tile,
+                        egui::Rounding::same(14.0),
+                        tint(chrome),
+                        egui::Stroke::NONE,
+                    );
+                    chrome.icon.draw(
+                        head.painter(),
+                        egui::Rect::from_center_size(tile.center(), egui::Vec2::splat(28.0)),
+                        egui::Color32::WHITE,
+                        1.7,
+                    );
+                    head.add_space(14.0);
+                    let text_width = (head.available_width() - 44.0).max(120.0);
+                    head.allocate_ui_with_layout(
+                        egui::vec2(text_width, 56.0),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_max_width(text_width);
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(texts.get(module.name_key))
+                                            .size(18.0)
+                                            .strong(),
+                                    )
+                                    .truncate(true),
                                 );
-                            }
-                            ui.add_space(12.0);
-                            notice(
-                                ui,
-                                theme,
-                                Icon::Shield,
-                                theme.palette.success,
-                                texts.get("app_store_detail_offline_title"),
-                                texts.get("app_store_detail_offline_body"),
-                            );
-                        });
-                    ui.add_space(12.0);
-                    card_hairline(ui, theme);
-                    ui.add_space(12.0);
-                    ui.horizontal(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(texts.get("app_store_detail_status"))
-                                    .size(FONT_SMALL)
-                                    .color(theme.palette.text_muted),
-                            );
-                            let (label, tone) = if module.required {
-                                (
-                                    texts.get("app_store_detail_system_state"),
-                                    theme.palette.text_muted,
-                                )
-                            } else if module.active {
-                                (texts.get("app_store_detail_active"), theme.palette.success)
-                            } else {
-                                (
-                                    texts.get("app_store_detail_inactive"),
-                                    theme.palette.text_muted,
-                                )
-                            };
-                            ui.label(RichText::new(label).size(FONT_SMALL).strong().color(tone));
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if module.active
-                                && button(
+                                badge(
                                     ui,
                                     theme,
-                                    focus,
-                                    texts.get("app_store_action_open"),
-                                    ButtonVariant::Primary,
-                                )
-                                .activated
-                            {
-                                open = true;
-                            }
-                            if module.can_toggle()
-                                && button(
-                                    ui,
-                                    theme,
-                                    focus,
                                     texts.get(if module.active {
-                                        "app_store_deactivate"
+                                        "app_store_detail_active"
                                     } else {
-                                        "app_store_activate"
+                                        "app_store_detail_inactive"
                                     }),
                                     if module.active {
-                                        ButtonVariant::Secondary
+                                        Tone::Success
                                     } else {
-                                        ButtonVariant::Primary
+                                        Tone::Neutral
                                     },
+                                );
+                            });
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!(
+                                        "{} • Version {} • {}",
+                                        module.author(),
+                                        module.version,
+                                        texts.get(module.category().label_key()).to_uppercase()
+                                    ))
+                                    .size(FONT_SMALL)
+                                    .color(theme.palette.text_muted),
                                 )
-                                .activated
+                                .truncate(true),
+                            );
+                        },
+                    );
+                    head.allocate_ui_with_layout(
+                        egui::vec2(40.0, 56.0),
+                        egui::Layout::right_to_left(egui::Align::Min),
+                        |ui| {
+                            if icon_button(
+                                ui,
+                                theme,
+                                focus,
+                                Icon::Close,
+                                texts.get("app_store_detail_close"),
+                            )
+                            .activated
                             {
-                                toggle = true;
+                                close = true;
                             }
+                        },
+                    );
+                    egui::Frame::none()
+                        .inner_margin(egui::Margin {
+                            left: 20.0,
+                            right: 20.0,
+                            top: 16.0,
+                            bottom: 16.0,
+                        })
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            let heading = |ui: &mut egui::Ui, key: &str| {
+                                ui.label(
+                                    RichText::new(texts.get(key))
+                                        .size(11.0)
+                                        .strong()
+                                        .color(theme.palette.text_muted),
+                                );
+                            };
+                            egui::ScrollArea::vertical()
+                                .id_source("app-store-detail-body")
+                                .max_height(body_max_height)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    heading(ui, "app_store_detail_description");
+                                    ui.add_space(4.0);
+                                    ui.label(
+                                        RichText::new(texts.get(module.description_key))
+                                            .size(FONT_SMALL),
+                                    );
+                                    if module.is_financial() {
+                                        ui.add_space(12.0);
+                                        egui::Frame::none()
+                                            .fill(theme.palette.surface_muted)
+                                            .stroke(egui::Stroke::new(
+                                                1.0_f32,
+                                                theme.palette.border,
+                                            ))
+                                            .rounding(egui::Rounding::same(12.0))
+                                            .inner_margin(egui::Margin::same(12.0))
+                                            .show(ui, |ui| {
+                                                ui.set_width(ui.available_width());
+                                                ui.horizontal_wrapped(|ui| {
+                                                    let (tile, _) = ui.allocate_exact_size(
+                                                        egui::vec2(20.0, 20.0),
+                                                        egui::Sense::hover(),
+                                                    );
+                                                    Icon::CreditCard.draw(
+                                                        ui.painter(),
+                                                        tile.shrink(2.0),
+                                                        theme.accent.base,
+                                                        1.7,
+                                                    );
+                                                    ui.add_space(6.0);
+                                                    ui.label(
+                                                        RichText::new(
+                                                            texts.get(
+                                                                "app_store_detail_payment_title",
+                                                            ),
+                                                        )
+                                                        .size(FONT_SMALL)
+                                                        .strong(),
+                                                    );
+                                                    badge(
+                                                        ui,
+                                                        theme,
+                                                        texts.get("app_store_detail_payment_badge"),
+                                                        Tone::Accent,
+                                                    );
+                                                });
+                                                ui.add_space(6.0);
+                                                ui.label(
+                                                    RichText::new(
+                                                        texts.get("app_store_detail_payment_body"),
+                                                    )
+                                                    .size(FONT_SMALL)
+                                                    .color(theme.palette.text_muted),
+                                                );
+                                                ui.add_space(10.0);
+                                                ui.columns(2, |columns| {
+                                                    payment_option(
+                                                        &mut columns[0],
+                                                        theme,
+                                                        Icon::CreditCard,
+                                                        texts.get("app_store_detail_card"),
+                                                        texts.get("app_store_detail_card_state"),
+                                                    );
+                                                    payment_option(
+                                                        &mut columns[1],
+                                                        theme,
+                                                        Icon::Bag,
+                                                        texts.get("app_store_detail_cash"),
+                                                        texts.get("app_store_detail_cash_state"),
+                                                    );
+                                                });
+                                            });
+                                    }
+                                    ui.add_space(12.0);
+                                    heading(ui, "app_store_detail_tags");
+                                    ui.add_space(6.0);
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
+                                        for key in module.tags() {
+                                            badge(ui, theme, texts.get(key), Tone::Neutral);
+                                        }
+                                    });
+                                    if module.required {
+                                        ui.add_space(12.0);
+                                        notice(
+                                            ui,
+                                            theme,
+                                            Icon::Shield,
+                                            theme.accent_text(),
+                                            texts.get("app_store_detail_system_title"),
+                                            texts.get("app_store_detail_system_body"),
+                                        );
+                                    }
+                                    ui.add_space(12.0);
+                                    notice(
+                                        ui,
+                                        theme,
+                                        Icon::Shield,
+                                        theme.palette.success,
+                                        texts.get("app_store_detail_offline_title"),
+                                        texts.get("app_store_detail_offline_body"),
+                                    );
+                                });
+                            ui.add_space(12.0);
+                            card_hairline(ui, theme);
+                            ui.add_space(12.0);
+                            ui.horizontal(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(texts.get("app_store_detail_status"))
+                                            .size(FONT_SMALL)
+                                            .color(theme.palette.text_muted),
+                                    );
+                                    let (label, tone) = if module.required {
+                                        (
+                                            texts.get("app_store_detail_system_state"),
+                                            theme.palette.text_muted,
+                                        )
+                                    } else if module.active {
+                                        (
+                                            texts.get("app_store_detail_active"),
+                                            theme.palette.success,
+                                        )
+                                    } else {
+                                        (
+                                            texts.get("app_store_detail_inactive"),
+                                            theme.palette.text_muted,
+                                        )
+                                    };
+                                    ui.label(
+                                        RichText::new(label).size(FONT_SMALL).strong().color(tone),
+                                    );
+                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if module.active
+                                            && button(
+                                                ui,
+                                                theme,
+                                                focus,
+                                                texts.get("app_store_action_open"),
+                                                ButtonVariant::Primary,
+                                            )
+                                            .activated
+                                        {
+                                            open = true;
+                                        }
+                                        if module.can_toggle()
+                                            && button(
+                                                ui,
+                                                theme,
+                                                focus,
+                                                texts.get(if module.active {
+                                                    "app_store_deactivate"
+                                                } else {
+                                                    "app_store_activate"
+                                                }),
+                                                if module.active {
+                                                    ButtonVariant::Secondary
+                                                } else {
+                                                    ButtonVariant::Primary
+                                                },
+                                            )
+                                            .activated
+                                        {
+                                            toggle = true;
+                                        }
+                                    },
+                                );
+                            });
                         });
-                    });
                 });
         });
+    focus.collecting(false);
     if close {
         state.detail = None;
+        if focus.overlay_key() == Some(dialog_key) {
+            focus.close_overlay();
+        }
     } else if toggle {
         state.toggle(store, selected);
     } else if open {
         state.detail = None;
+        if focus.overlay_key() == Some(dialog_key) {
+            focus.close_overlay();
+        }
         state.open_request = Some(selected);
     }
 }
@@ -1895,6 +1929,14 @@ mod tests {
         assert!(harness.state.detail.is_none());
         harness.click(egui::Id::new(("app-store-card", "invoices")));
         assert_eq!(harness.state.detail, Some(AppModule::Invoices));
+        assert!(
+            harness.focus.is_overlay_open(),
+            "the detail dialog traps the keyboard focus"
+        );
+        assert!(
+            harness.focus.focused().is_some(),
+            "the first dialog control takes the focus"
+        );
         let painted = harness.painted();
         let texts = harness.texts.clone();
         for key in [
@@ -1913,6 +1955,10 @@ mod tests {
         assert!(painted.contains(texts.get("app_store_detail_card")));
         harness.press_escape();
         assert_eq!(harness.state.detail, None, "Escape returns to the grid");
+        assert!(
+            !harness.focus.is_overlay_open(),
+            "closing the dialog releases the focus trap"
+        );
     }
 
     #[test]

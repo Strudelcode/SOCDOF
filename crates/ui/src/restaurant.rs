@@ -872,7 +872,7 @@ fn select_chip(ui: &mut egui::Ui, theme: &Theme, label: &str, active: bool, name
         rect.min + egui::vec2(12.0, 6.0),
         galley,
         if active {
-            theme.palette.accent_on
+            crate::theme::contrast_text(fill)
         } else {
             theme.palette.text_muted
         },
@@ -1103,7 +1103,7 @@ fn dish_tile(
         "+",
         egui::FontId::proportional(12.0),
         if response.hovered() {
-            theme.palette.accent_on
+            crate::theme::contrast_text(theme.palette.warning)
         } else {
             theme.palette.text_muted
         },
@@ -2934,7 +2934,7 @@ fn kitchen_card(
                             RichText::new(texts.get("restaurant_kitchen_ready"))
                                 .size(11.0)
                                 .strong()
-                                .color(theme.palette.accent_on),
+                                .color(crate::theme::contrast_text(theme.palette.success)),
                         )
                         .sense(egui::Sense::click()),
                     );

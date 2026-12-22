@@ -477,6 +477,38 @@ fn prepare_dialog(ui: &mut egui::Ui, dialog_width: f32) {
     ui.spacing_mut().text_edit_width = (dialog_width - 150.0).max(80.0);
 }
 
+/// Draws one fleet form or confirmation above the desktop window layer.
+///
+/// The desktop paints module windows in the foreground order, so an `egui::Window` in the middle
+/// layer ended up behind the fleet window. A foreground area with the shared card frame keeps the
+/// dialog visible, centered inside the module window and readable in both themes.
+fn fleet_dialog(
+    ctx: &Context,
+    theme: &Theme,
+    title: &str,
+    id: &str,
+    width: f32,
+    pos: egui::Pos2,
+    add: impl FnOnce(&mut egui::Ui),
+) {
+    egui::Area::new(egui::Id::new(id))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos)
+        .show(ctx, |ui| {
+            egui::Frame::none()
+                .fill(theme.palette.surface)
+                .stroke(egui::Stroke::new(1.0_f32, theme.palette.border))
+                .rounding(egui::Rounding::same(crate::tokens::RADIUS_DIALOG))
+                .inner_margin(egui::Margin::same(crate::tokens::CARD_PADDING))
+                .show(ui, |ui| {
+                    ui.set_width((width - 32.0).max(200.0));
+                    ui.label(egui::RichText::new(title).strong());
+                    ui.add_space(8.0);
+                    add(ui);
+                });
+        });
+}
+
 /// Draws an underlined tab label the way the reference tabs look, under a stable id.
 fn fleet_tab(ui: &mut egui::Ui, theme: &Theme, selected: bool, label: &str, name: &str) -> bool {
     let color = if selected {
@@ -747,10 +779,16 @@ pub fn fleet_window(
     if active && ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
         if state.vehicle_draft.is_some() {
             state.vehicle_draft = None;
+            focus.close_overlay();
         } else if state.trip_draft.is_some() {
             state.trip_draft = None;
+            focus.close_overlay();
         } else if state.fuel_draft.is_some() {
             state.fuel_draft = None;
+            focus.close_overlay();
+        } else if state.confirm_delete.is_some() {
+            state.confirm_delete = None;
+            focus.close_overlay();
         } else {
             state.back = true;
         }
@@ -1027,21 +1065,38 @@ pub fn fleet_window(
         );
 
         // The dialogs dim the page behind them, like every other modal of the suite.
-        if state.vehicle_draft.is_some()
-            || state.trip_draft.is_some()
-            || state.fuel_draft.is_some()
-            || state.confirm_delete.is_some()
-        {
+        let active_dialog = if state.vehicle_draft.is_some() {
+            Some("fleet-vehicle-dialog")
+        } else if state.trip_draft.is_some() {
+            Some("fleet-trip-dialog")
+        } else if state.fuel_draft.is_some() {
+            Some("fleet-fuel-dialog")
+        } else if state.confirm_delete.is_some() {
+            Some("fleet-delete-dialog")
+        } else {
+            None
+        };
+        if let Some(key) = active_dialog {
             crate::components::modal_scrim(ui.ctx());
+            let overlay_key = egui::Id::new(key);
+            if focus.overlay_key() != Some(overlay_key) {
+                let return_to = focus
+                    .focused()
+                    .unwrap_or_else(|| egui::Id::new("fleet-dialog-return"));
+                focus.open_overlay_for(overlay_key, return_to);
+            }
         }
         if let Some(vehicle) = state.vehicle_draft.as_mut() {
+            focus.collecting(true);
             // The reference edits vehicles in a dialog above the list, not in the page flow.
-            egui::Window::new(texts.get("fleet_vehicle_form"))
-                .collapsible(false)
-                .resizable(false)
-                .default_width(dialog_width)
-                .fixed_pos(dialog_pos)
-                .show(ui.ctx(), |ui| {
+            fleet_dialog(
+                ui.ctx(),
+                theme,
+                texts.get("fleet_vehicle_form"),
+                "fleet-vehicle-dialog",
+                dialog_width,
+                dialog_pos,
+                |ui| {
                     prepare_dialog(ui, dialog_width);
                     egui::Grid::new("fleet-vehicle-form")
                         .num_columns(2)
@@ -1152,16 +1207,21 @@ pub fn fleet_window(
                             cancel_form = true;
                         }
                     });
-                });
+                },
+            );
+            focus.collecting(false);
         }
 
         if let Some(trip) = state.trip_draft.as_mut() {
-            egui::Window::new(texts.get("fleet_trip_form"))
-                .collapsible(false)
-                .resizable(false)
-                .default_width(dialog_width)
-                .fixed_pos(dialog_pos)
-                .show(ui.ctx(), |ui| {
+            focus.collecting(true);
+            fleet_dialog(
+                ui.ctx(),
+                theme,
+                texts.get("fleet_trip_form"),
+                "fleet-trip-dialog",
+                dialog_width,
+                dialog_pos,
+                |ui| {
                     prepare_dialog(ui, dialog_width);
                     egui::Grid::new("fleet-trip-form")
                         .num_columns(2)
@@ -1270,16 +1330,21 @@ pub fn fleet_window(
                             cancel_form = true;
                         }
                     });
-                });
+                },
+            );
+            focus.collecting(false);
         }
 
         if let Some(entry) = state.fuel_draft.as_mut() {
-            egui::Window::new(texts.get("fleet_fuel_form"))
-                .collapsible(false)
-                .resizable(false)
-                .default_width(dialog_width)
-                .fixed_pos(dialog_pos)
-                .show(ui.ctx(), |ui| {
+            focus.collecting(true);
+            fleet_dialog(
+                ui.ctx(),
+                theme,
+                texts.get("fleet_fuel_form"),
+                "fleet-fuel-dialog",
+                dialog_width,
+                dialog_pos,
+                |ui| {
                     prepare_dialog(ui, dialog_width);
                     egui::Grid::new("fleet-fuel-form")
                         .num_columns(2)
@@ -1374,7 +1439,9 @@ pub fn fleet_window(
                             cancel_form = true;
                         }
                     });
-                });
+                },
+            );
+            focus.collecting(false);
         }
 
         // The lists stay visible behind the dialog, like the reference modal.
@@ -1745,12 +1812,15 @@ pub fn fleet_window(
         }
 
         if let Some((kind, id)) = state.confirm_delete {
-            egui::Window::new(texts.get("fleet_delete"))
-                .collapsible(false)
-                .resizable(false)
-                .default_width(dialog_width.min(360.0))
-                .fixed_pos(dialog_pos)
-                .show(ui.ctx(), |ui| {
+            focus.collecting(true);
+            fleet_dialog(
+                ui.ctx(),
+                theme,
+                texts.get("fleet_delete"),
+                "fleet-delete-dialog",
+                dialog_width.min(360.0),
+                dialog_pos,
+                |ui| {
                     prepare_dialog(ui, dialog_width);
                     ui.label(texts.get("fleet_delete_confirm"));
                     ui.add_space(8.0);
@@ -1780,7 +1850,9 @@ pub fn fleet_window(
                             cancel_delete = true;
                         }
                     });
-                });
+                },
+            );
+            focus.collecting(false);
         }
     });
 
@@ -1845,6 +1917,24 @@ pub fn fleet_window(
         };
         if let Err(error) = result {
             state.error = Some(error.to_string());
+        }
+    }
+    let dialog_open = state.vehicle_draft.is_some()
+        || state.trip_draft.is_some()
+        || state.fuel_draft.is_some()
+        || state.confirm_delete.is_some();
+    if !dialog_open {
+        if let Some(key) = focus.overlay_key() {
+            if [
+                egui::Id::new("fleet-vehicle-dialog"),
+                egui::Id::new("fleet-trip-dialog"),
+                egui::Id::new("fleet-fuel-dialog"),
+                egui::Id::new("fleet-delete-dialog"),
+            ]
+            .contains(&key)
+            {
+                focus.close_overlay();
+            }
         }
     }
     if export_clicked {
