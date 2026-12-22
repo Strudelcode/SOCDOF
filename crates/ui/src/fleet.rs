@@ -1381,7 +1381,12 @@ pub fn fleet_window(
         match state.view {
             FleetView::Vehicles => {
                 if visible_vehicles.is_empty() {
-                    ui.label(texts.get("fleet_empty_vehicles"));
+                    crate::components::empty_state(
+                        ui,
+                        theme,
+                        texts.get("fleet_empty_vehicles"),
+                        texts.get("fleet_empty_vehicles_hint"),
+                    );
                 } else {
                     // The reference shows the fleet as a card grid: three cards on wide windows,
                     // two at tablet width and one on the phone.
@@ -1425,7 +1430,12 @@ pub fn fleet_window(
             }
             FleetView::Logbook => {
                 if visible_trips.is_empty() {
-                    ui.label(texts.get("fleet_empty_trips"));
+                    crate::components::empty_state(
+                        ui,
+                        theme,
+                        texts.get("fleet_empty_trips"),
+                        texts.get("fleet_empty_trips_hint"),
+                    );
                 } else {
                     // The reference logbook is a table: date and time, vehicle and driver, route,
                     // reason and customer, purpose, odometer, distance and the row actions.
@@ -1680,7 +1690,12 @@ pub fn fleet_window(
                     });
                 }
                 if visible_fuel.is_empty() {
-                    ui.label(texts.get("fleet_empty_fuel"));
+                    crate::components::empty_state(
+                        ui,
+                        theme,
+                        texts.get("fleet_empty_fuel"),
+                        texts.get("fleet_empty_fuel_hint"),
+                    );
                 }
             }
             FleetView::Analytics => {

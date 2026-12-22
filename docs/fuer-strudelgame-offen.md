@@ -104,6 +104,14 @@ ersetzen.
    Neustart erhalten.
 8. **Rollen und Anmeldung:** Melde dich ab und wieder an. Erwartung: Beim Start erscheint die
    Anmeldekarte; nach dem Passwort sofort der Desktop.
+9. **Rechnung und Kontakt → Editor:** Öffne **Rechnungen**, klicke bei einer Rechnung auf
+   **Öffnen**, scrolle unten zur Aktionszeile und klicke **Im Editor öffnen**. Erwartung: Der
+   **Texteditor** öffnet sich mit einem neuen Entwurf „Rechnung <Nummer>“, der Kontakt, Datum,
+   Positionen, Summen und Notiz als Text enthält und oben „Ungespeicherte Änderungen“ zeigt.
+   Schließe den Editor und wiederhole dasselbe aus **Kontakte** → Kontakt anklicken → unten
+   **Im Editor öffnen**: Erwartung: Entwurf „Kontakt <Name>“ mit Anschrift, E-Mail und Telefon.
+   Die Texte stammen aus den Stammdaten; der Entwurf ist ungespeichert und wird erst mit
+   **Speichern** im Editor als Dokument abgelegt.
 
 Wenn etwas nicht so aussieht oder sich nicht so anfühlt, mache ein Bildschirmfoto und beschreibe
 den Schritt; ich kann es dann nachstellen.

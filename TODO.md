@@ -1003,3 +1003,23 @@
 - [x] Lokal grün geprüft: `cargo fmt --all -- --check`, Clippy UI/Core/App/CLI und wasm `-D warnings`,
       `cargo test -p socdof-ui --lib` (596 grün), `trunk build --release`, Browser-Belege `r166-*`;
       Statusdateien, `STATUS.md`, `TODO.md` und `node freebuff-status/render.mjs` aktualisiert
+
+## Runde 167 — Konsistenz und Modulbrücken Rechnung/Kontakt → Editor (2026-12-22)
+
+- [x] App-Store-Detaildialog nutzt den Kartenradius-Token `RADIUS_CARD` statt 14 px (`crates/ui/src/app_store.rs`)
+- [x] Leere Zustände statt nackter Zeilen: Flotte (Fahrzeuge, Fahrten, Tankbelege) und Restaurant
+      (Speisekarte, Bestellhistorie) nutzen den gemeinsamen `empty_state` mit Symbol, Titel und
+      Hinweis (`fleet.rs`, `restaurant.rs`, neue Texte de/en/fr/es)
+- [x] Modulbrücke Rechnung → Editor: „Im Editor öffnen“ im Rechnungsdetail baut einen Text aus
+      Nummer, Kontakt, Daten, Positionen, Netto/MwSt/Gesamt und Notiz und öffnet den Editor mit
+      neuem Entwurf (`EditorState::open_draft`); Gallery und Web-Host abgedeckt
+- [x] Modulbrücke Kontakt → Editor: „Im Editor öffnen“ im Kontaktdetail übergibt Name, Firma,
+      Anschrift, E-Mail, Telefon, USt-IdNr. und Notizen; Aktionszeile bricht auf schmalen Panels um
+- [x] Tastatur-Fokusringe geprüft: gemeinsame Knöpfe, Reiter, Felder und Icon-Knöpfe malen
+      `focus.ring`; der neue Knopf nutzt denselben Knopf mit Ring
+- [x] Sieben neue Texte in de/en/fr/es, Katalog 3.867 Keys (`node freebuff-status/render.mjs` gelaufen)
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy UI/Core/CLI/App und Web wasm `-D warnings`,
+      `cargo test -p socdof-ui --lib` (598 grün, inkl. Phone-Sweep 1496 Fälle), `trunk build --release`;
+      Browser-Belege `r167-invoice-light`, `r167-editor-light/dark`, `r167-contact-light`,
+      `r167-contact-editor-light`, `r167-browser-proof.md`; `docs/fuer-strudelgame-offen.md` um
+      Schritt 9 ergänzt

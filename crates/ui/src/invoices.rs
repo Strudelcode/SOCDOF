@@ -705,6 +705,8 @@ pub struct InvoicesState {
     pub back: bool,
     /// Set when the toolbar asked for the FatturaPA file picker; the host opens it.
     pub import_request: bool,
+    /// Draft handed from the detail view to the Editor module: title and formatted body.
+    pub open_editor: Option<(String, String)>,
     /// Result of the last import: catalogue key and the detail it names, if any.
     pub import_feedback: Option<ImportFeedback>,
     /// Supplier and customer line of the last imported document, shown above the form.
@@ -739,6 +741,7 @@ impl Default for InvoicesState {
             status: None,
             back: false,
             import_request: false,
+            open_editor: None,
             import_feedback: None,
             import_source: None,
             loaded_query: String::new(),
@@ -2055,6 +2058,7 @@ fn detail_view(
     let mut print = false;
     let mut fattura = false;
     let mut templates = false;
+    let mut open_editor = false;
     // Up to nine actions do not fit one phone line; wrapping keeps every button reachable.
     ui.horizontal_wrapped(|ui| {
         // The draft goes out with one click: it becomes `Sent` and its positions leave the stock.
@@ -2180,6 +2184,17 @@ fn detail_view(
             ui,
             theme,
             focus,
+            texts.get("invoices_open_editor"),
+            ButtonVariant::Secondary,
+        )
+        .activated
+        {
+            open_editor = true;
+        }
+        if button(
+            ui,
+            theme,
+            focus,
             texts.get("invoices_templates_button"),
             ButtonVariant::Ghost,
         )
@@ -2255,6 +2270,43 @@ fn detail_view(
     }
     if templates {
         state.templates.open(store);
+    }
+    if open_editor {
+        let customer = contact_name(&state.contacts, invoice.contact_id);
+        let mut body = format!(
+            "{}: {}\n{}: {}\n{}: {}\n\n{}:\n",
+            texts.get("invoices_col_contact"),
+            customer,
+            texts.get("invoices_issued"),
+            format_date(invoice.issued_at),
+            texts.get("invoices_due"),
+            format_date(invoice.due_at),
+            texts.get("invoices_lines_title"),
+        );
+        for line in &invoice.lines {
+            body.push_str(&format!(
+                "- {} × {} = {}\n",
+                milli_text(line.quantity_milli),
+                money(&invoice.currency_symbol, line.unit_price),
+                money(&invoice.currency_symbol, line.gross())
+            ));
+        }
+        body.push_str(&format!(
+            "\n{}: {}\n{}: {}\n{}: {}",
+            texts.get("invoices_total_net"),
+            money(&invoice.currency_symbol, invoice.total_net()),
+            texts.get("invoices_total_tax"),
+            money(&invoice.currency_symbol, invoice.total_tax()),
+            texts.get("invoices_total_gross"),
+            money(&invoice.currency_symbol, invoice.total_gross())
+        ));
+        if let Some(note) = &invoice.note {
+            body.push_str(&format!("\n\n{}: {}", texts.get("invoices_note"), note));
+        }
+        state.open_editor = Some((
+            format!("{} {}", texts.get("invoices_detail_title"), invoice.number),
+            body,
+        ));
     }
     if print {
         state.actions.open_print(&invoice);

@@ -194,6 +194,8 @@ pub struct ContactsState {
     pub status: Option<&'static str>,
     /// Set when the back button was activated.
     pub back: bool,
+    /// Draft handed from the detail view to the Editor module: title and formatted body.
+    pub open_editor: Option<(String, String)>,
     loaded_query: String,
     reload: bool,
     legacy_sanitized: bool,
@@ -1638,7 +1640,8 @@ fn detail_view(
     ui.add_space(12.0);
     let mut edit = false;
     let mut delete = false;
-    ui.horizontal(|ui| {
+    let mut open_editor = false;
+    ui.horizontal_wrapped(|ui| {
         if button(
             ui,
             theme,
@@ -1649,6 +1652,17 @@ fn detail_view(
         .activated
         {
             edit = true;
+        }
+        if button(
+            ui,
+            theme,
+            focus,
+            texts.get("contacts_open_editor"),
+            ButtonVariant::Secondary,
+        )
+        .activated
+        {
+            open_editor = true;
         }
         if button(
             ui,
@@ -1676,8 +1690,78 @@ fn detail_view(
     if edit {
         state.start_edit();
     }
-    if delete {
-        state.confirm_delete = true;
+    if open_editor {
+        let mut lines: Vec<String> = Vec::new();
+        fn push_line(lines: &mut Vec<String>, texts: &UiTexts, key: &str, value: Option<&str>) {
+            if let Some(value) = value.filter(|value| !value.trim().is_empty()) {
+                lines.push(format!("{}: {}", texts.get(key), value.trim()));
+            }
+        }
+        push_line(&mut lines, texts, "contacts_name", contact.name.as_deref());
+        push_line(
+            &mut lines,
+            texts,
+            "contacts_company",
+            contact.company_name.as_deref(),
+        );
+        push_line(
+            &mut lines,
+            texts,
+            "contacts_street",
+            contact.street.as_deref(),
+        );
+        let place = [contact.zip.as_deref(), contact.city.as_deref()]
+            .into_iter()
+            .flatten()
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !place.is_empty() {
+            lines.push(place);
+        }
+        push_line(
+            &mut lines,
+            texts,
+            "contacts_country",
+            contact.country.as_deref(),
+        );
+        push_line(
+            &mut lines,
+            texts,
+            "contacts_email",
+            contact.email.as_deref(),
+        );
+        push_line(
+            &mut lines,
+            texts,
+            "contacts_phone",
+            contact.phone.as_deref(),
+        );
+        push_line(
+            &mut lines,
+            texts,
+            "contacts_tax_id",
+            contact.tax_id.as_deref(),
+        );
+        push_line(
+            &mut lines,
+            texts,
+            "contacts_notes",
+            contact.notes.as_deref(),
+        );
+        let mut body = lines.join("\n");
+        if !body.is_empty() {
+            body.push_str("\n\n");
+        }
+        state.open_editor = Some((
+            format!(
+                "{} {}",
+                texts.get("contacts_detail_title"),
+                contact.display_name()
+            ),
+            body,
+        ));
     }
 }
 

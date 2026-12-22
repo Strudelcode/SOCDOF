@@ -119,6 +119,13 @@ pub struct EditorState {
 }
 
 impl EditorState {
+    /// Replaces the open draft with a new unsaved document carrying `title` and `body`.
+    pub fn open_draft(&mut self, title: &str, body: &str) {
+        self.start_new();
+        self.draft.name = title.trim().to_string();
+        self.draft.body = body.to_string();
+    }
+
     /// Title and body of the open draft for the Textwerk window.
     ///
     /// The title is trimmed; an empty title stays empty so the caller can supply its own
@@ -1244,6 +1251,18 @@ mod tests {
 
     fn state_for(store: &Store) -> EditorState {
         state(store)
+    }
+
+    #[test]
+    fn opening_a_draft_replaces_the_unsaved_document() {
+        let mut state = EditorState::new();
+        state.draft.name = "Alt".to_string();
+        state.draft.body = "Alter Text".to_string();
+        state.open_draft("  Rechnung 2026-0007  ", "Zeile 1\nZeile 2");
+        assert!(state.selected.is_none());
+        assert_eq!(state.draft.name, "Rechnung 2026-0007");
+        assert_eq!(state.draft.body, "Zeile 1\nZeile 2");
+        assert!(state.is_dirty());
     }
 
     #[test]

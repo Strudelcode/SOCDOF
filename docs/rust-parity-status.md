@@ -20,6 +20,14 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 167 (2026-12-22).** Rechnung und Kontakt öffnen jetzt direkt einen Textentwurf im
+> Editor: „Im Editor öffnen“ im Rechnungsdetail übergibt Nummer, Kontakt, Daten, Positionen,
+> Summen und Notiz, im Kontaktdetail Anschrift, E-Mail, Telefon und Notizen. Dazu Konsistenz:
+> App-Store-Detaildialog im Kartenradius, gemeinsame leere Zustände in Flotte und Restaurant,
+> umbrechende Aktionszeile im Kontaktdetail für schmale Panels. Sieben neue Texte in de/en/fr/es
+> (Katalog 3.867). Belege hell/dunkel: `r167-*`; UI-Tests 598 grün. Offene Handgriffe:
+> `docs/fuer-strudelgame-offen.md` (neu Schritt 9).
+
 > **Runde 166 (2026-12-22).** Die Oberfläche reagiert weicher: Ansichten blenden in 180 ms aus der
 > Fensterfarbe ein, Knöpfe und Fensterknöpfe färben sich beim Überfahren in 100 ms ein, die
 > schwebende Scrollleiste ist schmaler und länger und erscheint nur bei Hover/Scrollen. Textwerk

@@ -6332,3 +6332,28 @@ and `editor_textwerk`). Four keys were added in de/en/fr/es (`editor_open_textwe
 `r166-textwerk-light/dark`, `r166-textwerk-save-light/dark`, `r166-editor-document-light` in
 `docs/artifacts/gui-parity/` and `r166-browser-proof.md`. User-only checks are listed in
 `docs/fuer-strudelgame-offen.md`.
+
+## Runde 167 — Konsistenz und weitere Modulbrücken (2026-12-22)
+
+**Invoice and contact to editor.** `EditorState::open_draft(title, body)` starts a new unsaved
+draft with a given title and body. The invoice detail view and the contact detail view now carry
+an `open_editor: Option<(String, String)>` request and an "Im Editor öffnen" button: invoices hand
+over number, contact, dates, positions, net/tax/gross totals and note; contacts hand over name,
+company, address, email, phone, VAT id and notes. Both the gallery desktop and the browser host
+(`crates/web/src/lib.rs`) take the request, close the module view (gallery) or focus/create the
+editor window (web), load the editor and call `open_draft`.
+
+**Consistency.** The App Store detail dialog uses the shared `RADIUS_CARD` token instead of a
+14 px one-off. Fleet's vehicle, trip and fuel lists and the restaurant menu and order history use
+`components::empty_state` with a title and hint instead of a bare label. The contact detail action
+row wraps on narrow phone panels. Shared buttons, tabs, fields and icon buttons already paint
+`focus.ring`; the new action uses the same button.
+
+**Texts.** Seven keys added in de/en/fr/es: `invoices_open_editor`, `contacts_open_editor`,
+`fleet_empty_vehicles_hint`, `fleet_empty_trips_hint`, `fleet_empty_fuel_hint`,
+`restaurant_menu_empty_hint`, `restaurant_history_empty_hint`; catalogue 3,867 keys.
+
+**Evidence.** Release browser proof with a seeded invoice fixture: `r167-invoice-light`,
+`r167-editor-light`, `r167-editor-dark`, `r167-contact-light`, `r167-contact-editor-light` in
+`docs/artifacts/gui-parity/` and `r167-browser-proof.md`. User-only checks are in
+`docs/fuer-strudelgame-offen.md` (new step 9).

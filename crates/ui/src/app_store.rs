@@ -908,7 +908,7 @@ fn detail_dialog(
             egui::Frame::none()
                 .fill(theme.palette.surface)
                 .stroke(egui::Stroke::new(1.0_f32, theme.palette.border))
-                .rounding(egui::Rounding::same(14.0)),
+                .rounding(egui::Rounding::same(crate::tokens::RADIUS_CARD)),
         )
         .show(ctx, |ui| {
             ui.set_width(width);
@@ -919,9 +919,9 @@ fn detail_dialog(
             ui.painter().rect_filled(
                 band,
                 egui::Rounding {
-                    nw: 14.0,
+                    nw: crate::tokens::RADIUS_CARD,
                     sw: 0.0,
-                    ne: 14.0,
+                    ne: crate::tokens::RADIUS_CARD,
                     se: 0.0,
                 },
                 theme.palette.surface_muted,

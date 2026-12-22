@@ -2285,6 +2285,18 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                 }
             }
         }
+        let editor_draft = state
+            .invoices
+            .open_editor
+            .take()
+            .or_else(|| state.contacts.open_editor.take());
+        if let Some((title, body)) = editor_draft {
+            state.close_module_views();
+            let _ = state.editor.refresh(&state.store);
+            state.editor.open_draft(&title, &body);
+            state.editor_open = true;
+            state.desktop_open = false;
+        }
         if let Some(app) = outcome.open_app {
             if state.open_desktop_app(app, now).is_err() {
                 state.desktop_open = true;
@@ -5088,6 +5100,25 @@ mod tests {
         assert!(!state.dashboard_open, "dashboard did not close");
         assert_eq!(state.editor.documents.len(), 2);
         assert!(state.editor.selected.is_some());
+    }
+
+    #[test]
+    fn invoice_request_opens_the_editor_with_its_text() {
+        let mut app = GalleryInput::at(1440.0, 900.0, Appearance::Light);
+        app.state.desktop_open = true;
+        app.state.invoices.open_editor = Some((
+            "Rechnung 2026-0007".to_string(),
+            "Kunde: Beispiel Ltd".to_string(),
+        ));
+        app.frame(Vec::new());
+        app.frame(Vec::new());
+        assert!(
+            app.state.editor_open,
+            "editor does not open from the invoice"
+        );
+        assert!(!app.state.desktop_open);
+        assert_eq!(app.state.editor.draft.name, "Rechnung 2026-0007");
+        assert_eq!(app.state.editor.draft.body, "Kunde: Beispiel Ltd");
     }
 
     #[test]

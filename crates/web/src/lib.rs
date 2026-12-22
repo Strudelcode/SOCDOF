@@ -1051,6 +1051,30 @@ impl WebApp {
                 now,
             );
         }
+        let editor_draft = self
+            .invoices
+            .open_editor
+            .take()
+            .or_else(|| self.contacts.open_editor.take());
+        if let Some((title, body)) = editor_draft {
+            self.editor_textwerk = false;
+            let _ = self.open_screen(AppId::new("editor"), now);
+            self.editor.open_draft(&title, &body);
+            let app = AppId::new("editor");
+            if !self.windows.is_open(app) {
+                let area = work_area(ctx.screen_rect());
+                let index = self.windows.windows().len();
+                self.windows.open(
+                    Window::new(
+                        app,
+                        app_title(texts, app_chrome(app.as_str())),
+                        app_window_rect(area, app, index),
+                    ),
+                    now,
+                );
+            }
+            self.windows.focus(app);
+        }
         // The App Store's desktop pin changes the grid; the host owns the tiles, so it runs the
         // request and stores the new order in the same frame.
         if let Some(module) = self.app_store.pin_request.take() {

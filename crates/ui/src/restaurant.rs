@@ -1548,10 +1548,11 @@ pub fn restaurant_window(
                         ui.add_space(8.0);
                         let dishes = state.filtered_menu();
                         if dishes.is_empty() {
-                            ui.label(
-                                RichText::new(texts.get("restaurant_menu_empty"))
-                                    .size(FONT_SMALL)
-                                    .color(theme.palette.text_muted),
+                            crate::components::empty_state(
+                                ui,
+                                theme,
+                                texts.get("restaurant_menu_empty"),
+                                texts.get("restaurant_menu_empty_hint"),
                             );
                         }
                         for dish in dishes {
@@ -1693,10 +1694,11 @@ pub fn restaurant_window(
                             .collect();
                         paid.sort_by_key(|o| std::cmp::Reverse(o.paid_at.unwrap_or(o.opened_at)));
                         if paid.is_empty() {
-                            ui.label(
-                                RichText::new(texts.get("restaurant_history_empty"))
-                                    .size(FONT_SMALL)
-                                    .color(theme.palette.text_muted),
+                            crate::components::empty_state(
+                                ui,
+                                theme,
+                                texts.get("restaurant_history_empty"),
+                                texts.get("restaurant_history_empty_hint"),
                             );
                         }
                         for order in paid {
@@ -2512,10 +2514,11 @@ fn quick_menu(
                 }
             });
         if dishes.is_empty() {
-            ui.label(
-                RichText::new(texts.get("restaurant_menu_empty"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
+            crate::components::empty_state(
+                ui,
+                theme,
+                texts.get("restaurant_menu_empty"),
+                texts.get("restaurant_menu_empty_hint"),
             );
         }
     });
