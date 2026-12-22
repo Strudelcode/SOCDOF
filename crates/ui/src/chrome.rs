@@ -742,21 +742,26 @@ fn title_button(
     }
     let activated = response.clicked() || focus.activate(id);
     let hovered = response.hovered() || focused;
-    if hovered || activated {
+    let t = if activated {
+        1.0
+    } else {
+        crate::motion::hover_t(ui.ctx(), id, hovered)
+    };
+    let target_fill = hover_fill.unwrap_or(theme.accent.light);
+    if t > 0.0 {
         ui.painter().rect(
             rect,
             Rounding::same(7.0),
-            hover_fill.unwrap_or(theme.accent.light),
+            crate::motion::mix(egui::Color32::TRANSPARENT, target_fill, t),
             Stroke::NONE,
         );
     }
-    let color = if hovered && hover_fill.is_some() {
+    let target_color = if hover_fill.is_some() {
         theme.palette.accent_on
-    } else if hovered {
-        theme.accent_text()
     } else {
-        theme.palette.text_muted
+        theme.accent_text()
     };
+    let color = crate::motion::mix(theme.palette.text_muted, target_color, t);
     icon.draw(
         ui.painter(),
         Rect::from_center_size(rect.center(), Vec2::splat(13.0)),

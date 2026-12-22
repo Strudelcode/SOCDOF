@@ -296,16 +296,35 @@ impl Theme {
             widget.rounding = Rounding::same(RADIUS_CONTROL);
         }
 
+        // Popup menus and dialogs share the card hairline, so floating surfaces never fall back
+        // to egui's neutral gray border.
+        visuals.window_stroke = Stroke::new(1.0_f32, self.palette.border);
+        visuals.menu_rounding = Rounding::same(RADIUS_CONTROL);
+
         ctx.set_visuals(visuals);
         ctx.style_mut(|style| {
             style.spacing.item_spacing = Vec2::splat(SPACING_UNIT);
             style.spacing.button_padding = Vec2::new(14.0, 8.0);
             style.spacing.interact_size = Vec2::new(0.0, CONTROL_HEIGHT);
-            // The legacy app styles scrollbars at six pixels with a translucent thumb.
+            // Transitions across the shell stay short and calm; the hover states and the view
+            // fade use the same timing rhythm.
+            style.animation_time = 0.12;
+            // The legacy app styles scrollbars at six pixels with a translucent thumb. The bar
+            // stays floating so content does not shift, but its thumb is longer, calmer and only
+            // shows while the pointer is over the area or the user is scrolling.
             let mut scroll = style.spacing.scroll;
+            scroll.floating = true;
             scroll.bar_width = 6.0;
-            scroll.floating_width = 6.0;
-            scroll.handle_min_length = 12.0;
+            scroll.floating_width = 4.0;
+            scroll.floating_allocated_width = 0.0;
+            scroll.handle_min_length = 28.0;
+            scroll.bar_inner_margin = 4.0;
+            scroll.dormant_background_opacity = 0.0;
+            scroll.active_background_opacity = 0.18;
+            scroll.interact_background_opacity = 0.32;
+            scroll.dormant_handle_opacity = 0.0;
+            scroll.active_handle_opacity = 0.45;
+            scroll.interact_handle_opacity = 0.85;
             style.spacing.scroll = scroll;
             style.text_styles = [
                 (

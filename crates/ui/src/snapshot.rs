@@ -1201,6 +1201,8 @@ fn capture_desktop(
                                 texts,
                                 focus,
                                 &mut textwerk,
+                                &store,
+                                crate::dashboard::SAMPLE_NOW_MS,
                             ),
                             _ => {}
                         }

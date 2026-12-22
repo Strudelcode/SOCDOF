@@ -6304,3 +6304,31 @@ and tab title stays text, no `IMG` element and no `innerHTML` call in task view 
 `cargo test --all-targets -- --test-threads=1`, `trunk build --release` verified. Table:
 `docs/security/ferroxyn-round2.md`. No new scanner run in the repo; the next external scan confirms
 zero FAIL findings.
+
+
+## Round 166 — Calmer surface, transitions and the Textwerk hand-off (2026-12-22)
+
+**Motion.** New `crates/ui/src/motion.rs` (exported from `lib.rs`) provides the easing/mix helpers
+and `ViewTransition` (180 ms fade from the window background on a view change; the first frame of a
+session stays sharp so snapshot goldens do not change). `gallery.rs` drives it through
+`paint_view_transition` in the tooltip layer. `theme.rs` tunes the floating scrollbar (6 pt bar,
+28 pt minimum handle, visible on hover/scroll only), sets `animation_time = 0.12`, and aligns
+window/menu strokes and radii with the card tokens. `components.rs` and `chrome.rs` animate
+hover/focus colours on shared buttons, icon buttons and window buttons in about 100 ms.
+
+**Textwerk ↔ Editor hand-off.** `TextwerkState::save_to_documents` writes the body as a SQLite
+document (`update_document` when the title exists, `insert_document` otherwise) and shows
+`textwerk_saved_document` / `textwerk_save_document_error` in the document strip; the new action
+"Im Editor speichern" sits in the File tab. The editor header has the new action
+"Im Textwerk öffnen": `EditorState::textwerk_payload` hands the trimmed draft title and body to the
+Textwerk window, in the gallery and in the browser host (`crates/web/src/lib.rs`, fields `textwerk`
+and `editor_textwerk`). Four keys were added in de/en/fr/es (`editor_open_textwerk`,
+`textwerk_save_document`, `textwerk_saved_document`, `textwerk_save_document_error`); catalogue
+3,860 keys. Tests: `the_open_draft_hands_its_title_and_body_to_textwerk`,
+`editor_header_hands_the_open_draft_to_the_textwerk_window`,
+`saving_hands_the_text_to_the_editor_documents` and the `motion` unit tests.
+
+**Evidence.** Browser proof with the release wasm and seeded desktop: `r166-editor-light/dark`,
+`r166-textwerk-light/dark`, `r166-textwerk-save-light/dark`, `r166-editor-document-light` in
+`docs/artifacts/gui-parity/` and `r166-browser-proof.md`. User-only checks are listed in
+`docs/fuer-strudelgame-offen.md`.

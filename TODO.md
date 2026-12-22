@@ -977,3 +977,29 @@
 - [x] Tabelle `docs/security/ferroxyn-round2.md`; Gates: `cargo fmt --all -- --check`,
       Clippy nativ und wasm `-D warnings`, `cargo test --all-targets -- --test-threads=1`,
       `trunk build --release`, `tsc --noEmit`, `node tests/dom_safety.test.mjs`.
+
+## Runde 166 — Ruhigere Oberfläche, Übergänge und Textwerk-Übergabe (2026-12-22)
+
+- [x] Ruhigere Scrollleiste: schmaler, längerer Griff (28 pt), zeigt sich nur bei Hover/Scrollen,
+      weiche Einblendung; Inhalt springt nicht, weil die Leiste schwebend bleibt (`crates/ui/src/theme.rs`)
+- [x] Weiche Übergänge zwischen Ansichten und Modulen: `motion::ViewTransition` blendet eine neu
+      geöffnete Ansicht in 180 ms aus der Fensterhintergrundfarbe ein; erstes Bild einer Sitzung bleibt
+      scharf, damit Snapshots stabil bleiben (`crates/ui/src/motion.rs`, `crates/ui/src/gallery.rs`)
+- [x] Hover- und Fokus-Übergänge: gemeinsame Knöpfe, Icon-Knöpfe und Fensterknöpfe blenden ihre
+      Hover-Fläche in 100 ms ein statt hart umzuschalten (`components.rs`, `chrome.rs`)
+- [x] Farben/Typografie: Popup- und Menürahmen nutzen die Karten-Haarlinie, Menü-Ecken den
+      Steuerradius, Animationstakt 120 ms (`theme.rs`)
+- [x] Modul-Übergabe Textwerk ↔ Editor: „Im Textwerk öffnen“ im Editor-Kopf übergibt Titel und Text
+      an das Textwerk; im Reiter „Datei“ legt „Im Editor speichern“ den Text als Dokument an oder
+      aktualisiert es gleichen Titels, Hinweis „Im Editor gespeichert“ in der Dokumentleiste; Tests
+      `saving_hands_the_text_to_the_editor_documents`,
+      `editor_header_hands_the_open_draft_to_the_textwerk_window`,
+      `the_open_draft_hands_its_title_and_body_to_textwerk`; vier neue Texte in de/en/fr/es (Katalog 3.860)
+- [x] Web-Host nachgezogen: Editor-Fenster zeigt nach der Übergabe das Textwerk und kehrt beim erneuten
+      Öffnen zur Dokumentliste zurück (`crates/web/src/lib.rs`); Browser-Belege `r166-*` hell und dunkel
+      plus `r166-browser-proof.md`
+- [x] Offene Handgriffe für den User in `docs/fuer-strudelgame-offen.md` gesammelt (Discord-Selbsttest,
+      Secrets, native Fensterprüfung, CI nach dem 1. Januar 2027)
+- [x] Lokal grün geprüft: `cargo fmt --all -- --check`, Clippy UI/Core/App/CLI und wasm `-D warnings`,
+      `cargo test -p socdof-ui --lib` (596 grün), `trunk build --release`, Browser-Belege `r166-*`;
+      Statusdateien, `STATUS.md`, `TODO.md` und `node freebuff-status/render.mjs` aktualisiert

@@ -139,8 +139,8 @@ pub fn button_with_id(
             }
             ButtonVariant::Ghost => (theme.accent.light, stroke),
         }
-    } else if response.hovered() || focused {
-        match variant {
+    } else {
+        let (hover_fill, hover_stroke) = match variant {
             ButtonVariant::Primary => (theme.accent.hover, stroke),
             ButtonVariant::Danger => (adjust(theme.palette.danger, -20), stroke),
             ButtonVariant::Warning => (theme.palette.warning, stroke),
@@ -149,9 +149,15 @@ pub fn button_with_id(
                 Stroke::new(1.0_f32, theme.accent.border),
             ),
             ButtonVariant::Ghost => (theme.accent.light, stroke),
-        }
-    } else {
-        (fill, stroke)
+        };
+        let t = crate::motion::hover_t(ui.ctx(), id, response.hovered() || focused);
+        (
+            crate::motion::mix(fill, hover_fill, t),
+            Stroke::new(
+                stroke.width,
+                crate::motion::mix(stroke.color, hover_stroke.color, t),
+            ),
+        )
     };
 
     let painter = ui.painter();
@@ -196,20 +202,18 @@ pub fn icon_button_with_id(
     }
     let keyboard = focus.activate(id);
     let activated = response.clicked() || keyboard;
-    if response.hovered() || focused || activated {
-        ui.painter().rect(
-            rect,
-            Rounding::same(RADIUS_CONTROL),
-            theme.accent.light,
-            Stroke::NONE,
-        );
+    let t = if activated {
+        1.0
+    } else {
+        crate::motion::hover_t(ui.ctx(), id, response.hovered() || focused)
+    };
+    let fill = crate::motion::mix(Color32::TRANSPARENT, theme.accent.light, t);
+    if t > 0.0 {
+        ui.painter()
+            .rect(rect, Rounding::same(RADIUS_CONTROL), fill, Stroke::NONE);
     }
     let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(18.0));
-    let color = if response.hovered() || focused {
-        theme.accent_text()
-    } else {
-        theme.palette.text
-    };
+    let color = crate::motion::mix(theme.palette.text, theme.accent_text(), t);
     icon.draw(ui.painter(), icon_rect, color, 1.6);
     if focused {
         focus.ring(ui, theme, rect);

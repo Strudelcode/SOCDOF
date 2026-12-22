@@ -1,4 +1,4 @@
-# Rust-Edition: was steht, was fehlt (Stand 2026-12-18)
+# Rust-Edition: was steht, was fehlt (Stand 2026-12-22)
 
 Diese Datei ist die kurze Gesamtübersicht über die Portierung von `SOCDOF - TS/` nach `crates/`.
 Sie ergänzt die Detaildokumente:
@@ -19,6 +19,14 @@ Sie ergänzt die Detaildokumente:
 | **Abweichung** | Bewusst anders, weil egui/Plattform es nicht hergeben (begründet) |
 
 ## 1. Was 1:1 fertig ist
+
+> **Runde 166 (2026-12-22).** Die Oberfläche reagiert weicher: Ansichten blenden in 180 ms aus der
+> Fensterfarbe ein, Knöpfe und Fensterknöpfe färben sich beim Überfahren in 100 ms ein, die
+> schwebende Scrollleiste ist schmaler und länger und erscheint nur bei Hover/Scrollen. Textwerk
+> und Editor sind verbunden: „Im Textwerk öffnen“ übergibt den Entwurf an den Ribbon-Editor
+> (Titel und Text), „Im Editor speichern“ im Reiter „Datei“ legt ihn als Dokument in der Datenbank
+> ab oder aktualisiert es; der Editor zeigt es danach in der Liste. Belege hell/dunkel: `r166-*`.
+> Offene Handgriffe: `docs/fuer-strudelgame-offen.md`.
 
 > **Runde 119 (2026-12-10).** Das Rechnungsformular endet wieder im Bogen: die Inhalts-Spalte
 > lässt links und rechts 20 Punkte frei, und die grüne Karte „FatturaPA & SdI“ schneidet das

@@ -110,6 +110,8 @@ pub struct EditorState {
     pub spell_ignored: Vec<String>,
     /// Character selection of the body editor, kept while the ribbon has the focus.
     pub selection: (usize, usize),
+    /// Set when the header asked to carry the open draft over to the Textwerk window.
+    pub open_textwerk: bool,
     saved: Option<SavedDocument>,
     pending: Option<PendingAction>,
     loaded_query: String,
@@ -117,6 +119,14 @@ pub struct EditorState {
 }
 
 impl EditorState {
+    /// Title and body of the open draft for the Textwerk window.
+    ///
+    /// The title is trimmed; an empty title stays empty so the caller can supply its own
+    /// translated fallback name.
+    pub fn textwerk_payload(&self) -> (String, String) {
+        (self.draft.name.trim().to_string(), self.draft.body.clone())
+    }
+
     /// Creates an unloaded editor.
     pub fn new() -> Self {
         Self {
@@ -479,18 +489,31 @@ fn header(
     let status = state
         .is_dirty()
         .then(|| (texts.get("editor_unsaved"), Tone::Warning));
-    crate::chrome::module_header(
+    let header = crate::chrome::ModuleHeader {
+        app: crate::chrome::app_chrome("editor"),
+        title: texts.get("editor_title"),
+        subtitle: texts.get("editor_subtitle"),
+        status,
+    };
+    let open_textwerk = [crate::chrome::HeaderAction {
+        id: egui::Id::new("socdof-editor-open-textwerk"),
+        key: "textwerk",
+        label_key: "editor_open_textwerk",
+        primary: false,
+    }];
+    crate::chrome::module_header_with_actions(
         ui,
         theme,
         texts,
         focus,
-        crate::chrome::ModuleHeader {
-            app: crate::chrome::app_chrome("editor"),
-            title: texts.get("editor_title"),
-            subtitle: texts.get("editor_subtitle"),
-            status,
-        },
+        header,
         &mut actions.back,
+        &open_textwerk,
+        &mut |key| {
+            if key == "textwerk" {
+                state.open_textwerk = true;
+            }
+        },
     );
 }
 
@@ -1221,6 +1244,23 @@ mod tests {
 
     fn state_for(store: &Store) -> EditorState {
         state(store)
+    }
+
+    #[test]
+    fn the_open_draft_hands_its_title_and_body_to_textwerk() {
+        let mut state = EditorState::new();
+        state.draft.name = "  Angebot Frühjahr  ".to_string();
+        state.draft.body = "Guten Tag,\n\nanbei unser Angebot.".to_string();
+        assert_eq!(
+            state.textwerk_payload(),
+            (
+                "Angebot Frühjahr".to_string(),
+                "Guten Tag,\n\nanbei unser Angebot.".to_string()
+            )
+        );
+        state.draft.name = "   ".to_string();
+        state.draft.body.clear();
+        assert_eq!(state.textwerk_payload(), (String::new(), String::new()));
     }
 
     #[test]

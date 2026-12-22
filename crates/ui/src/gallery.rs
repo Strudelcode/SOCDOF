@@ -529,6 +529,10 @@ pub struct GalleryState {
     pub screen_rect: Rect,
     /// Shell overlays, wallpaper and widgets of the desktop and gallery.
     pub shell: ShellState,
+    /// Fade between the active desktop, module views and the gallery.
+    pub view_transition: crate::motion::ViewTransition,
+    /// Eased fade-in progress of the active view, `None` once the view has settled.
+    pub view_fade: Option<f32>,
     /// Dashboard module state.
     pub dashboard: DashboardState,
     /// Whether the dashboard screen is shown instead of the gallery.
@@ -842,6 +846,8 @@ impl GalleryState {
                 }
                 shell
             },
+            view_transition: crate::motion::ViewTransition::default(),
+            view_fade: None,
             dashboard,
             dashboard_open: false,
             contacts: contacts_state,
@@ -1324,6 +1330,81 @@ fn handle_global_shortcuts(ctx: &Context, state: &mut GalleryState, now: i64) {
     }
 }
 
+/// Stable key of the desktop view that is on screen in this frame.
+fn active_view_key(state: &GalleryState) -> &'static str {
+    if state.desktop_open {
+        "desktop"
+    } else if state.dashboard_open {
+        "dashboard"
+    } else if state.contacts_open {
+        "contacts"
+    } else if state.products_open {
+        "products"
+    } else if state.projects_open {
+        "projects"
+    } else if state.fleet_open {
+        "fleet"
+    } else if state.restaurant_open {
+        "restaurant"
+    } else if state.quick_billing_open {
+        "ios_billing"
+    } else if state.table_open {
+        "table"
+    } else if state.invoices_open {
+        "invoices"
+    } else if state.accounting_open {
+        "accounting"
+    } else if state.purchases_open {
+        "purchases"
+    } else if state.pos_open {
+        "pos"
+    } else if state.appointments_open {
+        "calendar"
+    } else if state.settings_open {
+        "settings"
+    } else if state.users_open {
+        "users"
+    } else if state.editor_open {
+        "editor"
+    } else if state.app_store_open {
+        "app-store"
+    } else if state.support_open {
+        "support"
+    } else if state.reports_open {
+        "reports"
+    } else if state.therapie_open {
+        "therapy"
+    } else {
+        "gallery"
+    }
+}
+
+/// Paints the short fade from the window background over a freshly opened view.
+fn paint_view_transition(ctx: &Context, theme: &Theme, progress: Option<f32>) {
+    let Some(progress) = progress else {
+        return;
+    };
+    let alpha = ((1.0 - progress.clamp(0.0, 1.0)) * 255.0).round() as u8;
+    if alpha == 0 {
+        return;
+    }
+    let background = theme.palette.background;
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Tooltip,
+        Id::new("socdof-view-fade"),
+    ));
+    painter.rect_filled(
+        ctx.screen_rect(),
+        egui::Rounding::same(0.0),
+        egui::Color32::from_rgba_unmultiplied(
+            background.r(),
+            background.g(),
+            background.b(),
+            alpha,
+        ),
+    );
+}
+
 /// Renders the gallery or active desktop screen into the egui context.
 pub fn gallery(ctx: &Context, state: &mut GalleryState) {
     state.screen_rect = ctx.screen_rect();
@@ -1342,6 +1423,13 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
     let now = now_millis();
 
     handle_global_shortcuts(ctx, state, now);
+    // Only the desktop shell fades between views; the sign-in flow has its own hand-over fade.
+    state.view_fade = if state.auth_open {
+        state.view_transition.reset();
+        None
+    } else {
+        state.view_transition.progress(ctx, active_view_key(state))
+    };
 
     // Authentication remains active while the desktop is visible. The login renderer cannot
     // own the idle timer because it is not called during normal desktop frames.
@@ -1862,6 +1950,8 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                         texts,
                         focus,
                         &mut state.textwerk,
+                        store,
+                        now,
                     );
                     false
                 }
@@ -2210,6 +2300,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
         crate::feedback_native::tick(ctx, &mut state.feedback, &mut state.feedback_native);
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2328,6 +2419,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2354,6 +2446,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2380,6 +2473,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2418,6 +2512,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2444,6 +2539,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2477,6 +2573,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2510,6 +2607,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2536,6 +2634,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2562,6 +2661,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2595,6 +2695,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2628,6 +2729,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2654,6 +2756,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2680,6 +2783,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2706,6 +2810,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2722,6 +2827,34 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                 now,
             );
         });
+        if state.editor.open_textwerk {
+            state.editor.open_textwerk = false;
+            let (title, body) = state.editor.textwerk_payload();
+            state.textwerk.title = if title.is_empty() {
+                texts.get("editor_new_document").to_string()
+            } else {
+                title
+            };
+            state.textwerk.body = body;
+            state.textwerk.styles.clear();
+            state.textwerk.selection = (0, 0);
+            state.textwerk.notice = None;
+            state.textwerk.snapshot();
+            state.editor_open = false;
+            state.editor.back = false;
+            let app = AppId::new("editor");
+            let area = work_area(state.screen_rect);
+            let index = state.desktop_windows.windows().len();
+            state.desktop_windows.open(
+                Window::new(
+                    app,
+                    app_label(&texts, app),
+                    crate::desktop::app_window_rect(area, app, index),
+                ),
+                now,
+            );
+            state.desktop_open = true;
+        }
         if closed.close || closed.minimize || state.editor.back {
             state.editor_open = false;
             state.editor.back = false;
@@ -2732,6 +2865,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2777,6 +2911,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2803,6 +2938,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2829,6 +2965,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2855,6 +2992,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -2895,6 +3033,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
     }
@@ -4099,6 +4238,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
         &mut state.focus,
         &mut state.shell.onboarding,
     );
+    paint_view_transition(ctx, &theme, state.view_fade);
     state.focus.finish_frame();
 }
 
@@ -4948,6 +5088,30 @@ mod tests {
         assert!(!state.dashboard_open, "dashboard did not close");
         assert_eq!(state.editor.documents.len(), 2);
         assert!(state.editor.selected.is_some());
+    }
+
+    #[test]
+    fn editor_header_hands_the_open_draft_to_the_textwerk_window() {
+        let mut app = GalleryInput::at(1440.0, 900.0, Appearance::Light);
+        app.state.editor_open = true;
+        app.state.desktop_open = false;
+        app.frame(Vec::new());
+        app.state.editor.draft.name = "Angebot".to_string();
+        app.state.editor.draft.body = "Guten Tag".to_string();
+        app.frame(Vec::new());
+        let rect = app.rect_of(Id::new("socdof-editor-open-textwerk"));
+        app.click_at(rect.center());
+        app.frame(Vec::new());
+        assert!(!app.state.editor_open, "editor stays open");
+        assert!(app.state.desktop_open, "desktop does not come back");
+        assert!(app
+            .state
+            .desktop_windows
+            .windows()
+            .iter()
+            .any(|window| window.app().as_str() == "editor"));
+        assert_eq!(app.state.textwerk.title, "Angebot");
+        assert_eq!(app.state.textwerk.body, "Guten Tag");
     }
 
     #[test]

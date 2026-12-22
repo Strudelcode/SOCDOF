@@ -72,6 +72,7 @@ use socdof_ui::settings::{settings_window, DataFolderRequest, MoveOutcome, Setti
 use socdof_ui::shell::{Onboarding, ShellState};
 use socdof_ui::studio::StudioTab;
 use socdof_ui::support::{support_window, SupportState};
+use socdof_ui::textwerk::{textwerk_window, TextwerkState};
 use socdof_ui::theme::{Appearance, Theme};
 use socdof_ui::therapie::{therapie_window, TherapieState};
 use socdof_ui::tokens::FONT_SMALL;
@@ -222,6 +223,10 @@ struct WebApp {
     users: UsersState,
     /// Document editor module.
     editor: EditorState,
+    /// Ribbon text editor shown in the editor window after the hand-off.
+    textwerk: TextwerkState,
+    /// Whether the editor window currently shows the ribbon text editor.
+    editor_textwerk: bool,
     /// App Store module.
     app_store: AppStoreState,
     /// Support module.
@@ -327,6 +332,8 @@ impl WebApp {
             settings: SettingsState::new(),
             users: UsersState::new(),
             editor: EditorState::new(),
+            textwerk: TextwerkState::default(),
+            editor_textwerk: false,
             app_store: AppStoreState::new(),
             support: SupportState::new(),
             reports: ReportsState::new(),
@@ -668,7 +675,10 @@ impl WebApp {
                 self.settings.refresh(&self.store)?;
             }
             "users" => self.users.refresh(&self.store)?,
-            "editor" => self.editor.reset_for_open(&self.store)?,
+            "editor" => {
+                self.editor.reset_for_open(&self.store)?;
+                self.editor_textwerk = false;
+            }
             "app-store" => self.app_store.reset_for_open(&self.store)?,
             "support" => self.support.reset_for_open(&self.store)?,
             "feedback" => self.feedback.reset_for_open(now),
@@ -820,6 +830,8 @@ impl WebApp {
                 settings,
                 users,
                 editor,
+                textwerk,
+                editor_textwerk,
                 app_store,
                 support,
                 reports,
@@ -943,7 +955,29 @@ impl WebApp {
                         std::mem::take(&mut users.back)
                     }
                     "editor" => {
-                        editor_window(ctx, active, ui, theme, texts, focus, editor, store, now);
+                        if *editor_textwerk {
+                            textwerk_window(
+                                ctx, active, ui, theme, texts, focus, textwerk, store, now,
+                            );
+                        } else {
+                            editor_window(ctx, active, ui, theme, texts, focus, editor, store, now);
+                            if editor.open_textwerk {
+                                editor.open_textwerk = false;
+                                let (title, body) = editor.textwerk_payload();
+                                textwerk.title = if title.is_empty() {
+                                    texts.get("editor_new_document").to_string()
+                                } else {
+                                    title
+                                };
+                                textwerk.body = body;
+                                textwerk.styles.clear();
+                                textwerk.selection = (0, 0);
+                                textwerk.notice = None;
+                                textwerk.snapshot();
+                                *editor_textwerk = true;
+                                ctx.request_repaint();
+                            }
+                        }
                         false
                     }
                     "app-store" => {

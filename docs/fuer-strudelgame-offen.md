@@ -1,0 +1,145 @@
+# Für Strudelgame offen — was nur du tun kannst
+
+Stand: 22. Dezember 2026, Runde 166. Alles, was ohne dich machbar war, ist im Repository auf
+`main` erledigt und lokal geprüft. Dieses Dokument listet die Handgriffe, die deinen Account, deinen
+Rechner oder dein GitHub brauchen. Jeder Schritt ist für Einsteiger beschrieben.
+
+Wichtig vorab: Dein GitHub-Actions-Kontingent ist bis **1. Januar 2027** aufgebraucht. Bis dahin
+laufen keine Workflows. Die neuen Commits sind deshalb mit `[skip ci]` markiert, damit sie keine
+Actions anstoßen. Der Workflow **„Discord bot selftest“** bleibt unangetastet und wartet auf dich.
+
+---
+
+## 1. Discord-Bot-Token als GitHub-Secret prüfen oder anlegen
+
+Der Bot-Weg (Forenbeiträge mit Tag, Tags und Antworten zurücklesen, Beitrag wieder löschen) ist
+bisher **nie live gelaufen**, weil auf dem Rechner kein Token lag. Damit der Selbsttest später
+arbeiten kann, muss das Secret im GitHub-Repository liegen.
+
+1. Öffne im Browser `https://github.com/Strudelcode/SOCDOF`.
+2. Klicke oben auf **Settings** (Zahnrad, nur sichtbar, wenn du angemeldet bist und Admin bist).
+3. Klicke in der linken Leiste auf **Secrets and variables**, dann auf **Actions**.
+4. Sieh in der Liste **Repository secrets** nach, ob dort `DISCORD_BOT_TOKEN` steht.
+   - **Wenn ja:** Fertig. Weiter mit Punkt 2.
+   - **Wenn nein:** Klicke rechts oben auf **New repository secret**.
+     - Feld **Name:** `DISCORD_BOT_TOKEN` (genau so, große Buchstaben).
+     - Feld **Secret:** den Bot-Token des Discord-Bots einfügen (aus dem Discord Developer Portal,
+       Reiter **Bot**, Knopf **Reset Token** bzw. **Copy**). Der Token wird nie angezeigt und nie
+       in die Logs geschrieben.
+     - Klicke **Add secret**. Danach steht `DISCORD_BOT_TOKEN` in der Liste.
+5. Optional prüfen: Der Bot muss im Discord-Server die Rolle/Rechte haben, in den drei Forenkanälen
+   Beiträge zu erstellen, zu lesen und zu löschen. Die Kanal- und Tag-IDs stehen fest im Code
+   (Bug, Feedback, Idee); neue Discord-Tags werden später automatisch erkannt.
+
+**Was danach passiert:** Der native Desktop-Build nutzt den Token nur auf deinem Rechner
+(`SOCDOF_DISCORD_BOT_TOKEN`). Der Web-Build bekommt ihn nie, dort springen die Webhooks ein.
+
+## 2. „Discord bot selftest“ in GitHub Actions starten (ab 1. Januar 2027)
+
+Der Workflow ist auf **manuell** gestellt. Er legt einen echten Forenbeitrag mit Tag an, liest Tag
+und Antworten zurück und löscht den Beitrag wieder. Es bleibt nichts im Discord stehen.
+
+1. Öffne `https://github.com/Strudelcode/SOCDOF`.
+2. Klicke oben auf den Reiter **Actions**.
+3. Klicke in der linken Liste auf **Discord bot selftest**.
+4. Klicke rechts auf **Run workflow**.
+5. Im kleinen Fenster:
+   - **Use workflow from:** `Branch: main` stehen lassen.
+   - **Feedback type to create and delete again:** `bug` wählen (oder `feedback` / `idee`, jeweils
+     ein eigener Lauf).
+   - Klicke den grünen Knopf **Run workflow**.
+6. Warte etwa 2–5 Minuten. Der neue Lauf erscheint oben in der Liste. Klicke darauf, dann auf
+   **selftest (bug)**, dann auf **Run Discord bot selftest**, um das Log zu sehen.
+7. **Wenn der Haken grün ist:** Der Bot-Weg ist live bestätigt. Im Discord ist kein Testbeitrag mehr
+   vorhanden.
+8. **Wenn der Lauf rot ist:** Öffne den roten Schritt **Run Discord bot selftest** und schicke mir
+   die letzten Zeilen des Logs (keine Tokens, die stehen dort nicht drin). Häufigste Ursachen:
+   Token abgelaufen oder Bot nicht im Server.
+
+**Was danach passiert:** Das Secret wird nur zur Laufzeit an das CLI übergeben; der Test löscht
+seinen Forenbeitrag selbst wieder.
+
+## 3. Optional: Webhook-Geheimnisse für den Web-Build
+
+Der Browser nutzt die drei Discord-Webhooks als Rückfall, weil dort kein Bot-Token erlaubt ist.
+Die Adressen gehören in die Umgebung deiner Web-Auslieferung (z. B. GitHub Environment Variables
+oder die Variablen deines Hosters), nicht in den Code.
+
+1. Öffne wieder **Settings → Secrets and variables → Actions**.
+2. Wechsle auf den Reiter **Variables** und prüfe, ob diese drei Einträge vorhanden sind:
+   - `SOCDOF_DISCORD_WEBHOOK_BUG`
+   - `SOCDOF_DISCORD_WEBHOOK_FEEDBACK`
+   - `SOCDOF_DISCORD_WEBHOOK_IDEE`
+3. Fehlt eine, klicke **New repository variable**, trage den Namen und die Webhook-Adresse des
+   passenden Discord-Kanals ein und speichere.
+4. Beim nächsten Web-Build prüfen: Einstellungen → **Feedback & Bugs** öffnen. Steht dort ein
+   Hinweis, dass keine Webhook-Adresse aktiv ist, fehlt die Variable für diesen Bereich.
+
+## 4. Natives Fenster auf deinem Rechner von Hand prüfen
+
+Diese Punkte brauchen ein echtes Fenster mit Maus und Bildschirm. Der Browser-Test kann sie nicht
+ersetzen.
+
+1. Starte die Windows-App (installierte App oder das Fenster aus dem Release) und melde dich an.
+2. **Fensterrahmen:** Ziehe das Fenster an der Titelleiste, ändere die Größe an der Ecke und drücke
+   oben rechts auf das **X**. Erwartung: Die Rückfrage „Möchtest du die App wirklich schließen?“
+   steht **vor** dem Fenster; „Abbrechen“ lässt die App offen, „Schließen“ beendet sie ganz.
+3. **Minimieren und Maximieren** über die Knöpfe oben rechts: Die App verschwindet in die
+   Taskleiste und kommt mit demselben Inhalt zurück. Der Inhalt wird nicht abgeschnitten.
+4. **Taskleiste und Desktop:** Klicke mit der rechten Maustaste auf einen Taskleisten-Knopf und auf
+   eine Desktop-Kachel. Erwartung: Das Menü öffnet sich über der Leiste und verdeckt nichts; ein
+   Klick daneben oder **Escape** schließt es. Ziehe eine Kachel auf eine andere Stelle und starte
+   die App neu — die Kachel steht wieder dort.
+5. **Anzeige:** Stelle in den Einstellungen unter **Anzeige** die Skalierung auf 125 % und schalte
+   das Nachtlicht ein, speichere und starte die App neu. Erwartung: Beides ist nach dem Anmelden
+   sofort aktiv. Prüfe auch, ob die Taskleiste am unteren Rand vollständig sichtbar bleibt.
+6. **Tastatur und Suche:** Drücke **Strg + K**. Erwartung: Die Suche öffnet sich, tippe z. B.
+   „Rechnung“ und drücke **Escape**. Mit **F11** geht das Vollbild an und aus.
+7. **Textwerk ↔ Editor:** Öffne den **Texteditor** (über die Kachel oder den Dashboard-Knopf),
+   tippe einen Dokumentnamen und einen Satz, klicke oben rechts **Im Textwerk öffnen**. Erwartung:
+   Das Textwerk öffnet sich mit dem Namen in der blauen Leiste und dem Satz auf der Seite.
+   Wechsle auf den Reiter **Datei** und klicke **Im Editor speichern**. Erwartung: Oben erscheint
+   kurz „Im Editor gespeichert“. Schließe das Fenster (oder lade die Seite neu) und öffne den
+   **Texteditor** erneut: Der Text steht als Dokument in der linken Liste und bleibt nach einem
+   Neustart erhalten.
+8. **Rollen und Anmeldung:** Melde dich ab und wieder an. Erwartung: Beim Start erscheint die
+   Anmeldekarte; nach dem Passwort sofort der Desktop.
+
+Wenn etwas nicht so aussieht oder sich nicht so anfühlt, mache ein Bildschirmfoto und beschreibe
+den Schritt; ich kann es dann nachstellen.
+
+## 5. Nach dem 1. Januar 2027: CI wieder laufen lassen
+
+Bis dahin sind die Commits mit `[skip ci]` gepusht, damit GitHub keine Actions startet.
+
+1. Öffne `https://github.com/Strudelcode/SOCDOF` → **Actions**.
+2. Wähle links **Rust**.
+3. Klicke rechts auf **Run workflow**, lasse `Branch: main` stehen und starte den Lauf.
+4. Warte auf die drei Jobs **Format**, **Test** und **Desktop** (dauert je nach Warteschlange
+   15–40 Minuten). Sind alle grün, ist der Stand zusätzlich in der Cloud bestätigt.
+5. Optional: Prüfe unter **Actions**, ob der letzte Lauf von **Discord bot selftest** (Punkt 2)
+   grün ist.
+
+## 6. Nur bei Bedarf: Release- und Installer-Geheimnisse
+
+Diese Secrets werden nur für einen echten Release oder signierten Windows-Installer gebraucht:
+
+- `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `TAURI_UPDATER_PUBKEY`
+  (Selbst-Update/Signatur)
+- `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD`, `WINDOWS_CERTIFICATE_THUMBPRINT`
+  (signierter Windows-Installer)
+- `DISCORD_THREAD_ID` (Release-Meldung in den Discord-Thread)
+
+Prüfen kannst du sie genauso wie in Punkt 1 unter **Settings → Secrets and variables → Actions**.
+Fehlt eines, schlägt nur der entsprechende Release-Schritt fehl; die App selbst läuft normal.
+
+---
+
+## Was ich noch nicht prüfen konnte
+
+- **Discord-Bot live:** braucht `DISCORD_BOT_TOKEN` und einen Lauf von „Discord bot selftest“
+  (Punkte 1 und 2). Webhook-Versand im Browser ist mit Attrappen belegt, nicht mit echten Kanälen.
+- **Echtes natives Fenster:** Fensterrahmen, Ziehen, DPI, mehrere Bildschirme und echte
+  Tastatureingabe (Punkt 4).
+- **Echter Browserstart des Handbuchs** und ein frisches Konto nach dem Neuladen: im Preview-Panel
+  gegengeprüft, auf einem echten Arbeitsplatz noch offen.

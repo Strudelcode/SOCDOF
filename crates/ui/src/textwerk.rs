@@ -17,7 +17,10 @@ use egui::{
 };
 use std::path::PathBuf;
 
+use socdof_core::domain::document::Document;
 use socdof_core::domain::settings::Language;
+use socdof_core::error::CoreResult;
+use socdof_core::store::Store;
 
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
@@ -320,6 +323,8 @@ pub struct TextwerkState {
     pub history: Vec<String>,
     /// Number of applied snapshots.
     pub history_pos: usize,
+    /// Catalogue key of the last hand-off to the document list, shown in the document bar.
+    pub notice: Option<&'static str>,
 }
 
 impl Default for TextwerkState {
@@ -362,6 +367,7 @@ impl TextwerkState {
             images: Vec::new(),
             history: vec![String::new()],
             history_pos: 0,
+            notice: None,
         }
     }
 
@@ -494,6 +500,33 @@ impl TextwerkState {
             self.history.push(self.body.clone());
             self.history_pos = self.history.len() - 1;
         }
+    }
+
+    /// Hands the current text over to the document list of the editor module.
+    ///
+    /// A document with the same title is updated in place, so saving the same draft twice never
+    /// duplicates rows; a new title creates a document. The text becomes visible in the Text
+    /// Editor module and survives a restart, because it is stored in the SQLite database.
+    pub fn save_to_documents(&mut self, store: &Store, now: i64) -> CoreResult<()> {
+        let title = self.title.trim();
+        let name = if title.is_empty() { "Dokument" } else { title };
+        let existing = store
+            .list_documents()?
+            .into_iter()
+            .find(|document| document.name == name);
+        match existing {
+            Some(mut document) => {
+                document.body = self.body.clone();
+                document.updated_at = now;
+                store.update_document(&document)?;
+            }
+            None => {
+                let document = Document::new(name, self.body.clone(), now);
+                store.insert_document(&document)?;
+            }
+        }
+        self.snapshot();
+        Ok(())
     }
 
     /// Undoes the last edit.
@@ -688,9 +721,10 @@ pub fn textwerk_window(
     texts: &UiTexts,
     _focus: &mut FocusState,
     state: &mut TextwerkState,
+    store: &Store,
+    now: i64,
 ) {
     let _ = ctx;
-    let _ = texts;
     // The window frame hands the editor a rect that stops short of the right edge, which left a
     // white strip beside the ribbon and cut the last group caption. The clip rect is the visible
     // window content, so the ribbon and page span it.
@@ -829,7 +863,23 @@ pub fn textwerk_window(
         Vec2::new(area.width(), RIBBON_HEIGHT),
     );
     painter.rect_filled(ribbon, Rounding::same(0.0), panel_fill(theme));
-    paint_ribbon(ui, &painter, theme, &labels, ribbon, state);
+    paint_ribbon(
+        ui, &painter, theme, texts, &labels, ribbon, state, store, now,
+    );
+    if let Some(key) = state.notice {
+        let color = if key.ends_with("error") {
+            theme.palette.danger
+        } else {
+            theme.palette.success
+        };
+        painter.text(
+            Pos2::new(doc_bar.center().x + 24.0, doc_bar.center().y),
+            egui::Align2::CENTER_CENTER,
+            texts.get(key),
+            FontId::new(10.5, crate::theme::semibold()),
+            color,
+        );
+    }
     painter.hline(
         ribbon.x_range(),
         ribbon.bottom() - 0.5,
@@ -1059,13 +1109,17 @@ pub fn textwerk_window(
 }
 
 /// Paints the groups of the active ribbon tab.
+#[allow(clippy::too_many_arguments)]
 fn paint_ribbon(
     ui: &mut Ui,
     painter: &egui::Painter,
     theme: &Theme,
+    texts: &UiTexts,
     labels: &Labels,
     rect: Rect,
     state: &mut TextwerkState,
+    store: &Store,
+    now: i64,
 ) {
     let inner = Rect::from_min_max(
         Pos2::new(rect.left() + 12.0, rect.top() + 8.0),
@@ -1080,6 +1134,7 @@ fn paint_ribbon(
                 (labels.save(), Icon::HardDrive),
                 (labels.print(), Icon::Grid),
                 (labels.export(), Icon::Download),
+                (texts.get("textwerk_save_document"), Icon::BookOpen),
             ];
             if let Some(index) = paint_action_row(ui, painter, theme, inner, &actions, 0) {
                 match index {
@@ -1087,6 +1142,7 @@ fn paint_ribbon(
                         state.body.clear();
                         state.styles.clear();
                         state.selection = (0, 0);
+                        state.notice = None;
                         state.snapshot();
                     }
                     1 => {
@@ -1095,9 +1151,16 @@ fn paint_ribbon(
                         );
                         state.styles.clear();
                         state.selection = (0, 0);
+                        state.notice = None;
                         state.snapshot();
                     }
                     2 => state.snapshot(),
+                    5 => {
+                        state.notice = Some(match state.save_to_documents(store, now) {
+                            Ok(()) => "textwerk_saved_document",
+                            Err(_) => "textwerk_save_document_error",
+                        });
+                    }
                     _ => {}
                 }
             }
@@ -2019,7 +2082,7 @@ fn paint_action_row(
     painter: &egui::Painter,
     theme: &Theme,
     rect: Rect,
-    actions: &[(&'static str, Icon)],
+    actions: &[(&str, Icon)],
     _selected: usize,
 ) -> Option<usize> {
     let mut clicked = None;
@@ -2373,6 +2436,34 @@ mod tests {
         state.format_selection(|style| style.italic = true);
         assert!(state.styles.iter().all(|style| style.italic));
         assert_eq!(state.styles.iter().filter(|style| style.bold).count(), 5);
+    }
+
+    #[test]
+    fn saving_hands_the_text_to_the_editor_documents() {
+        let store = socdof_core::store::Store::open_in_memory().expect("store");
+        let mut state = TextwerkState::new();
+        state.title = "Angebot Frühjahr".to_string();
+        state.body = "Guten Tag,\n\nanbei unser Angebot.".to_string();
+        state.save_to_documents(&store, 1_000).expect("first save");
+        let documents = store.list_documents().expect("documents");
+        assert_eq!(documents.len(), 1);
+        assert_eq!(documents[0].name, "Angebot Frühjahr");
+        assert_eq!(documents[0].body, state.body);
+        assert_eq!(documents[0].created_at, 1_000);
+
+        // Saving the same title again updates the row instead of duplicating it.
+        state.body = "Guten Tag,\n\nanbei unser aktualisiertes Angebot.".to_string();
+        state.save_to_documents(&store, 2_000).expect("second save");
+        let documents = store.list_documents().expect("documents");
+        assert_eq!(documents.len(), 1);
+        assert_eq!(documents[0].body, state.body);
+        assert_eq!(documents[0].updated_at, 2_000);
+
+        // A new title becomes a second document.
+        state.title = "Notiz".to_string();
+        state.body = "Kurz notiert.".to_string();
+        state.save_to_documents(&store, 3_000).expect("third save");
+        assert_eq!(store.list_documents().expect("documents").len(), 2);
     }
 
     #[test]

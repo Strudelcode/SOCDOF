@@ -84,6 +84,7 @@ mod invoice_tokens;
 pub mod invoices;
 pub mod link;
 pub mod migration;
+pub mod motion;
 pub mod offscreen;
 pub mod parity;
 pub mod pos;
