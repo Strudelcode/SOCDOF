@@ -3898,6 +3898,21 @@ pub const UI_KEYS: &[&str] = &[
     "window_reopen_confirm",
     "window_reopen_title",
     "window_restore",
+    "fleet_contact",
+    "fleet_no_contact",
+    "invoices_contact_none",
+    "invoices_trip_empty",
+    "invoices_trip_empty_hint",
+    "invoices_trip_hint",
+    "invoices_trip_no_contact_hint",
+    "invoices_trip_pick",
+    "invoices_trip_rate_missing",
+    "invoices_trip_rate_missing_hint",
+    "invoices_trip_title",
+    "settings_error_km_rate",
+    "settings_km_rate_hint",
+    "settings_km_rate_label",
+    "settings_km_rate_unit",
 ];
 
 /// Legacy store key for the single user-managed language overlay.

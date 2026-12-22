@@ -6419,3 +6419,41 @@ Tests grün.
 Formular mit Kontaktdaten, Kontaktauswahl, Lager-Picker mit Artikel, doppelte Übernahme,
 gespeicherte Rechnung und beide leeren Zustände. Handprüfung in `docs/fuer-strudelgame-offen.md`
 um Schritt 11 ergänzt. Offen bleibt nur der native Druck/PDF mit eingefrorenem Empfänger.
+
+
+## Runde 170 — Flotte → Rechnung und Kilometersatz (2026-12-22)
+
+**Kilometersatz.** Das Firmenprofil trägt `fleet_km_rate_cents` (serde default 50 Cent, `None`
+heißt „kein Satz gesetzt“, Validierung `fleet_km_rate_invalid`). Die Einstellungen zeigen im
+Abschnitt Allgemein das Feld „Kilometersatz“ mit Vorschau in der Profilwährung; ein leeres Feld
+speichert `None`, ungültige oder negative Eingaben melden `settings_error_km_rate`. Der Satz wird
+beim Übernehmen einer Fahrt als Einzelpreis in die Rechnungsposition kopiert; spätere Änderungen
+am Satz verändern bestehende Rechnungen nicht.
+
+**Kontakt an Fahrzeug und Fahrt.** Schema v32 ergänzt optionale Spalten `contact_id` an
+`fleet_vehicles` und `fleet_trips` (Migration `SCHEMA_V32`). Die Domain-Typen, der Store und die
+beiden Flottenformulare führen die Kontaktauswahl; der Empfänger einer Fahrtrechnung bevorzugt den
+Kontakt der Fahrt und fällt sonst auf den Kontakt des Fahrzeugs zurück.
+
+**Flotte → Rechnung.** Der Knopf „Aus Fahrtenbuch übernehmen“ öffnet einen Vordergrund-Picker
+(`trip_picker_dialog`) mit Fahrten (Datum, Strecke, Fahrzeug, Kontaktstatus, Preisvorschau).
+„Übernehmen“ fügt die Fahrt als Position mit Beschreibung `DD.MM.YYYY · Start – Ziel · Kennzeichen`,
+Menge = km, Einzelpreis = Satz und 19 % Steuer ein; der Picker bleibt offen und nimmt weitere
+Fahrten an. Eine Fahrt ohne Kontakt lässt den Empfänger leer und zeigt den kurzen Hinweis; ein
+leeres Fahrtenbuch und ein fehlender Kilometersatz haben eigene Leerzustände. Escape schließt zuerst
+Picker oder offene Popups und erst danach das Formular.
+
+**Texte.** 15 neue Keys in de/en/fr/es (`fleet_contact`, `fleet_no_contact`, `invoices_contact_none`,
+`invoices_trip_*`, `settings_error_km_rate`, `settings_km_rate_*`), Katalog 3.894.
+
+**Tests.** Vier neue bzw. erweiterte Tests in Core und UI: `billing_line_carries_date_route_vehicle_and_copies_the_rate`,
+`trip_picker_adds_trips_with_rate_freezes_it_and_uses_the_contact` (mehrfache Übernahme, eingefrorener
+Satz), `trip_picker_explains_missing_rate_empty_logbook_and_trip_without_contact` und
+`the_general_draft_round_trips_the_kilometer_rate_and_shows_it_in_the_profile_currency`; 605 UI-Tests.
+
+**Belege.** `r170-*` hell/dunkel in `docs/artifacts/gui-parity/` und `r170-browser-proof.md`:
+Rechnungsformular mit neuem Knopf, Fahrtenbuch-Picker hell/dunkel, Fahrt ohne Kontakt mit Hinweis,
+übernommene Fahrtposition, automatisch gefüllter Empfänger, gespeicherte Rechnung, leeres
+Fahrtenbuch, fehlender Kilometersatz und Einstellungen mit Kilometersatz. Handprüfung in
+`docs/fuer-strudelgame-offen.md` um Schritt 12 ergänzt. Offen bleibt der native Druck/PDF-Weg mit
+eingefrorenem Kilometersatz sowie die echte Tastatur am nativen Fenster.

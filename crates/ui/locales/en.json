@@ -3877,5 +3877,20 @@
   "window_reopen_cancel": "Cancel",
   "window_reopen_confirm": "Open",
   "window_reopen_title": "Open again?",
-  "window_restore": "Restore"
+  "window_restore": "Restore",
+  "fleet_contact": "Contact",
+  "fleet_no_contact": "No contact",
+  "invoices_contact_none": "No contact selected",
+  "invoices_trip_empty": "No trips in the logbook",
+  "invoices_trip_empty_hint": "Add a trip in Fleet first.",
+  "invoices_trip_hint": "Click a trip to add it as a position. Multiple picks are possible.",
+  "invoices_trip_no_contact_hint": "This trip has no contact. Choose a recipient above.",
+  "invoices_trip_pick": "Take from logbook",
+  "invoices_trip_rate_missing": "No kilometre rate set",
+  "invoices_trip_rate_missing_hint": "Set the kilometre rate in Settings.",
+  "invoices_trip_title": "Trips from the logbook",
+  "settings_error_km_rate": "Kilometre rate is invalid.",
+  "settings_km_rate_hint": "Amount per kilometre for positions from the logbook.",
+  "settings_km_rate_label": "Kilometre rate",
+  "settings_km_rate_unit": "per km"
 }

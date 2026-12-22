@@ -1,6 +1,6 @@
 # Für Strudelgame offen — was nur du tun kannst
 
-Stand: 22. Dezember 2026, Runde 168. Alles, was ohne dich machbar war, ist im Repository auf
+Stand: 22. Dezember 2026, Runde 170. Alles, was ohne dich machbar war, ist im Repository auf
 `main` erledigt und lokal geprüft. Dieses Dokument listet die Handgriffe, die deinen Account, deinen
 Rechner oder dein GitHub brauchen. Jeder Schritt ist für Einsteiger beschrieben.
 
@@ -131,6 +131,19 @@ ersetzen.
     „Nordlicht Handels GmbH“. Drucke oder exportiere die Rechnung als PDF: Im Kopf muss der
     eingefrorene Empfänger stehen, nicht die geänderte Firma. Im Browser sind die Wege mit
     `r169-*` belegt; der native Druck/PDF-Weg ist am echten Fenster zu prüfen.
+
+12. **Flotte an der Rechnung und Kilometersatz (nativer Druck/PDF):** Öffne **Einstellungen** →
+    **Allgemein** und prüfe beim Feld **Kilometersatz**, dass 0,50 und darunter „0,50 € pro km“
+    steht. Öffne dann **Rechnungen** → **Neue Rechnung**, scrolle zu den Positionen und klicke
+    **Aus Fahrtenbuch übernehmen**. Erwartung: Der Picker listet deine Fahrten mit Datum, Strecke,
+    Fahrzeug und Kontaktstatus; **Übernehmen** setzt eine Fahrt als Position mit Datum, Strecke,
+    Fahrzeug und Betrag aus km × Satz ein. Prüfe bei einer Fahrt mit hinterlegtem Kontakt, dass
+    der Empfänger automatisch gefüllt wird; bei einer Fahrt ohne Kontakt bleibt das Feld leer und
+    ein Hinweis steht darunter. Speichere als Entwurf, ändere danach den Kilometersatz in den
+    Einstellungen auf einen anderen Wert und öffne die Rechnung erneut: Erwartung: Die gespeicherte
+    Position und ihr Betrag bleiben gleich. Drucke oder exportiere die Rechnung als PDF: Die
+    Fahrtposition muss mit dem alten Satz erscheinen. Im Browser sind diese Wege mit `r170-*`
+    belegt; der native Druck/PDF-Weg ist am echten Fenster zu prüfen.
 
 Wenn etwas nicht so aussieht oder sich nicht so anfühlt, mache ein Bildschirmfoto und beschreibe
 den Schritt; ich kann es dann nachstellen.

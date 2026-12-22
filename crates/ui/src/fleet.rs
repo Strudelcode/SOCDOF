@@ -1,6 +1,7 @@
 //! Native fleet management: vehicles, digital logbook, fuel receipts and analytics.
 
 use egui::{Context, RichText};
+use socdof_core::domain::contact::Contact;
 use socdof_core::domain::fleet::csv_file_name;
 use socdof_core::domain::fleet::{
     csv, metrics, FleetFuel, FleetTrip, FleetVehicle, COST_PER_KM_CENTS,
@@ -39,6 +40,8 @@ pub struct FleetState {
     pub trips: Vec<FleetTrip>,
     /// Fuel and charging receipts.
     pub fuel: Vec<FleetFuel>,
+    /// Contacts selectable as billing contact of a vehicle or trip.
+    pub contacts: Vec<Contact>,
     /// Selected vehicle for the vehicle register.
     pub selected_vehicle: Option<Uuid>,
     /// Selected tab.
@@ -93,6 +96,7 @@ impl Default for FleetState {
             vehicles: Vec::new(),
             trips: Vec::new(),
             fuel: Vec::new(),
+            contacts: Vec::new(),
             selected_vehicle: None,
             view: FleetView::Logbook,
             query: String::new(),
@@ -126,6 +130,7 @@ impl FleetState {
         self.vehicles = store.fleet_vehicles()?;
         self.trips = store.fleet_trips()?;
         self.fuel = store.fleet_fuel()?;
+        self.contacts = store.list_contacts()?;
         if self
             .selected_vehicle
             .is_some_and(|id| !self.vehicles.iter().any(|vehicle| vehicle.id == id))
@@ -171,6 +176,7 @@ impl FleetState {
             vin: String::new(),
             current_odometer: 0,
             assigned_driver: String::new(),
+            contact_id: None,
             year: Some(socdof_core::date::civil_from_millis(now).0),
             next_inspection_due: String::new(),
             notes: String::new(),
@@ -238,6 +244,7 @@ impl FleetState {
             purpose: "business".to_string(),
             reason: String::new(),
             customer_name: String::new(),
+            contact_id: None,
             start_km: vehicle.current_odometer,
             end_km: vehicle.current_odometer + 25,
             distance_km: 25,
@@ -438,6 +445,15 @@ fn units(texts: &UiTexts, milli: i64) -> String {
         ','
     };
     format!("{}{separator}{tenths}", grouped(texts.language(), whole))
+}
+fn contact_label(contact: &Contact) -> String {
+    contact
+        .name
+        .clone()
+        .or_else(|| contact.company_name.clone())
+        .or_else(|| contact.email.clone())
+        .or_else(|| contact.phone.clone())
+        .unwrap_or_default()
 }
 fn hours_time(value: &str) -> &str {
     value
@@ -1086,6 +1102,7 @@ pub fn fleet_window(
                 focus.open_overlay_for(overlay_key, return_to);
             }
         }
+        let contacts_for_dialog = state.contacts.clone();
         if let Some(vehicle) = state.vehicle_draft.as_mut() {
             focus.collecting(true);
             // The reference edits vehicles in a dialog above the list, not in the page flow.
@@ -1147,6 +1164,33 @@ pub fn fleet_window(
                             ui.end_row();
                             ui.label(texts.get("fleet_driver"));
                             ui.text_edit_singleline(&mut vehicle.assigned_driver);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_contact"));
+                            let contact_text = vehicle
+                                .contact_id
+                                .and_then(|id| {
+                                    contacts_for_dialog
+                                        .iter()
+                                        .find(|contact| contact.id == id)
+                                        .map(contact_label)
+                                })
+                                .unwrap_or_else(|| texts.get("fleet_no_contact").to_string());
+                            egui::ComboBox::from_id_source("fleet-vehicle-contact")
+                                .selected_text(contact_text)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut vehicle.contact_id,
+                                        None,
+                                        texts.get("fleet_no_contact"),
+                                    );
+                                    for contact in &contacts_for_dialog {
+                                        ui.selectable_value(
+                                            &mut vehicle.contact_id,
+                                            Some(contact.id),
+                                            contact_label(contact),
+                                        );
+                                    }
+                                });
                             ui.end_row();
                             ui.label(texts.get("fleet_year"));
                             let mut year = vehicle.year.unwrap_or(2026);
@@ -1286,6 +1330,33 @@ pub fn fleet_window(
                             ui.end_row();
                             ui.label(texts.get("fleet_customer"));
                             ui.text_edit_singleline(&mut trip.customer_name);
+                            ui.end_row();
+                            ui.label(texts.get("fleet_contact"));
+                            let contact_text = trip
+                                .contact_id
+                                .and_then(|id| {
+                                    contacts_for_dialog
+                                        .iter()
+                                        .find(|contact| contact.id == id)
+                                        .map(contact_label)
+                                })
+                                .unwrap_or_else(|| texts.get("fleet_no_contact").to_string());
+                            egui::ComboBox::from_id_source("fleet-trip-contact")
+                                .selected_text(contact_text)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut trip.contact_id,
+                                        None,
+                                        texts.get("fleet_no_contact"),
+                                    );
+                                    for contact in &contacts_for_dialog {
+                                        ui.selectable_value(
+                                            &mut trip.contact_id,
+                                            Some(contact.id),
+                                            contact_label(contact),
+                                        );
+                                    }
+                                });
                             ui.end_row();
                             ui.label(texts.get("fleet_start_km"));
                             ui.add(
@@ -1999,6 +2070,7 @@ pub fn seed_fleet(store: &Store, texts: &UiTexts) -> socdof_core::CoreResult<()>
         vin: String::new(),
         current_odometer: odometer,
         assigned_driver: driver.to_string(),
+        contact_id: None,
         year: Some(year),
         next_inspection_due: date(inspection_in_days),
         notes: String::new(),
@@ -2073,6 +2145,7 @@ pub fn seed_fleet(store: &Store, texts: &UiTexts) -> socdof_core::CoreResult<()>
         purpose: purpose.to_string(),
         reason: reason.to_string(),
         customer_name: customer.to_string(),
+        contact_id: None,
         start_km,
         end_km,
         distance_km: FleetTrip::distance(start_km, end_km),
@@ -2239,6 +2312,7 @@ mod tests {
             purpose: purpose.to_string(),
             reason: reason.to_string(),
             customer_name: "Beispiel GmbH".to_string(),
+            contact_id: None,
             start_km: 100,
             end_km: 130,
             distance_km: 30,

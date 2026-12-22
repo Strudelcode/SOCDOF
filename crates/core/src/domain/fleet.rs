@@ -3,6 +3,9 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::domain::invoice::InvoiceLine;
+use crate::money::Money;
+
 /// Tax allowance per business kilometre, as in the TypeScript logbook (0.30 EUR).
 pub const COST_PER_KM_CENTS: i64 = 30;
 
@@ -29,6 +32,9 @@ pub struct FleetVehicle {
     pub current_odometer: i64,
     /// Regular driver.
     pub assigned_driver: String,
+    /// Optional billing contact linked to this vehicle.
+    #[serde(default)]
+    pub contact_id: Option<Uuid>,
     /// Year of manufacture.
     pub year: Option<i64>,
     /// Next TÜV/HU date (`YYYY-MM-DD`), empty when unknown.
@@ -123,6 +129,9 @@ pub struct FleetTrip {
     pub reason: String,
     /// Customer visited on the trip.
     pub customer_name: String,
+    /// Optional billing contact linked to this trip.
+    #[serde(default)]
+    pub contact_id: Option<Uuid>,
     /// Odometer at departure.
     pub start_km: i64,
     /// Odometer at arrival.
@@ -144,6 +153,47 @@ impl FleetTrip {
     /// Tax allowance of the trip in cents (`0.30 EUR` per kilometre).
     pub fn allowance_cents(&self) -> i64 {
         self.distance_km.saturating_mul(COST_PER_KM_CENTS)
+    }
+
+    /// Invoice position description with date, route and vehicle plate.
+    pub fn billing_description(&self) -> String {
+        let date = if self.date.len() == 10
+            && self.date.as_bytes()[4] == b'-'
+            && self.date.as_bytes()[7] == b'-'
+        {
+            format!(
+                "{}.{}.{}",
+                &self.date[8..10],
+                &self.date[5..7],
+                &self.date[0..4]
+            )
+        } else {
+            self.date.clone()
+        };
+        format!(
+            "{} · {} – {} · {}",
+            date, self.start_location, self.end_location, self.vehicle_plate
+        )
+    }
+
+    /// Total amount of the trip at a kilometre rate in cents.
+    pub fn billing_total_cents(&self, rate_cents: i64) -> i64 {
+        self.distance_km.saturating_mul(rate_cents.max(0))
+    }
+
+    /// Builds the invoice position for this trip at the given kilometre rate in cents.
+    ///
+    /// The rate is copied into the position unit price, so later settings changes do not alter
+    /// saved invoices.
+    pub fn billing_line(&self, rate_cents: i64) -> InvoiceLine {
+        InvoiceLine {
+            description: self.billing_description(),
+            quantity_milli: self.distance_km.saturating_mul(1_000),
+            unit_price: Money::from_cents(rate_cents.max(0)),
+            tax_rate_bp: 1_900,
+            discount_bp: 0,
+            product_id: None,
+        }
     }
 
     /// Validates the fields of the trip modal.
@@ -438,6 +488,7 @@ mod tests {
             vin: "WVWZZZ".to_string(),
             current_odometer: 12_000,
             assigned_driver: "Meyer".to_string(),
+            contact_id: None,
             year: Some(2024),
             next_inspection_due: "2027-06-01".to_string(),
             notes: String::new(),
@@ -460,6 +511,7 @@ mod tests {
             purpose: purpose.to_string(),
             reason: "Kundentermin".to_string(),
             customer_name: "Beispiel GmbH".to_string(),
+            contact_id: None,
             start_km: 12_000,
             end_km: 12_000 + km,
             distance_km: km,
@@ -510,6 +562,30 @@ mod tests {
             inconsistent.validate().is_err(),
             "stored distance must match odometer readings"
         );
+    }
+
+    #[test]
+    fn billing_line_carries_date_route_vehicle_and_copies_the_rate() {
+        let mut entry = trip(Uuid::new_v4(), Uuid::new_v4(), "business", 30);
+        entry.date = "2026-12-22".to_string();
+        entry.start_location = "Berlin".to_string();
+        entry.end_location = "Potsdam".to_string();
+        entry.vehicle_plate = "M-SO 2026".to_string();
+        entry.contact_id = Some(Uuid::new_v4());
+        assert_eq!(
+            entry.billing_description(),
+            "22.12.2026 · Berlin – Potsdam · M-SO 2026"
+        );
+        assert_eq!(entry.billing_total_cents(50), 1_500);
+        let line = entry.billing_line(75);
+        assert_eq!(
+            line.description,
+            "22.12.2026 · Berlin – Potsdam · M-SO 2026"
+        );
+        assert_eq!(line.quantity_milli, 30_000);
+        assert_eq!(line.unit_price.cents(), 75);
+        assert_eq!(line.tax_rate_bp, 1_900);
+        assert_eq!(line.product_id, None);
     }
 
     #[test]

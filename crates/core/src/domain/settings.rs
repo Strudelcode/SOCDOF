@@ -53,6 +53,10 @@ impl Language {
     }
 }
 
+fn default_fleet_km_rate_cents() -> Option<i64> {
+    Some(50)
+}
+
 /// Business data printed on invoices and letters.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -93,6 +97,9 @@ pub struct CompanyProfile {
     pub card_terminal_name: String,
     /// Currency symbol used for printing.
     pub currency: String,
+    /// Kilometre rate in cents for logbook positions; `None` means no rate is set.
+    #[serde(default = "default_fleet_km_rate_cents")]
+    pub fleet_km_rate_cents: Option<i64>,
     /// Interface language.
     pub language: Language,
     /// Accent color identifier or hex value.
@@ -155,6 +162,7 @@ impl Default for CompanyProfile {
             card_payment_enabled: false,
             card_terminal_name: String::new(),
             currency: "€".to_string(),
+            fleet_km_rate_cents: Some(50),
             language: Language::default(),
             accent_color: "indigo".to_string(),
             theme_mode: ThemeMode::default(),
@@ -185,6 +193,9 @@ impl CompanyProfile {
         if self.currency.trim().is_empty() {
             return Err("currency_required".to_string());
         }
+        if self.fleet_km_rate_cents.is_some_and(|rate| rate < 0) {
+            return Err("fleet_km_rate_invalid".to_string());
+        }
         if self.auto_backup_enabled && self.backup_folder_path.trim().is_empty() {
             return Err("backup_folder_required".to_string());
         }
@@ -213,6 +224,7 @@ mod tests {
         assert_eq!(profile.theme_mode, ThemeMode::System);
         assert_eq!(profile.language, Language::De);
         assert_eq!(profile.currency, "€");
+        assert_eq!(profile.fleet_km_rate_cents, Some(50));
         assert_eq!(profile.backup_interval_minutes, 120);
         assert_eq!(profile.backup_max_keep_count, 10);
         assert!(!profile.is_configured());
@@ -228,6 +240,9 @@ mod tests {
 
         profile.currency = String::new();
         assert_eq!(profile.validate(), Err("currency_required".to_string()));
+        profile.currency = "€".to_string();
+        profile.fleet_km_rate_cents = Some(-1);
+        assert_eq!(profile.validate(), Err("fleet_km_rate_invalid".to_string()));
     }
 
     #[test]

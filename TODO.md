@@ -1055,3 +1055,14 @@
 - [x] 12 neue Texte in de/en/fr/es (Katalog 3.879), drei neue UI-Tests (602 gesamt)
 - [x] Browser-Belege hell/dunkel `r169-*` und `r169-browser-proof.md`; Handprüfung Schritt 11 in `docs/fuer-strudelgame-offen.md`
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy UI/Core/CLI/App und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (602 grün), `trunk build --release`
+
+
+## Runde 170 — Flotte → Rechnung und Kilometersatz (2026-12-22)
+
+- [x] Kilometersatz im Firmenprofil (`fleet_km_rate_cents`, Standard 0,50 €/km, leer = kein Satz) mit Feld „Kilometersatz“ in den Einstellungen und Vorschau in der Profilwährung; Satz wird beim Übernehmen als Einzelpreis eingefroren
+- [x] Optionale Kontaktbindung an Fahrzeug und Fahrt (`contact_id`, Schema v32) samt Kontaktauswahl in beiden Flottenformularen; Empfänger bevorzugt Fahrt- vor Fahrzeugkontakt
+- [x] „Aus Fahrtenbuch übernehmen“ als Vordergrund-Picker mit Fahrtenliste, Mehrfachübernahme, Datum/Strecke/Fahrzeug als Beschreibung, km als Menge und Kilometersatz als Preis
+- [x] Fahrt ohne Kontakt lässt den Empfänger leer mit kurzem Hinweis; Leerzustände für leeres Fahrtenbuch und fehlenden Kilometersatz; Escape schließt zuerst Picker/Popup, dann das Formular
+- [x] 15 neue Texte in de/en/fr/es (Katalog 3.894), vier neue bzw. erweiterte Tests (605 UI-Tests)
+- [x] Browser-Belege hell/dunkel `r170-*` und `r170-browser-proof.md`; Handprüfung Schritt 12 in `docs/fuer-strudelgame-offen.md`
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy UI/Core/CLI/App und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (605 grün), `trunk build --release`

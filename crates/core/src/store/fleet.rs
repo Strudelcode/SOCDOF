@@ -7,10 +7,11 @@ use crate::domain::fleet::{FleetFuel, FleetTrip, FleetVehicle};
 use crate::error::{CoreError, CoreResult};
 
 const VEHICLE_COLUMNS: &str = "id, license_plate, make, model, vehicle_type, fuel_type, vin, \
-    current_odometer, assigned_driver, year, next_inspection_due, notes, status, created_at";
+    current_odometer, assigned_driver, contact_id, year, next_inspection_due, notes, status, \
+    created_at";
 const TRIP_COLUMNS: &str = "id, vehicle_id, vehicle_plate, driver, date, start_time, end_time, \
-    start_location, end_location, purpose, reason, customer_name, start_km, end_km, distance_km, \
-    notes, created_at";
+    start_location, end_location, purpose, reason, customer_name, contact_id, start_km, end_km, \
+    distance_km, notes, created_at";
 const FUEL_COLUMNS: &str = "id, vehicle_id, vehicle_plate, date, odometer, units_milli, \
     total_cost_cents, price_per_unit_milli, fuel_station, notes, created_at";
 
@@ -25,11 +26,14 @@ fn vehicle_from_row(row: &Row<'_>) -> rusqlite::Result<FleetVehicle> {
         vin: row.get(6)?,
         current_odometer: row.get(7)?,
         assigned_driver: row.get(8)?,
-        year: row.get(9)?,
-        next_inspection_due: row.get(10)?,
-        notes: row.get(11)?,
-        status: row.get(12)?,
-        created_at: row.get(13)?,
+        contact_id: row
+            .get::<_, Option<String>>(9)?
+            .and_then(|text| Uuid::parse_str(&text).ok()),
+        year: row.get(10)?,
+        next_inspection_due: row.get(11)?,
+        notes: row.get(12)?,
+        status: row.get(13)?,
+        created_at: row.get(14)?,
     })
 }
 
@@ -47,11 +51,14 @@ fn trip_from_row(row: &Row<'_>) -> rusqlite::Result<FleetTrip> {
         purpose: row.get(9)?,
         reason: row.get(10)?,
         customer_name: row.get(11)?,
-        start_km: row.get(12)?,
-        end_km: row.get(13)?,
-        distance_km: row.get(14)?,
-        notes: row.get(15)?,
-        created_at: row.get(16)?,
+        contact_id: row
+            .get::<_, Option<String>>(12)?
+            .and_then(|text| Uuid::parse_str(&text).ok()),
+        start_km: row.get(13)?,
+        end_km: row.get(14)?,
+        distance_km: row.get(15)?,
+        notes: row.get(16)?,
+        created_at: row.get(17)?,
     })
 }
 
@@ -92,8 +99,9 @@ pub fn insert_vehicle(conn: &Connection, vehicle: &FleetVehicle) -> CoreResult<(
     vehicle.validate().map_err(CoreError::Validation)?;
     conn.execute(
         "INSERT INTO fleet_vehicles (id, license_plate, make, model, vehicle_type, fuel_type, vin,
-            current_odometer, assigned_driver, year, next_inspection_due, notes, status, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            current_odometer, assigned_driver, contact_id, year, next_inspection_due, notes, status,
+            created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             vehicle.id.to_string(),
             vehicle.license_plate,
@@ -104,6 +112,7 @@ pub fn insert_vehicle(conn: &Connection, vehicle: &FleetVehicle) -> CoreResult<(
             vehicle.vin,
             vehicle.current_odometer,
             vehicle.assigned_driver,
+            vehicle.contact_id.map(|id| id.to_string()),
             vehicle.year,
             vehicle.next_inspection_due,
             vehicle.notes,
@@ -119,8 +128,8 @@ pub fn update_vehicle(conn: &Connection, vehicle: &FleetVehicle) -> CoreResult<(
     vehicle.validate().map_err(CoreError::Validation)?;
     let changed = conn.execute(
         "UPDATE fleet_vehicles SET license_plate = ?2, make = ?3, model = ?4, vehicle_type = ?5,
-            fuel_type = ?6, vin = ?7, current_odometer = ?8, assigned_driver = ?9, year = ?10,
-            next_inspection_due = ?11, notes = ?12, status = ?13 WHERE id = ?1",
+            fuel_type = ?6, vin = ?7, current_odometer = ?8, assigned_driver = ?9, contact_id = ?10,
+            year = ?11, next_inspection_due = ?12, notes = ?13, status = ?14 WHERE id = ?1",
         params![
             vehicle.id.to_string(),
             vehicle.license_plate,
@@ -131,6 +140,7 @@ pub fn update_vehicle(conn: &Connection, vehicle: &FleetVehicle) -> CoreResult<(
             vehicle.vin,
             vehicle.current_odometer,
             vehicle.assigned_driver,
+            vehicle.contact_id.map(|id| id.to_string()),
             vehicle.year,
             vehicle.next_inspection_due,
             vehicle.notes,
@@ -170,9 +180,9 @@ pub fn insert_trip(conn: &Connection, trip: &FleetTrip) -> CoreResult<()> {
     let transaction = conn.unchecked_transaction()?;
     transaction.execute(
         "INSERT INTO fleet_trips (id, vehicle_id, vehicle_plate, driver, date, start_time, end_time,
-            start_location, end_location, purpose, reason, customer_name, start_km, end_km,
-            distance_km, notes, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            start_location, end_location, purpose, reason, customer_name, contact_id, start_km,
+            end_km, distance_km, notes, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
             trip.id.to_string(),
             trip.vehicle_id.to_string(),
@@ -186,6 +196,7 @@ pub fn insert_trip(conn: &Connection, trip: &FleetTrip) -> CoreResult<()> {
             trip.purpose,
             trip.reason,
             trip.customer_name,
+            trip.contact_id.map(|id| id.to_string()),
             trip.start_km,
             trip.end_km,
             trip.distance_km,
@@ -208,8 +219,8 @@ pub fn update_trip(conn: &Connection, trip: &FleetTrip) -> CoreResult<()> {
     let changed = conn.execute(
         "UPDATE fleet_trips SET vehicle_id = ?2, vehicle_plate = ?3, driver = ?4, date = ?5,
             start_time = ?6, end_time = ?7, start_location = ?8, end_location = ?9, purpose = ?10,
-            reason = ?11, customer_name = ?12, start_km = ?13, end_km = ?14, distance_km = ?15,
-            notes = ?16 WHERE id = ?1",
+            reason = ?11, customer_name = ?12, contact_id = ?13, start_km = ?14, end_km = ?15,
+            distance_km = ?16, notes = ?17 WHERE id = ?1",
         params![
             trip.id.to_string(),
             trip.vehicle_id.to_string(),
@@ -223,6 +234,7 @@ pub fn update_trip(conn: &Connection, trip: &FleetTrip) -> CoreResult<()> {
             trip.purpose,
             trip.reason,
             trip.customer_name,
+            trip.contact_id.map(|id| id.to_string()),
             trip.start_km,
             trip.end_km,
             trip.distance_km,

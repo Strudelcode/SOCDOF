@@ -15,6 +15,7 @@ use socdof_core::date;
 use socdof_core::document_layout;
 use socdof_core::domain::contact::{Contact, ContactKind};
 use socdof_core::domain::fattura_import::{self, ImportError, ImportedFattura};
+use socdof_core::domain::fleet::{FleetTrip, FleetVehicle};
 use socdof_core::domain::invoice::{Invoice, InvoiceLine, InvoiceStatus};
 use socdof_core::domain::product::Product;
 use socdof_core::money::Money;
@@ -44,6 +45,9 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1_000;
 
 /// Payment term of a new invoice.
 const DUE_DAYS: i64 = 14;
+
+/// Draft contact index that means no recipient is selected.
+pub const NO_CONTACT: usize = usize::MAX;
 
 /// View currently shown by the invoices screen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -669,6 +673,14 @@ pub struct InvoicesState {
     pub contacts: Vec<Contact>,
     /// Catalogue products selectable as a position.
     pub products: Vec<Product>,
+    /// Fleet logbook trips selectable as a position.
+    pub trips: Vec<FleetTrip>,
+    /// Fleet vehicles used to resolve a trip contact.
+    pub vehicles: Vec<FleetVehicle>,
+    /// Kilometre rate in cents from the company profile; `None` when no rate is set.
+    pub km_rate_cents: Option<i64>,
+    /// Currency symbol of the company profile for rate and trip previews.
+    pub currency: String,
     /// Frozen invoice recipients by invoice id, loaded with the list.
     pub invoice_recipients: std::collections::HashMap<Uuid, Contact>,
     /// Customer labels by contact id, rebuilt on every refresh so the list needs no scan.
@@ -701,6 +713,10 @@ pub struct InvoicesState {
     pub confirm_delete: bool,
     /// Whether the stock article picker dialog of the form is open.
     pub stock_picker_open: bool,
+    /// Whether the logbook trip picker dialog of the form is open.
+    pub trip_picker_open: bool,
+    /// Set after a trip without a contact was added, to show the recipient hint.
+    pub trip_without_contact: bool,
     /// Catalogue key of the validation or storage error.
     pub error: Option<&'static str>,
     /// Catalogue key of the last success message.
@@ -727,6 +743,10 @@ impl Default for InvoicesState {
             invoices: Vec::new(),
             contacts: Vec::new(),
             products: Vec::new(),
+            trips: Vec::new(),
+            vehicles: Vec::new(),
+            km_rate_cents: Some(50),
+            currency: "€".to_string(),
             invoice_recipients: std::collections::HashMap::new(),
             contact_labels: std::collections::HashMap::new(),
             selected: None,
@@ -743,6 +763,8 @@ impl Default for InvoicesState {
             templates: InvoiceTemplatesState::new(),
             confirm_delete: false,
             stock_picker_open: false,
+            trip_picker_open: false,
+            trip_without_contact: false,
             error: None,
             status: None,
             back: false,
@@ -791,10 +813,14 @@ impl InvoicesState {
         };
         self.contacts = store.list_contacts()?;
         self.products = store.list_products()?;
+        self.trips = store.fleet_trips()?;
+        self.vehicles = store.fleet_vehicles()?;
         self.invoice_recipients = store.invoice_recipients()?;
         // Same condition as `company.complete_details_*` in the reference: a printed invoice needs
         // a street, a postal town and either a tax id or a bank account.
         let company = store.company_profile()?;
+        self.currency = company.currency.clone();
+        self.km_rate_cents = company.fleet_km_rate_cents;
         self.company_complete = !company.street.trim().is_empty()
             && !company.zip_city.trim().is_empty()
             && (!company.tax_id.trim().is_empty() || !company.iban.trim().is_empty());
@@ -881,6 +907,40 @@ impl InvoicesState {
         });
     }
 
+    /// Contact linked to a trip, falling back to the contact of its vehicle.
+    pub fn trip_contact_id(&self, trip: &FleetTrip) -> Option<Uuid> {
+        trip.contact_id.or_else(|| {
+            self.vehicles
+                .iter()
+                .find(|vehicle| vehicle.id == trip.vehicle_id)
+                .and_then(|vehicle| vehicle.contact_id)
+        })
+    }
+
+    /// Appends a logbook trip as a position at the stored kilometre rate and selects its contact.
+    ///
+    /// The rate is copied into the position unit price, so later settings changes do not alter the
+    /// invoice. A trip without a contact leaves the recipient field empty.
+    pub fn add_trip_line(&mut self, trip: &FleetTrip) {
+        let Some(rate) = self.km_rate_cents.filter(|rate| *rate > 0) else {
+            return;
+        };
+        let line = trip.billing_line(rate);
+        self.draft.lines.push(InvoiceLineDraft {
+            description: line.description,
+            quantity: milli_text(line.quantity_milli),
+            unit_price: line.unit_price.to_decimal_string(),
+            tax_rate: percent_text(line.tax_rate_bp),
+            discount: "0".to_string(),
+            product: None,
+        });
+        let contact = self
+            .trip_contact_id(trip)
+            .and_then(|id| self.contacts.iter().position(|contact| contact.id == id));
+        self.draft.contact = contact.unwrap_or(NO_CONTACT);
+        self.trip_without_contact = contact.is_none();
+    }
+
     /// Opens an empty form with the next number and the first customer.
     pub fn start_new(&mut self, now: i64) {
         self.selected = None;
@@ -897,6 +957,8 @@ impl InvoicesState {
         self.import_source = None;
         self.import_request = false;
         self.stock_picker_open = false;
+        self.trip_picker_open = false;
+        self.trip_without_contact = false;
         self.view = InvoicesView::Form;
     }
 
@@ -912,6 +974,8 @@ impl InvoicesState {
         self.import_source = None;
         self.import_request = false;
         self.stock_picker_open = false;
+        self.trip_picker_open = false;
+        self.trip_without_contact = false;
         self.view = InvoicesView::Form;
     }
 
@@ -1011,6 +1075,7 @@ impl InvoicesState {
         self.error = None;
         self.status = None;
         self.import_source = Some(describe_source(&document));
+        self.trip_without_contact = false;
         self.import_feedback = Some(ImportFeedback {
             key: "invoices_import_loaded",
             detail: document.number.clone(),
@@ -1024,6 +1089,8 @@ impl InvoicesState {
         self.import_source = None;
         self.import_request = false;
         self.stock_picker_open = false;
+        self.trip_picker_open = false;
+        self.trip_without_contact = false;
         self.view = if self.selected.is_some() {
             InvoicesView::Detail
         } else {
@@ -1418,6 +1485,7 @@ pub fn invoices_window(
             InvoicesView::Detail => state.view = InvoicesView::List,
             InvoicesView::Form
                 if !state.stock_picker_open
+                    && !state.trip_picker_open
                     && state.contact_popup.open.is_none()
                     && state.channel_popup.open.is_none()
                     && state.sdi_format_popup.open.is_none() =>
@@ -2566,6 +2634,8 @@ fn form_view(
     if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
         if state.stock_picker_open {
             state.stock_picker_open = false;
+        } else if state.trip_picker_open {
+            state.trip_picker_open = false;
         } else if !popup_was_open {
             cancel = true;
         }
@@ -2583,6 +2653,7 @@ fn form_view(
         state.cancel_edit();
     }
     stock_picker_dialog(&ctx, theme, texts, focus, state);
+    trip_picker_dialog(&ctx, theme, texts, focus, state);
 }
 
 /// Body of the invoice dialog: customer, note, positions and totals.
@@ -2715,6 +2786,149 @@ fn stock_picker_dialog(
     }
 }
 
+/// Dialog that lists logbook trips and appends the chosen trips as positions.
+fn trip_picker_dialog(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut InvoicesState,
+) {
+    let mut open = state.trip_picker_open;
+    if !open {
+        return;
+    }
+    let trips = state.trips.clone();
+    let vehicles = state.vehicles.clone();
+    let contacts = state.contacts.clone();
+    let currency = state.currency.clone();
+    let rate = state.km_rate_cents.filter(|rate| *rate > 0);
+    let mut picked: Option<FleetTrip> = None;
+    let still_open = crate::components::modal_foreground(
+        ctx,
+        theme,
+        &mut open,
+        texts.get("invoices_trip_title"),
+        620.0,
+        |ui| {
+            let mut close = false;
+            if rate.is_none() {
+                empty_state(
+                    ui,
+                    theme,
+                    texts.get("invoices_trip_rate_missing"),
+                    texts.get("invoices_trip_rate_missing_hint"),
+                );
+            } else if trips.is_empty() {
+                empty_state(
+                    ui,
+                    theme,
+                    texts.get("invoices_trip_empty"),
+                    texts.get("invoices_trip_empty_hint"),
+                );
+            } else {
+                let rate_cents = rate.unwrap_or_default();
+                let rate_text = format!(
+                    "{} {}",
+                    Money::from_cents(rate_cents).format_localized(&currency),
+                    texts.get("settings_km_rate_unit")
+                );
+                ui.label(
+                    RichText::new(texts.get("invoices_trip_hint"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                ui.add_space(6.0);
+                crate::components::card(ui, theme, |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(360.0)
+                        .show(ui, |ui| {
+                            for trip in &trips {
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            RichText::new(trip.billing_description())
+                                                .family(crate::theme::semibold())
+                                                .color(theme.palette.text),
+                                        );
+                                        let total =
+                                            Money::from_cents(trip.billing_total_cents(rate_cents))
+                                                .format_localized(&currency);
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{} km × {} = {}",
+                                                trip.distance_km, rate_text, total
+                                            ))
+                                            .size(FONT_SMALL)
+                                            .color(theme.palette.text_muted),
+                                        );
+                                        let contact = trip
+                                            .contact_id
+                                            .or_else(|| {
+                                                vehicles
+                                                    .iter()
+                                                    .find(|vehicle| vehicle.id == trip.vehicle_id)
+                                                    .and_then(|vehicle| vehicle.contact_id)
+                                            })
+                                            .and_then(|id| {
+                                                contacts
+                                                    .iter()
+                                                    .find(|contact| contact.id == id)
+                                                    .map(contact_label)
+                                            });
+                                        ui.label(
+                                            RichText::new(contact.unwrap_or_else(|| {
+                                                texts.get("invoices_contact_none").to_string()
+                                            }))
+                                            .size(FONT_SMALL)
+                                            .color(theme.palette.text_muted),
+                                        );
+                                    });
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if button(
+                                                ui,
+                                                theme,
+                                                focus,
+                                                texts.get("invoices_stock_take"),
+                                                ButtonVariant::Secondary,
+                                            )
+                                            .activated
+                                            {
+                                                picked = Some(trip.clone());
+                                            }
+                                        },
+                                    );
+                                });
+                                ui.add_space(6.0);
+                            }
+                        });
+                });
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("invoices_close"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    close = true;
+                }
+            });
+            close
+        },
+    );
+    state.trip_picker_open = still_open;
+    if let Some(trip) = picked {
+        state.add_trip_line(&trip);
+    }
+}
+
 fn form_body(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -2843,15 +3057,37 @@ fn form_body(
                     }
                 }
                 ui.add_space(6.0);
-                select(
+                let none_label = texts.get("invoices_contact_none");
+                let mut all_labels = labels;
+                all_labels.push(none_label);
+                let mut selection = if state.draft.contact < state.contacts.len() {
+                    state.draft.contact
+                } else {
+                    state.contacts.len()
+                };
+                if select(
                     ui,
                     theme,
                     focus,
                     &mut state.contact_popup,
                     "invoice-contact",
-                    &mut state.draft.contact,
-                    &labels,
-                );
+                    &mut selection,
+                    &all_labels,
+                ) {
+                    state.draft.contact = if selection < state.contacts.len() {
+                        selection
+                    } else {
+                        NO_CONTACT
+                    };
+                    state.trip_without_contact = false;
+                }
+                if state.draft.contact == NO_CONTACT && state.trip_without_contact {
+                    ui.label(
+                        RichText::new(texts.get("invoices_trip_no_contact_hint"))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.warning),
+                    );
+                }
             });
         });
     // Width of the card that already sits inside the page. The e-invoice card below reuses it so
@@ -3004,6 +3240,17 @@ fn form_body(
             {
                 state.stock_picker_open = true;
             }
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("invoices_trip_pick"),
+                ButtonVariant::Secondary,
+            )
+            .activated
+            {
+                state.trip_picker_open = true;
+            }
         });
     } else {
         ui.horizontal(|ui| {
@@ -3030,6 +3277,17 @@ fn form_body(
                 .activated
                 {
                     state.stock_picker_open = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("invoices_trip_pick"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    state.trip_picker_open = true;
                 }
             });
         });
@@ -4482,6 +4740,163 @@ mod tests {
         assert_eq!(state.error, Some("invoices_error_contact"));
         assert_eq!(state.view, InvoicesView::Form);
         assert_eq!(store.invoice_count().expect("count"), 0);
+    }
+
+    fn fleet_vehicle(store: &Store, contact: Option<Uuid>) -> FleetVehicle {
+        let mut vehicle = FleetVehicle {
+            id: Uuid::new_v4(),
+            license_plate: "M-SO 2026".to_string(),
+            make: "VW".to_string(),
+            model: "Transporter".to_string(),
+            vehicle_type: "van".to_string(),
+            fuel_type: "diesel".to_string(),
+            vin: String::new(),
+            current_odometer: 10_000,
+            assigned_driver: "Meyer".to_string(),
+            contact_id: contact,
+            year: Some(2024),
+            next_inspection_due: String::new(),
+            notes: String::new(),
+            status: "active".to_string(),
+            created_at: SAMPLE_NOW_MS,
+        };
+        vehicle.license_plate = "M-SO 2026".to_string();
+        store.insert_fleet_vehicle(&vehicle).expect("vehicle");
+        vehicle
+    }
+
+    fn fleet_trip(store: &Store, vehicle: &FleetVehicle, contact: Option<Uuid>) -> FleetTrip {
+        let trip = FleetTrip {
+            id: Uuid::new_v4(),
+            vehicle_id: vehicle.id,
+            vehicle_plate: vehicle.license_plate.clone(),
+            driver: "Meyer".to_string(),
+            date: "2026-12-22".to_string(),
+            start_time: "08:30".to_string(),
+            end_time: "09:30".to_string(),
+            start_location: "Berlin".to_string(),
+            end_location: "Potsdam".to_string(),
+            purpose: "business".to_string(),
+            reason: "Kundentermin".to_string(),
+            customer_name: String::new(),
+            contact_id: contact,
+            start_km: 10_000,
+            end_km: 10_030,
+            distance_km: 30,
+            notes: String::new(),
+            created_at: SAMPLE_NOW_MS,
+        };
+        store.insert_fleet_trip(&trip).expect("trip");
+        trip
+    }
+
+    fn set_km_rate(store: &Store, rate: Option<i64>, currency: &str) {
+        let mut profile = store.company_profile().expect("profile");
+        profile.name = "Beispiel GmbH".to_string();
+        profile.currency = currency.to_string();
+        profile.fleet_km_rate_cents = rate;
+        socdof_core::settings_service::save_company_profile(store, &profile).expect("profile save");
+    }
+
+    #[test]
+    fn trip_picker_adds_trips_with_rate_freezes_it_and_uses_the_contact() {
+        let store = Store::open_in_memory().expect("store");
+        let texts = UiTexts::embedded(Language::De).expect("catalogue");
+        let customer = contact(&store, "Nordlicht AG");
+        set_km_rate(&store, Some(75), "€");
+        let vehicle = fleet_vehicle(&store, Some(customer.id));
+        let trip = fleet_trip(&store, &vehicle, None);
+        let texts2 = &texts;
+        let mut state = InvoicesState::new();
+        state.refresh(&store).expect("refresh");
+        state.start_new(SAMPLE_NOW_MS);
+        state.trip_picker_open = true;
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts2.get("invoices_trip_title")));
+        assert!(painted.contains(texts2.get("invoices_trip_pick")));
+        assert!(painted.contains("22.12.2026 · Berlin – Potsdam · M-SO 2026"));
+        assert!(painted.contains("30 km"));
+        assert!(painted.contains("Nordlicht AG"));
+        assert!(painted.contains(texts2.get("invoices_stock_take")));
+
+        state.draft.lines.clear();
+        state.add_trip_line(&trip);
+        state.add_trip_line(&trip);
+        assert_eq!(state.draft.lines.len(), 2);
+        assert_eq!(
+            state.draft.lines[0].description,
+            "22.12.2026 · Berlin – Potsdam · M-SO 2026"
+        );
+        assert_eq!(state.draft.lines[0].quantity, "30");
+        assert_eq!(state.draft.lines[0].unit_price, "0.75");
+        assert_eq!(state.draft.lines[0].tax_rate, "19");
+        assert_eq!(state.draft.contact, 0);
+        state.save(&store, SAMPLE_NOW_MS).expect("save");
+        let saved = state.current().cloned().expect("saved invoice");
+        assert_eq!(saved.lines[0].unit_price.cents(), 75);
+        assert_eq!(saved.lines[0].quantity_milli, 30_000);
+
+        // A later rate change never rewrites a saved invoice, but new pickups use the new rate.
+        set_km_rate(&store, Some(100), "€");
+        state.invalidate();
+        state.refresh(&store).expect("refresh");
+        assert_eq!(state.km_rate_cents, Some(100));
+        let unchanged = state.current().cloned().expect("still saved");
+        assert_eq!(unchanged.lines[0].unit_price.cents(), 75);
+        state.start_new(SAMPLE_NOW_MS + 1);
+        state.draft.lines.clear();
+        state.add_trip_line(&trip);
+        assert_eq!(state.draft.lines[0].unit_price, "1.00");
+        assert!(state.draft.lines[0].description.contains("22.12.2026"));
+    }
+
+    #[test]
+    fn trip_picker_explains_missing_rate_empty_logbook_and_trip_without_contact() {
+        let store = Store::open_in_memory().expect("store");
+        let texts = UiTexts::embedded(Language::De).expect("catalogue");
+        let customer = contact(&store, "Muster GmbH");
+        set_km_rate(&store, None, "€");
+        let vehicle = fleet_vehicle(&store, None);
+        let mut state = InvoicesState::new();
+        state.refresh(&store).expect("refresh");
+        state.start_new(SAMPLE_NOW_MS);
+        state.trip_picker_open = true;
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("invoices_trip_rate_missing")));
+        assert!(painted.contains(texts.get("invoices_trip_rate_missing_hint")));
+        assert!(!painted.contains(texts.get("invoices_stock_take")));
+
+        set_km_rate(&store, Some(50), "€");
+        state.invalidate();
+        state.refresh(&store).expect("refresh");
+        state.start_new(SAMPLE_NOW_MS);
+        state.trip_picker_open = true;
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("invoices_trip_empty")));
+        assert!(painted.contains(texts.get("invoices_trip_empty_hint")));
+
+        let trip = fleet_trip(&store, &vehicle, Some(customer.id));
+        state.invalidate();
+        state.refresh(&store).expect("refresh");
+        state.start_new(SAMPLE_NOW_MS);
+        state.draft.contact = NO_CONTACT;
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("invoices_contact_none")));
+        assert!(!painted.contains(texts.get("invoices_trip_no_contact_hint")));
+
+        let without_contact = FleetTrip {
+            id: Uuid::new_v4(),
+            vehicle_id: vehicle.id,
+            contact_id: None,
+            ..trip
+        };
+        state.draft.lines.clear();
+        state.add_trip_line(&without_contact);
+        assert_eq!(state.draft.contact, NO_CONTACT);
+        assert!(state.trip_without_contact);
+        let painted = render(&mut state, &store);
+        assert!(painted.contains("22.12.2026 · Berlin – Potsdam · M-SO 2026"));
+        assert!(painted.contains(texts.get("invoices_trip_no_contact_hint")));
     }
 
     #[test]

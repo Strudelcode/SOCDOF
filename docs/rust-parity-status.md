@@ -20,6 +20,18 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 170 (2026-12-22).** Flotte → Rechnung und Kilometersatz: „Aus Fahrtenbuch übernehmen“
+> öffnet einen Vordergrund-Picker mit Fahrten (Datum, Strecke, Fahrzeug, Kontaktstatus,
+> Preisvorschau) und fügt eine oder mehrere Fahrten als Positionen mit Datum, Strecke, Fahrzeug
+> und dem gespeicherten Kilometersatz als Einzelpreis ein; der Satz ist als Preis eingefroren,
+> spätere Änderungen verändern bestehende Rechnungen nicht. Der Kilometersatz steht in den
+> Einstellungen (Abschnitt Allgemein, Standard 0,50 €/km, Vorschau in Profilwährung, `null` = kein
+> Satz). Empfänger kommt aus dem Fahrtkontakt oder Fahrzeugkontakt; eine Fahrt ohne Kontakt lässt
+> das Feld leer mit Hinweis. Leerzustände für leeres Fahrtenbuch und fehlenden Satz; Schema v32
+> mit `contact_id` an Fahrzeug und Fahrt. 15 neue Texte in de/en/fr/es (Katalog 3.894), vier neue
+> bzw. erweiterte Tests (605 UI-Tests). Belege hell/dunkel: `r170-*`, `r170-browser-proof.md`;
+> Handprüfung Schritt 12 in `docs/fuer-strudelgame-offen.md`.
+
 > **Runde 169 (2026-12-22).** Datenwege zwischen Lagern, Kontakten und Rechnungen: „Aus Lager
 > übernehmen“ öffnet einen Vordergrund-Picker mit Artikelliste (Name/SKU, Preis, Bestand und
 > Einheit) und fügt Artikel mehrfach als Position mit Preis und Menge ein; ohne Artikel erklärt

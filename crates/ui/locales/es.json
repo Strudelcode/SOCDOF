@@ -3877,5 +3877,20 @@
   "window_reopen_cancel": "Cancelar",
   "window_reopen_confirm": "Abrir",
   "window_reopen_title": "¿Volver a abrir?",
-  "window_restore": "Restaurar"
+  "window_restore": "Restaurar",
+  "fleet_contact": "Contacto",
+  "fleet_no_contact": "Sin contacto",
+  "invoices_contact_none": "Ningún contacto seleccionado",
+  "invoices_trip_empty": "No hay viajes en el libro de ruta",
+  "invoices_trip_empty_hint": "Añade primero un viaje en la flota.",
+  "invoices_trip_hint": "Haz clic en un viaje para añadirlo como posición. Se pueden elegir varios.",
+  "invoices_trip_no_contact_hint": "Este viaje no tiene contacto. Elige un destinatario arriba.",
+  "invoices_trip_pick": "Tomar del libro de ruta",
+  "invoices_trip_rate_missing": "No hay tarifa por kilómetro definida",
+  "invoices_trip_rate_missing_hint": "Define la tarifa por kilómetro en Ajustes.",
+  "invoices_trip_title": "Viajes del libro de ruta",
+  "settings_error_km_rate": "La tarifa por kilómetro no es válida.",
+  "settings_km_rate_hint": "Importe por kilómetro para posiciones del libro de ruta.",
+  "settings_km_rate_label": "Tarifa por kilómetro",
+  "settings_km_rate_unit": "por km"
 }

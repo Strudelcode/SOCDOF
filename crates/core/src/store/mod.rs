@@ -60,7 +60,7 @@ pub mod users;
 pub mod workspace;
 
 /// Schema version written to `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 31;
+pub const SCHEMA_VERSION: i64 = 32;
 
 const SCHEMA_V10: &str = r#"
 -- Contact persons of a company ("sub-contacts" in the legacy application). They belong to exactly
@@ -828,6 +828,11 @@ impl Store {
         if version < 31 {
             self.conn.execute_batch(SCHEMA_V31)?;
             version = 31;
+        }
+
+        if version < 32 {
+            self.conn.execute_batch(SCHEMA_V32)?;
+            version = 32;
         }
 
         self.conn.pragma_update(None, "user_version", version)?;
@@ -2576,6 +2581,12 @@ CREATE TABLE IF NOT EXISTS invoice_recipient_snapshots (
     phone        TEXT NOT NULL DEFAULT '',
     tax_id       TEXT NOT NULL DEFAULT ''
 );
+"#;
+
+/// Schema v32: optional billing contact on fleet vehicles and logbook trips.
+const SCHEMA_V32: &str = r#"
+ALTER TABLE fleet_vehicles ADD COLUMN contact_id TEXT;
+ALTER TABLE fleet_trips ADD COLUMN contact_id TEXT;
 "#;
 
 /// Schema v28: planned practice appointments of the therapy appointments tab.

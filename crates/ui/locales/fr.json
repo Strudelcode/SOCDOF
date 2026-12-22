@@ -3877,5 +3877,20 @@
   "window_reopen_cancel": "Annuler",
   "window_reopen_confirm": "Ouvrir",
   "window_reopen_title": "Rouvrir ?",
-  "window_restore": "Restaurer"
+  "window_restore": "Restaurer",
+  "fleet_contact": "Contact",
+  "fleet_no_contact": "Aucun contact",
+  "invoices_contact_none": "Aucun contact sélectionné",
+  "invoices_trip_empty": "Aucun trajet dans le carnet de bord",
+  "invoices_trip_empty_hint": "Ajoutez d'abord un trajet dans la flotte.",
+  "invoices_trip_hint": "Cliquez sur un trajet pour l'ajouter comme position. Plusieurs choix sont possibles.",
+  "invoices_trip_no_contact_hint": "Ce trajet n'a pas de contact. Choisissez un destinataire ci-dessus.",
+  "invoices_trip_pick": "Prendre du carnet de bord",
+  "invoices_trip_rate_missing": "Aucun tarif kilométrique défini",
+  "invoices_trip_rate_missing_hint": "Définissez le tarif kilométrique dans les paramètres.",
+  "invoices_trip_title": "Trajets du carnet de bord",
+  "settings_error_km_rate": "Le tarif kilométrique est invalide.",
+  "settings_km_rate_hint": "Montant par kilomètre pour les positions du carnet de bord.",
+  "settings_km_rate_label": "Tarif kilométrique",
+  "settings_km_rate_unit": "par km"
 }

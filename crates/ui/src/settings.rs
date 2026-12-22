@@ -22,6 +22,7 @@ use socdof_core::domain::permission::{
 use socdof_core::domain::session::{LOCKOUT_MS, MAX_FAILED_ATTEMPTS, SESSION_TTL_MS};
 use socdof_core::domain::settings::{CompanyProfile, Language, ThemeMode};
 use socdof_core::domain::user::{User, UserRole};
+use socdof_core::money::Money;
 use socdof_core::security::{hash_password, MIN_PASSWORD_LENGTH};
 use socdof_core::settings_service::{
     self, PortableSettings, Preferences, UpdateChannel, UpdateSettings,
@@ -206,6 +207,7 @@ struct ProfileDraft {
     card_payment_enabled: bool,
     card_terminal_name: String,
     currency: String,
+    fleet_km_rate: String,
     date_format: String,
     time_show_seconds: Option<bool>,
     timezone: String,
@@ -248,6 +250,10 @@ impl ProfileDraft {
             card_payment_enabled: profile.card_payment_enabled,
             card_terminal_name: profile.card_terminal_name.clone(),
             currency: profile.currency.clone(),
+            fleet_km_rate: profile
+                .fleet_km_rate_cents
+                .map(|cents| Money::from_cents(cents).to_decimal_string())
+                .unwrap_or_default(),
             date_format: profile.date_format.clone(),
             time_show_seconds: profile.time_show_seconds,
             timezone: profile.timezone.clone(),
@@ -283,6 +289,15 @@ impl ProfileDraft {
             .trim()
             .parse()
             .map_err(|_| "settings_error_backup_keep")?;
+        let fleet_km_rate_cents = if self.fleet_km_rate.trim().is_empty() {
+            None
+        } else {
+            let rate = Money::parse(self.fleet_km_rate.trim()).ok_or("settings_error_km_rate")?;
+            if rate.cents() < 0 {
+                return Err("settings_error_km_rate");
+            }
+            Some(rate.cents())
+        };
         Ok(CompanyProfile {
             name: self.name.clone(),
             legal_form: self.legal_form.clone(),
@@ -302,6 +317,7 @@ impl ProfileDraft {
             card_payment_enabled: self.card_payment_enabled,
             card_terminal_name: self.card_terminal_name.clone(),
             currency: self.currency.clone(),
+            fleet_km_rate_cents,
             date_format: self.date_format.clone(),
             time_show_seconds: self.time_show_seconds,
             timezone: self.timezone.clone(),
@@ -4083,6 +4099,38 @@ fn field_row(
     ui.spacing_mut().item_spacing.x = spacing;
 }
 
+fn km_rate_control(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    texts: &UiTexts,
+    state: &mut SettingsState,
+) {
+    let currency = state.profile.currency.clone();
+    let draft = &mut state.profile.fleet_km_rate;
+    let preview = Money::parse(draft.trim()).map(|rate| rate.format_localized(&currency));
+    text_field(
+        ui,
+        theme,
+        focus,
+        draft,
+        texts.get("settings_km_rate_label"),
+        texts.get("settings_km_rate_hint"),
+        None,
+    );
+    if let Some(preview) = preview {
+        ui.label(
+            RichText::new(format!(
+                "{} {}",
+                preview,
+                texts.get("settings_km_rate_unit")
+            ))
+            .size(FONT_SMALL)
+            .color(theme.palette.text_muted),
+        );
+    }
+}
+
 fn settings_control_label(ui: &mut egui::Ui, theme: &Theme, label: &str) {
     ui.label(
         RichText::new(label)
@@ -4215,6 +4263,14 @@ fn general_tab(
                     None,
                 );
                 currency_control(&mut columns[1], theme, focus, texts, state);
+            });
+        }
+        ui.add_space(SETTINGS_ROW_GAP);
+        if narrow {
+            km_rate_control(ui, theme, focus, texts, state);
+        } else {
+            ui.columns(2, |columns| {
+                km_rate_control(&mut columns[0], theme, focus, texts, state);
             });
         }
         ui.add_space(SETTINGS_GROUP_GAP);
@@ -7430,6 +7486,33 @@ mod tests {
         assert_eq!(draft.legal_form, "GmbH");
         assert_eq!(draft.sdi_regime, sdi_regime_index("RF19"));
         assert!(!draft.support_chatter_expanded);
+    }
+
+    #[test]
+    fn the_general_draft_round_trips_the_kilometer_rate_and_shows_it_in_the_profile_currency() {
+        let (store, mut state, _) = seeded();
+        assert_eq!(state.profile.fleet_km_rate, "0.50");
+        state.profile.fleet_km_rate = "0,75".to_string();
+        state.profile.currency = "£".to_string();
+        assert!(
+            state.save_profile(&store),
+            "the rate saves: {:?}",
+            state.error
+        );
+        let stored = socdof_core::settings_service::company_profile(&store).expect("profile");
+        assert_eq!(stored.fleet_km_rate_cents, Some(75));
+        assert_eq!(stored.currency, "£");
+        let draft = ProfileDraft::from_profile(&stored);
+        assert_eq!(draft.fleet_km_rate, "0.75");
+
+        state.profile.fleet_km_rate.clear();
+        assert!(state.save_profile(&store));
+        let stored = socdof_core::settings_service::company_profile(&store).expect("profile");
+        assert_eq!(stored.fleet_km_rate_cents, None);
+
+        state.profile.fleet_km_rate = "-1".to_string();
+        assert!(!state.save_profile(&store));
+        assert_eq!(state.error, Some("settings_error_km_rate"));
     }
 
     #[test]
