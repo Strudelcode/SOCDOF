@@ -816,7 +816,7 @@ impl DesktopState {
                     .find_invoice(id)?
                     .ok_or_else(|| CoreError::NotFound(id.to_string()))?;
                 let c = store
-                    .find_contact(inv.contact_id)?
+                    .invoice_recipient(&inv)?
                     .ok_or_else(|| CoreError::NotFound(inv.contact_id.to_string()))?;
                 (inv, c)
             }
@@ -1482,7 +1482,7 @@ impl DesktopState {
         let invoice = store
             .find_invoice(id)?
             .ok_or_else(|| CoreError::NotFound(id.to_string()))?;
-        let contact = store.find_contact(invoice.contact_id)?;
+        let contact = store.invoice_recipient(&invoice)?;
         let company = store.company_profile()?;
         Ok(dunning_view(
             &invoice,
@@ -1503,7 +1503,7 @@ impl DesktopState {
         let invoice = store
             .find_invoice(id)?
             .ok_or_else(|| CoreError::NotFound(id.to_string()))?;
-        let contact = store.find_contact(invoice.contact_id)?;
+        let contact = store.invoice_recipient(&invoice)?;
         let company = store.company_profile()?;
         Ok(mail_view(&invoice, contact.as_ref(), &company))
     }
@@ -1521,7 +1521,7 @@ impl DesktopState {
         let invoice = store
             .find_invoice(id)?
             .ok_or_else(|| CoreError::NotFound(id.to_string()))?;
-        let contact = store.find_contact(invoice.contact_id)?;
+        let contact = store.invoice_recipient(&invoice)?;
         let company = store.company_profile()?;
         let has_edits = recipient.is_some() || subject.is_some() || body.is_some();
         if !has_edits {
@@ -1716,7 +1716,7 @@ impl DesktopState {
         let invoice = store
             .find_invoice(id)?
             .ok_or_else(|| CoreError::NotFound(id.to_string()))?;
-        let contact = store.find_contact(invoice.contact_id)?;
+        let contact = store.invoice_recipient(&invoice)?;
         let company = store.company_profile()?;
         let method = store.invoice_payment(id)?.map(|payment| payment.method);
         Ok(fattura_view(
@@ -2555,7 +2555,7 @@ impl DesktopState {
             .find_invoice(id)?
             .ok_or_else(|| CoreError::NotFound(id.to_string()))?;
         let contact = store
-            .find_contact(invoice.contact_id)?
+            .invoice_recipient(&invoice)?
             .ok_or_else(|| CoreError::NotFound(invoice.contact_id.to_string()))?;
         let company = store.company_profile()?;
         let book = invoice_template::load(store)?;

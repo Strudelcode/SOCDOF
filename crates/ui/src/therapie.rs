@@ -2224,7 +2224,7 @@ pub fn therapie_window(
                 return;
             }
         };
-        let contact = match store.find_contact(invoice.contact_id) {
+        let contact = match store.invoice_recipient(&invoice) {
             Ok(contact) => contact,
             Err(_) => {
                 state.error = Some("therapie_error_load");

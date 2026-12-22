@@ -669,6 +669,8 @@ pub struct InvoicesState {
     pub contacts: Vec<Contact>,
     /// Catalogue products selectable as a position.
     pub products: Vec<Product>,
+    /// Frozen invoice recipients by invoice id, loaded with the list.
+    pub invoice_recipients: std::collections::HashMap<Uuid, Contact>,
     /// Customer labels by contact id, rebuilt on every refresh so the list needs no scan.
     pub contact_labels: std::collections::HashMap<Uuid, String>,
     /// Selected invoice, shown by the detail view.
@@ -697,6 +699,8 @@ pub struct InvoicesState {
     pub templates: InvoiceTemplatesState,
     /// Whether the delete confirmation is open.
     pub confirm_delete: bool,
+    /// Whether the stock article picker dialog of the form is open.
+    pub stock_picker_open: bool,
     /// Catalogue key of the validation or storage error.
     pub error: Option<&'static str>,
     /// Catalogue key of the last success message.
@@ -723,6 +727,7 @@ impl Default for InvoicesState {
             invoices: Vec::new(),
             contacts: Vec::new(),
             products: Vec::new(),
+            invoice_recipients: std::collections::HashMap::new(),
             contact_labels: std::collections::HashMap::new(),
             selected: None,
             view: InvoicesView::List,
@@ -737,6 +742,7 @@ impl Default for InvoicesState {
             actions: InvoiceActions::default(),
             templates: InvoiceTemplatesState::new(),
             confirm_delete: false,
+            stock_picker_open: false,
             error: None,
             status: None,
             back: false,
@@ -785,6 +791,7 @@ impl InvoicesState {
         };
         self.contacts = store.list_contacts()?;
         self.products = store.list_products()?;
+        self.invoice_recipients = store.invoice_recipients()?;
         // Same condition as `company.complete_details_*` in the reference: a printed invoice needs
         // a street, a postal town and either a tax id or a bank account.
         let company = store.company_profile()?;
@@ -843,7 +850,26 @@ impl InvoicesState {
             .collect()
     }
 
+    /// Recipient of an invoice as saved: the frozen snapshot first, the live contact as fallback.
+    pub fn recipient_for(&self, invoice: &Invoice) -> Option<&Contact> {
+        self.invoice_recipients.get(&invoice.id).or_else(|| {
+            self.contacts
+                .iter()
+                .find(|contact| contact.id == invoice.contact_id)
+        })
+    }
+
+    /// Customer label of an invoice, taken from its frozen recipient.
+    pub fn recipient_label(&self, invoice: &Invoice) -> String {
+        self.recipient_for(invoice)
+            .map(contact_label)
+            .unwrap_or_else(|| contact_name(&self.contacts, invoice.contact_id))
+    }
+
     /// Appends a position filled from a catalogue product and keeps its link.
+    ///
+    /// Every call appends a new line; adding the same article twice is allowed and creates two
+    /// separate positions the user can edit independently.
     pub fn add_product_line(&mut self, product: &Product) {
         self.draft.lines.push(InvoiceLineDraft {
             description: product.name.clone(),
@@ -870,6 +896,7 @@ impl InvoicesState {
         self.import_feedback = None;
         self.import_source = None;
         self.import_request = false;
+        self.stock_picker_open = false;
         self.view = InvoicesView::Form;
     }
 
@@ -884,6 +911,7 @@ impl InvoicesState {
         self.import_feedback = None;
         self.import_source = None;
         self.import_request = false;
+        self.stock_picker_open = false;
         self.view = InvoicesView::Form;
     }
 
@@ -995,6 +1023,7 @@ impl InvoicesState {
         self.import_feedback = None;
         self.import_source = None;
         self.import_request = false;
+        self.stock_picker_open = false;
         self.view = if self.selected.is_some() {
             InvoicesView::Detail
         } else {
@@ -1387,7 +1416,15 @@ pub fn invoices_window(
         match state.view {
             InvoicesView::List => state.back = true,
             InvoicesView::Detail => state.view = InvoicesView::List,
-            InvoicesView::Form => state.cancel_edit(),
+            InvoicesView::Form
+                if !state.stock_picker_open
+                    && state.contact_popup.open.is_none()
+                    && state.channel_popup.open.is_none()
+                    && state.sdi_format_popup.open.is_none() =>
+            {
+                state.cancel_edit()
+            }
+            InvoicesView::Form => {}
         }
     }
 
@@ -1476,12 +1513,11 @@ pub fn invoices_window(
 
     if let Some(invoice) = state.current().cloned() {
         let company = store.company_profile().unwrap_or_default();
-        let customer = state
-            .contact_labels
-            .get(&invoice.contact_id)
-            .cloned()
-            .unwrap_or_default();
-        let contact = store.find_contact(invoice.contact_id).ok().flatten();
+        let contact = state.recipient_for(&invoice).cloned();
+        let customer = contact
+            .as_ref()
+            .map(contact_label)
+            .unwrap_or_else(|| state.recipient_label(&invoice));
         let template = state
             .templates
             .active()
@@ -1518,7 +1554,7 @@ pub fn invoices_window(
         .or_else(|| state.invoices.first().cloned());
     let preview_contact = preview_invoice
         .as_ref()
-        .and_then(|invoice| store.find_contact(invoice.contact_id).ok().flatten());
+        .and_then(|invoice| state.recipient_for(invoice).cloned());
     let preview_company = store.company_profile().unwrap_or_default();
     let preview_currency = preview_invoice
         .as_ref()
@@ -1808,11 +1844,7 @@ fn list_view(
                 |ui, range| {
                     ui.spacing_mut().item_spacing.x = gap;
                     for invoice in &visible[range] {
-                        let customer = state
-                            .contact_labels
-                            .get(&invoice.contact_id)
-                            .cloned()
-                            .unwrap_or_default();
+                        let customer = state.recipient_label(invoice);
                         // The five fixed columns of the grid named the status cell too narrow for its
                         // badge at 432 px. The stacked row keeps the number, the contact and date and
                         // the total next to the status, each on its own line.
@@ -1942,10 +1974,7 @@ fn detail_view(
         });
         ui.add_space(8.0);
         for (label, value) in [
-            (
-                "invoices_col_contact",
-                contact_name(&state.contacts, invoice.contact_id),
-            ),
+            ("invoices_col_contact", state.recipient_label(&invoice)),
             ("invoices_issued", format_date(invoice.issued_at)),
             ("invoices_due", format_date(invoice.due_at)),
         ] {
@@ -2272,7 +2301,7 @@ fn detail_view(
         state.templates.open(store);
     }
     if open_editor {
-        let customer = contact_name(&state.contacts, invoice.contact_id);
+        let customer = state.recipient_label(&invoice);
         let mut body = format!(
             "{}: {}\n{}: {}\n{}: {}\n\n{}:\n",
             texts.get("invoices_col_contact"),
@@ -2318,12 +2347,11 @@ fn detail_view(
 
     if dunning || mail || payment {
         let company = store.company_profile().unwrap_or_default();
-        let customer = state
-            .contact_labels
-            .get(&invoice.contact_id)
-            .cloned()
-            .unwrap_or_default();
-        let contact = store.find_contact(invoice.contact_id).ok().flatten();
+        let contact = state.recipient_for(&invoice).cloned();
+        let customer = contact
+            .as_ref()
+            .map(contact_label)
+            .unwrap_or_else(|| state.recipient_label(&invoice));
         if dunning {
             state.actions.open_dunning(&invoice, now);
         }
@@ -2355,6 +2383,9 @@ fn form_view(
     };
     let area = ui.max_rect();
     let ctx = ui.ctx().clone();
+    let popup_was_open = state.contact_popup.open.is_some()
+        || state.channel_popup.open.is_some()
+        || state.sdi_format_popup.open.is_some();
 
     // The reference renders the form as a full page inside the invoices window: header,
     // scrollable body and a sticky action bar (`InvoicesModule.tsx`).
@@ -2533,7 +2564,11 @@ fn form_view(
         });
 
     if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
-        cancel = true;
+        if state.stock_picker_open {
+            state.stock_picker_open = false;
+        } else if !popup_was_open {
+            cancel = true;
+        }
     }
     if add_line {
         state.draft.lines.push(InvoiceLineDraft::default());
@@ -2547,6 +2582,7 @@ fn form_view(
     if cancel {
         state.cancel_edit();
     }
+    stock_picker_dialog(&ctx, theme, texts, focus, state);
 }
 
 /// Body of the invoice dialog: customer, note, positions and totals.
@@ -2560,34 +2596,123 @@ fn date_labels(texts: &UiTexts) -> DateFieldLabels<'_> {
     }
 }
 
-/// Picks a catalogue product and returns it, so the caller can add a linked position.
-fn product_picker(
-    ui: &mut egui::Ui,
+/// Dialog that lists warehouse articles and appends the chosen one as a position.
+///
+/// The dialog stays open after a pick, so the same or another article can be added several times.
+fn stock_picker_dialog(
+    ctx: &Context,
     theme: &Theme,
     texts: &UiTexts,
-    products: &[Product],
-) -> Option<Uuid> {
-    if products.is_empty() {
-        return None;
+    focus: &mut FocusState,
+    state: &mut InvoicesState,
+) {
+    let mut open = state.stock_picker_open;
+    if !open {
+        return;
     }
-    let mut picked = None;
-    egui::ComboBox::from_id_source("invoices-add-product")
-        .selected_text(texts.get("invoices_line_product"))
-        .width(170.0)
-        .show_ui(ui, |ui| {
-            for product in products {
-                let label = if product.sku.trim().is_empty() {
-                    product.name.clone()
-                } else {
-                    format!("{} · {}", product.name, product.sku)
-                };
-                if ui.selectable_label(false, label).clicked() {
-                    picked = Some(product.id);
-                }
+    let products = state.products.clone();
+    let mut picked: Option<Product> = None;
+    let still_open = crate::components::modal_foreground(
+        ctx,
+        theme,
+        &mut open,
+        texts.get("invoices_stock_title"),
+        560.0,
+        |ui| {
+            let mut close = false;
+            if products.is_empty() {
+                empty_state(
+                    ui,
+                    theme,
+                    texts.get("invoices_stock_empty"),
+                    texts.get("invoices_stock_empty_hint"),
+                );
+            } else {
+                ui.label(
+                    RichText::new(texts.get("invoices_stock_hint"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                ui.add_space(6.0);
+                egui::ScrollArea::vertical()
+                    .max_height(360.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        for product in &products {
+                            egui::Frame::none()
+                                .fill(theme.palette.surface_muted)
+                                .stroke(Stroke::new(1.0_f32, theme.palette.border))
+                                .rounding(Rounding::same(10.0))
+                                .inner_margin(egui::Margin::same(10.0))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        ui.vertical(|ui| {
+                                            let heading = if product.sku.trim().is_empty() {
+                                                product.name.clone()
+                                            } else {
+                                                format!("{} · {}", product.name, product.sku)
+                                            };
+                                            ui.label(
+                                                RichText::new(heading)
+                                                    .family(crate::theme::semibold())
+                                                    .color(theme.palette.text),
+                                            );
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "{}  ·  {}: {} {}",
+                                                    money("€", product.price),
+                                                    texts.get("invoices_stock_available"),
+                                                    product.stock,
+                                                    product.unit
+                                                ))
+                                                .size(FONT_SMALL)
+                                                .color(theme.palette.text_muted),
+                                            );
+                                        });
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if button(
+                                                    ui,
+                                                    theme,
+                                                    focus,
+                                                    texts.get("invoices_stock_take"),
+                                                    ButtonVariant::Secondary,
+                                                )
+                                                .activated
+                                                {
+                                                    picked = Some(product.clone());
+                                                }
+                                            },
+                                        );
+                                    });
+                                });
+                            ui.add_space(6.0);
+                        }
+                    });
             }
-        });
-    let _ = theme;
-    picked
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("invoices_close"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    close = true;
+                }
+            });
+            close
+        },
+    );
+    state.stock_picker_open = still_open;
+    if let Some(product) = picked {
+        state.add_product_line(&product);
+    }
 }
 
 fn form_body(
@@ -2613,41 +2738,120 @@ fn form_body(
         .inner_margin(egui::Margin::same(12.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                let names: Vec<String> = state.contacts.iter().map(contact_label).collect();
-                let labels: Vec<&str> = names.iter().map(String::as_str).collect();
-                ui.vertical(|ui| {
-                    if let Some(contact) = state.contacts.get(state.draft.contact) {
-                        ui.label(
-                            RichText::new(contact_label(contact))
-                                .size(FONT_SMALL)
-                                .family(crate::theme::semibold())
-                                .color(theme.palette.text),
-                        );
-                        let detail = contact
-                            .email
-                            .clone()
-                            .or_else(|| contact.company_name.clone())
-                            .unwrap_or_default();
-                        if !detail.is_empty() {
-                            ui.label(
-                                RichText::new(detail)
-                                    .size(FONT_SMALL)
-                                    .color(theme.palette.text_muted),
-                            );
-                        }
-                    }
-                    ui.add_space(6.0);
-                    select(
-                        ui,
-                        theme,
-                        focus,
-                        &mut state.contact_popup,
-                        "invoice-contact",
-                        &mut state.draft.contact,
-                        &labels,
+            if state.contacts.is_empty() {
+                ui.label(
+                    RichText::new(texts.get("invoices_contact_empty"))
+                        .size(FONT_SMALL)
+                        .family(crate::theme::semibold())
+                        .color(theme.palette.text),
+                );
+                ui.label(
+                    RichText::new(texts.get("invoices_contact_empty_hint"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                return;
+            }
+            let names: Vec<String> = state.contacts.iter().map(contact_label).collect();
+            let labels: Vec<&str> = names.iter().map(String::as_str).collect();
+            ui.vertical(|ui| {
+                if let Some(contact) = state.contacts.get(state.draft.contact) {
+                    let display = contact_label(contact);
+                    ui.label(
+                        RichText::new(&display)
+                            .size(FONT_SMALL)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text),
                     );
-                });
+                    if let Some(company) = contact
+                        .company_name
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty() && *value != display)
+                    {
+                        ui.label(
+                            RichText::new(format!(
+                                "{}: {}",
+                                texts.get("invoices_contact_company"),
+                                company
+                            ))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                        );
+                    }
+                    let address = [
+                        contact.street.as_deref().map(str::trim),
+                        Some(
+                            [
+                                contact.zip.as_deref().map(str::trim).unwrap_or(""),
+                                contact.city.as_deref().map(str::trim).unwrap_or(""),
+                            ]
+                            .join(" ")
+                            .trim()
+                            .to_string(),
+                        )
+                        .as_deref(),
+                        contact.country.as_deref().map(str::trim),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .filter(|value| !value.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                    if !address.is_empty() {
+                        ui.label(
+                            RichText::new(format!(
+                                "{}: {}",
+                                texts.get("invoices_contact_address"),
+                                address
+                            ))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                        );
+                    }
+                    if let Some(tax_id) = contact
+                        .tax_id
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                    {
+                        ui.label(
+                            RichText::new(format!(
+                                "{}: {}",
+                                texts.get("invoices_contact_tax_id"),
+                                tax_id
+                            ))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                        );
+                    }
+                    let contact_line = [
+                        contact.email.as_deref().map(str::trim),
+                        contact.phone.as_deref().map(str::trim),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .filter(|value| !value.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                    if !contact_line.is_empty() {
+                        ui.label(
+                            RichText::new(contact_line)
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                        );
+                    }
+                }
+                ui.add_space(6.0);
+                select(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.contact_popup,
+                    "invoice-contact",
+                    &mut state.draft.contact,
+                    &labels,
+                );
             });
         });
     // Width of the card that already sits inside the page. The e-invoice card below reuses it so
@@ -2777,7 +2981,7 @@ fn form_body(
     if ui.available_width() < 560.0 {
         positions_header(ui);
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if button(
                 ui,
                 theme,
@@ -2788,6 +2992,17 @@ fn form_body(
             .activated
             {
                 *add_line = true;
+            }
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("invoices_stock_pick"),
+                ButtonVariant::Secondary,
+            )
+            .activated
+            {
+                state.stock_picker_open = true;
             }
         });
     } else {
@@ -2805,14 +3020,19 @@ fn form_body(
                 {
                     *add_line = true;
                 }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("invoices_stock_pick"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    state.stock_picker_open = true;
+                }
             });
         });
-    }
-    ui.add_space(6.0);
-    if let Some(id) = product_picker(ui, theme, texts, &state.products) {
-        if let Some(product) = state.products.iter().find(|item| item.id == id).cloned() {
-            state.add_product_line(&product);
-        }
     }
     ui.add_space(6.0);
     if state.draft.lines.is_empty() {
@@ -4093,6 +4313,175 @@ mod tests {
             .expect("cancel");
         products.refresh(&store).expect("products again");
         assert_eq!(products.sold.get(&product.id).copied().unwrap_or(0), 0);
+    }
+
+    #[test]
+    fn stock_picker_adds_articles_repeatedly_and_explains_an_empty_stock() {
+        let (store, mut state, texts) = seeded();
+        state.start_new(SAMPLE_NOW_MS);
+        state.stock_picker_open = true;
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("invoices_stock_title")));
+        assert!(painted.contains(texts.get("invoices_stock_empty")));
+        assert!(painted.contains(texts.get("invoices_stock_empty_hint")));
+
+        let mut first = Product::new("Kabel 3 m", SAMPLE_NOW_MS);
+        first.sku = "KAB-3".to_string();
+        first.unit = "Stk".to_string();
+        first.price = Money::from_cents(1_250);
+        first.stock = 17;
+        let mut second = Product::new("Montage", SAMPLE_NOW_MS);
+        second.unit = "h".to_string();
+        second.price = Money::from_cents(8_000);
+        second.stock = 4;
+        store.insert_product(&first).expect("first product");
+        store.insert_product(&second).expect("second product");
+        state.invalidate();
+        state.refresh(&store).expect("refresh");
+        state.start_new(SAMPLE_NOW_MS);
+        state.stock_picker_open = true;
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("invoices_stock_pick")));
+        assert!(painted.contains("Kabel 3 m"));
+        assert!(painted.contains("KAB-3"));
+        assert!(painted.contains("12,50 €") || painted.contains("12.50"));
+        assert!(painted.contains(texts.get("invoices_stock_available")));
+        assert!(painted.contains("17 Stk"));
+        assert!(painted.contains("Montage"));
+        assert!(
+            painted.contains("8,00 €")
+                || painted.contains("8.000")
+                || painted.contains("80,00 €")
+                || painted.contains("8.00")
+        );
+        assert!(painted.contains("4 h"));
+        assert!(painted.contains(texts.get("invoices_stock_take")));
+
+        // Every pick appends a new line; picking the same article twice is allowed on purpose.
+        state.draft.lines.clear();
+        state.add_product_line(&first);
+        state.add_product_line(&first);
+        state.add_product_line(&second);
+        assert_eq!(state.draft.lines.len(), 3);
+        assert_eq!(state.draft.lines[0].description, "Kabel 3 m");
+        assert_eq!(state.draft.lines[1].description, "Kabel 3 m");
+        assert_eq!(state.draft.lines[0].product, Some(first.id));
+        assert_eq!(state.draft.lines[1].product, Some(first.id));
+        assert_eq!(state.draft.lines[2].description, "Montage");
+        assert_eq!(state.draft.lines[2].unit_price, "80.00");
+        assert_eq!(state.draft.lines[2].tax_rate, "19");
+    }
+
+    #[test]
+    fn choosing_a_contact_fills_the_recipient_and_freezes_saved_invoices() {
+        let store = Store::open_in_memory().expect("store");
+        let mut first = contact(&store, "Muster GmbH");
+        first.company_name = Some("Muster Holding".to_string());
+        first.street = Some("Hauptstraße 5".to_string());
+        first.zip = Some("10115".to_string());
+        first.city = Some("Berlin".to_string());
+        first.country = Some("Deutschland".to_string());
+        first.tax_id = Some("DE111111111".to_string());
+        first.email = Some("info@muster.example".to_string());
+        store.update_contact(&first).expect("first contact");
+        let mut second = contact(&store, "Nordlicht AG");
+        second.company_name = Some("Nordlicht AG".to_string());
+        second.street = Some("Hafenweg 9".to_string());
+        second.zip = Some("20457".to_string());
+        second.city = Some("Hamburg".to_string());
+        second.tax_id = Some("DE222222222".to_string());
+        store.update_contact(&second).expect("second contact");
+
+        let texts = UiTexts::embedded(Language::De).expect("catalogue");
+        let mut state = InvoicesState::new();
+        state.refresh(&store).expect("refresh");
+        state.start_new(SAMPLE_NOW_MS);
+        let painted = render(&mut state, &store);
+        assert!(painted.contains("Muster GmbH"));
+        assert!(painted.contains("Muster Holding"));
+        assert!(painted.contains("Hauptstraße 5"));
+        assert!(painted.contains("10115 Berlin"));
+        assert!(painted.contains("DE111111111"));
+        assert!(painted.contains(texts.get("invoices_contact_tax_id")));
+
+        state.draft.contact = 1;
+        let painted = render(&mut state, &store);
+        assert!(painted.contains("Nordlicht AG"));
+        assert!(painted.contains("Hafenweg 9"));
+        assert!(painted.contains("DE222222222"));
+        assert!(!painted.contains("DE111111111"));
+
+        state.draft.lines[0].description = "Beratung".to_string();
+        state.draft.lines[0].unit_price = "100".to_string();
+        state.save(&store, SAMPLE_NOW_MS).expect("save");
+        let saved = state.current().cloned().expect("saved invoice");
+        let frozen = store
+            .invoice_recipient(&saved)
+            .expect("recipient query")
+            .expect("frozen recipient");
+        assert_eq!(frozen.display_name(), "Nordlicht AG");
+        assert_eq!(frozen.street.as_deref(), Some("Hafenweg 9"));
+        assert_eq!(frozen.tax_id.as_deref(), Some("DE222222222"));
+
+        // Editing the contact afterwards must not rewrite the saved invoice.
+        second.street = Some("Neuer Weg 1".to_string());
+        second.city = Some("Kiel".to_string());
+        second.tax_id = Some("DE999999999".to_string());
+        store.update_contact(&second).expect("contact edit");
+        let frozen = store
+            .invoice_recipient(&saved)
+            .expect("recipient query")
+            .expect("frozen recipient");
+        assert_eq!(frozen.street.as_deref(), Some("Hafenweg 9"));
+        assert_eq!(frozen.city.as_deref(), Some("Hamburg"));
+        assert_eq!(frozen.tax_id.as_deref(), Some("DE222222222"));
+        state.invalidate();
+        state.refresh(&store).expect("refresh");
+        assert_eq!(state.recipient_label(&saved), "Nordlicht AG");
+        let painted = render(&mut state, &store);
+        assert!(painted.contains("Nordlicht AG"));
+        assert!(!painted.contains("Neuer Weg 1"));
+
+        // Editing other fields keeps the frozen recipient; picking another contact refreshes it.
+        state.start_edit();
+        state.draft.note = "Geänderte Notiz".to_string();
+        state.save(&store, SAMPLE_NOW_MS + 1).expect("edit note");
+        let edited = state.current().cloned().expect("edited invoice");
+        let frozen = store
+            .invoice_recipient(&edited)
+            .expect("recipient query")
+            .expect("frozen recipient");
+        assert_eq!(frozen.street.as_deref(), Some("Hafenweg 9"));
+        state.start_edit();
+        state.draft.contact = 0;
+        state
+            .save(&store, SAMPLE_NOW_MS + 2)
+            .expect("change contact");
+        let changed = state.current().cloned().expect("changed invoice");
+        let recipient = store
+            .invoice_recipient(&changed)
+            .expect("recipient query")
+            .expect("recipient");
+        assert_eq!(recipient.display_name(), "Muster GmbH");
+        assert_eq!(recipient.tax_id.as_deref(), Some("DE111111111"));
+    }
+
+    #[test]
+    fn a_form_without_contacts_explains_it_and_refuses_to_save() {
+        let store = Store::open_in_memory().expect("store");
+        let texts = UiTexts::embedded(Language::De).expect("catalogue");
+        let mut state = InvoicesState::new();
+        state.refresh(&store).expect("refresh");
+        state.start_new(SAMPLE_NOW_MS);
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("invoices_contact_empty")));
+        assert!(painted.contains(texts.get("invoices_contact_empty_hint")));
+        state.draft.lines[0].description = "Beratung".to_string();
+        state.draft.lines[0].unit_price = "50".to_string();
+        state.save(&store, SAMPLE_NOW_MS).expect("save attempt");
+        assert_eq!(state.error, Some("invoices_error_contact"));
+        assert_eq!(state.view, InvoicesView::Form);
+        assert_eq!(store.invoice_count().expect("count"), 0);
     }
 
     #[test]

@@ -60,7 +60,7 @@ pub mod users;
 pub mod workspace;
 
 /// Schema version written to `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 30;
+pub const SCHEMA_VERSION: i64 = 31;
 
 const SCHEMA_V10: &str = r#"
 -- Contact persons of a company ("sub-contacts" in the legacy application). They belong to exactly
@@ -825,6 +825,11 @@ impl Store {
             version = 30;
         }
 
+        if version < 31 {
+            self.conn.execute_batch(SCHEMA_V31)?;
+            version = 31;
+        }
+
         self.conn.pragma_update(None, "user_version", version)?;
 
         // The built-in roles exist in every database, including fresh ones, so permission checks
@@ -1423,6 +1428,19 @@ impl Store {
     /// Loads one invoice with its positions.
     pub fn find_invoice(&self, id: uuid::Uuid) -> CoreResult<Option<Invoice>> {
         invoices::find(&self.conn, id)
+    }
+
+    /// Recipient of an invoice as it was saved with the document.
+    ///
+    /// New invoices freeze name, company, address, contact and VAT id at save time. Databases from
+    /// before schema v31 have no snapshot and fall back to the live contact.
+    pub fn invoice_recipient(&self, invoice: &Invoice) -> CoreResult<Option<Contact>> {
+        invoices::recipient(&self.conn, invoice.id, invoice.contact_id)
+    }
+
+    /// Frozen recipients of all invoices, keyed by invoice id.
+    pub fn invoice_recipients(&self) -> CoreResult<std::collections::HashMap<uuid::Uuid, Contact>> {
+        invoices::recipients(&self.conn)
     }
 
     /// Replaces an existing invoice and all of its positions atomically.
@@ -2541,6 +2559,23 @@ ALTER TABLE products ADD COLUMN image_url TEXT;
 /// Schema v30: uploaded dish photo of the quick billing register as an image data URL.
 const SCHEMA_V30: &str = r#"
 ALTER TABLE quick_dishes ADD COLUMN image_url TEXT;
+"#;
+
+/// Schema v31: frozen recipient details of an invoice, so later contact edits do not rewrite
+/// existing documents.
+const SCHEMA_V31: &str = r#"
+CREATE TABLE IF NOT EXISTS invoice_recipient_snapshots (
+    invoice_id   TEXT PRIMARY KEY REFERENCES invoices(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL DEFAULT '',
+    company_name TEXT NOT NULL DEFAULT '',
+    street       TEXT NOT NULL DEFAULT '',
+    zip          TEXT NOT NULL DEFAULT '',
+    city         TEXT NOT NULL DEFAULT '',
+    country      TEXT NOT NULL DEFAULT '',
+    email        TEXT NOT NULL DEFAULT '',
+    phone        TEXT NOT NULL DEFAULT '',
+    tax_id       TEXT NOT NULL DEFAULT ''
+);
 "#;
 
 /// Schema v28: planned practice appointments of the therapy appointments tab.

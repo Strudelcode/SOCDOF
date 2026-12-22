@@ -825,12 +825,13 @@ fn contact_label(contact: &Contact) -> String {
 
 /// Builds the view of one stored invoice and its contact.
 pub fn invoice_view(store: &Store, invoice: &Invoice) -> CoreResult<InvoiceView> {
-    let contact = store.find_contact(invoice.contact_id)?;
+    let contact = store.invoice_recipient(invoice)?;
     Ok(InvoiceView::from_invoice(invoice, contact.as_ref()))
 }
 
 /// Builds the views of many invoices with one contact query.
 pub fn invoice_views(store: &Store, invoices: &[Invoice]) -> CoreResult<Vec<InvoiceView>> {
+    let snapshots = store.invoice_recipients()?;
     let contacts: HashMap<Uuid, Contact> = store
         .list_contacts()?
         .into_iter()
@@ -838,7 +839,12 @@ pub fn invoice_views(store: &Store, invoices: &[Invoice]) -> CoreResult<Vec<Invo
         .collect();
     Ok(invoices
         .iter()
-        .map(|invoice| InvoiceView::from_invoice(invoice, contacts.get(&invoice.contact_id)))
+        .map(|invoice| {
+            let contact = snapshots
+                .get(&invoice.id)
+                .or_else(|| contacts.get(&invoice.contact_id));
+            InvoiceView::from_invoice(invoice, contact)
+        })
         .collect())
 }
 
@@ -940,7 +946,7 @@ pub fn write_invoice_export(
     path: &Path,
 ) -> CoreResult<InvoiceExportReport> {
     let contact = store
-        .find_contact(invoice.contact_id)?
+        .invoice_recipient(invoice)?
         .ok_or_else(|| CoreError::NotFound(invoice.contact_id.to_string()))?;
     let company = store.company_profile()?;
 

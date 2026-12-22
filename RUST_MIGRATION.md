@@ -6385,3 +6385,37 @@ history; keyboard focus and after-Escape screenshots. All files `r168-*` and
 
 **Gates.** `cargo fmt --all -- --check`, Clippy UI/Core/CLI/App and Web wasm `-D warnings`,
 `cargo test -p socdof-ui --lib`, `trunk build --release`.
+
+
+## Runde 169 — Datenwege Lager/Kontakt → Rechnung (2026-12-22)
+
+**Empfänger-Snapshot.** Neue Tabelle `invoice_recipient_snapshots` (Schema v31) hält Name, Firma,
+Anschrift, USt-IdNr., E-Mail und Telefon einer Rechnung fest. `Store::invoice_recipient` und
+`invoice_recipients` liefern den Snapshot und fallen für alte Datenbanken auf den Live-Kontakt
+zurück. Beim Anlegen wird immer ein Snapshot geschrieben, beim Bearbeiten nur bei Kontaktwechsel
+oder fehlendem Snapshot; andere Rechnungsänderungen bewahren den eingefrorenen Empfänger.
+Kontaktänderungen wirken damit nicht rückwirkend auf bestehende Rechnungen.
+
+**Kontakt → Rechnung.** Die Kundenkarte im Rechnungsformular zeigt Name, Firma, Anschrift,
+USt-IdNr. sowie E-Mail/Telefon des gewählten Kontakts; die Auswahl listet die vorhandenen Kontakte.
+Ohne Kontakte erscheint ein leerer Zustand mit Hinweis, und Speichern wird mit klarer Meldung
+abgelehnt. Rechnungsliste, Detail, Vorschau, Mahnwesen, Mail, Import und Export sowie CLI/App/Web
+lesen den Empfänger über den Snapshot.
+
+**Lager → Rechnung.** Der Knopf „Aus Lager übernehmen“ öffnet einen Vordergrund-Picker
+(`stock_picker_dialog`) mit Artikelliste (Name/SKU, Preis, Bestand und Einheit). „Übernehmen“ fügt
+den Artikel als Position mit Preis, Menge und Einheit ein; der Picker bleibt offen, sodass
+derselbe oder weitere Artikel mehrfach übernommen werden können. Ohne Artikel erklärt ein leerer
+Zustand die Lage. Escape schließt zuerst Picker, Kontaktliste oder andere Formular-Popups und erst
+danach das Formular.
+
+**Texte.** 12 neue Keys in de/en/fr/es (`invoices_contact_*`, `invoices_stock_*`), Katalog 3.879.
+
+**Tests.** Drei neue UI-Tests: mehrfache Lagerübernahme samt leerem Lager, Kontaktwahl mit
+eingefrorenem Empfänger und Formular ohne Kontakte. `cargo test -p socdof-ui --lib` läuft mit 602
+Tests grün.
+
+**Belege.** `r169-*` hell/dunkel in `docs/artifacts/gui-parity/` und `r169-browser-proof.md`:
+Formular mit Kontaktdaten, Kontaktauswahl, Lager-Picker mit Artikel, doppelte Übernahme,
+gespeicherte Rechnung und beide leeren Zustände. Handprüfung in `docs/fuer-strudelgame-offen.md`
+um Schritt 11 ergänzt. Offen bleibt nur der native Druck/PDF mit eingefrorenem Empfänger.

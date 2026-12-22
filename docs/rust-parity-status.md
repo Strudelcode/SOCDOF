@@ -20,6 +20,16 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 169 (2026-12-22).** Datenwege zwischen Lagern, Kontakten und Rechnungen: „Aus Lager
+> übernehmen“ öffnet einen Vordergrund-Picker mit Artikelliste (Name/SKU, Preis, Bestand und
+> Einheit) und fügt Artikel mehrfach als Position mit Preis und Menge ein; ohne Artikel erklärt
+> der Picker den leeren Zustand. Das Rechnungsformular zeigt den gewählten Kontakt mit Name, Firma,
+> Anschrift und USt-IdNr.; der Empfänger wird als Snapshot in `invoice_recipient_snapshots`
+> (Schema v31) festgehalten, damit spätere Kontaktänderungen bestehende Rechnungen nicht
+> verändern. Ohne Kontakte erscheint ein Hinweis, Speichern wird abgelehnt. Zwölf neue Texte in
+> de/en/fr/es (Katalog 3.879), drei neue UI-Tests (602 gesamt). Belege hell/dunkel: `r169-*`,
+> `r169-browser-proof.md`; Handprüfung Schritt 11 in `docs/fuer-strudelgame-offen.md`.
+
 > **Runde 168 (2026-12-22).** Dunkles Design und Tastaturbedienung angeglichen: App-Store-Detail,
 > Flottenformulare und Lagerjournal-Dialog liegen jetzt als `Order::Foreground`-Fläche sichtbar über
 > dem Modulfenster, App Store und Flotte fangen den Tastaturfokus im Dialog und geben ihn nach

@@ -3,12 +3,13 @@
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
+use crate::domain::contact::{Contact, ContactKind};
 use crate::domain::invoice::{Invoice, InvoiceChannel, InvoiceLine, InvoiceSdi, InvoiceStatus};
 use crate::domain::payment::{InvoicePayment, PaymentMethod};
 use crate::domain::stock::{StockJournalEntry, StockLocation, StockMove};
 use crate::error::{CoreError, CoreResult};
 use crate::money::Money;
-use crate::store::{products, stock_journal};
+use crate::store::{contacts, products, stock_journal};
 
 const COLUMNS: &str = "id, number, contact_id, status, issued_at, due_at, currency_symbol, note,
     subject, sdi_format, sdi_recipient_code, sdi_pec, sdi_cig, sdi_cup, sdi_bollo_virtuale,
@@ -100,8 +101,127 @@ pub(crate) fn insert_rows(conn: &Connection, invoice: &Invoice) -> CoreResult<()
         ],
     )?;
 
+    snapshot_recipient(conn, invoice.id, invoice.contact_id)?;
     insert_lines(conn, invoice)?;
     Ok(())
+}
+
+/// Copies the current contact details onto the invoice so later contact edits stay out of old
+/// documents.
+fn snapshot_recipient(conn: &Connection, invoice_id: Uuid, contact_id: Uuid) -> CoreResult<()> {
+    let Some(contact) = contacts::find(conn, contact_id)? else {
+        return Ok(());
+    };
+    let name = contact
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            if contact
+                .company_name
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty())
+            {
+                String::new()
+            } else {
+                [contact.first_name.as_deref(), contact.last_name.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            }
+        });
+    conn.execute(
+        "INSERT INTO invoice_recipient_snapshots (invoice_id, name, company_name, street, zip, city,
+            country, email, phone, tax_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+         ON CONFLICT(invoice_id) DO UPDATE SET
+            name = excluded.name, company_name = excluded.company_name, street = excluded.street,
+            zip = excluded.zip, city = excluded.city, country = excluded.country,
+            email = excluded.email, phone = excluded.phone, tax_id = excluded.tax_id",
+        params![
+            invoice_id.to_string(),
+            name,
+            contact.company_name.unwrap_or_default(),
+            contact.street.unwrap_or_default(),
+            contact.zip.unwrap_or_default(),
+            contact.city.unwrap_or_default(),
+            contact.country.unwrap_or_default(),
+            contact.email.unwrap_or_default(),
+            contact.phone.unwrap_or_default(),
+            contact.tax_id.unwrap_or_default(),
+        ],
+    )?;
+    Ok(())
+}
+
+fn optional_text(value: Option<String>) -> Option<String> {
+    value.filter(|text| !text.trim().is_empty())
+}
+
+fn contact_from_snapshot(contact_id: Uuid, row: &Row<'_>) -> rusqlite::Result<Contact> {
+    let mut contact = Contact::new(ContactKind::Company, 0);
+    contact.id = contact_id;
+    contact.name = optional_text(row.get("name")?);
+    contact.company_name = optional_text(row.get("company_name")?);
+    contact.street = optional_text(row.get("street")?);
+    contact.zip = optional_text(row.get("zip")?);
+    contact.city = optional_text(row.get("city")?);
+    contact.country = optional_text(row.get("country")?);
+    contact.email = optional_text(row.get("email")?);
+    contact.phone = optional_text(row.get("phone")?);
+    contact.tax_id = optional_text(row.get("tax_id")?);
+    Ok(contact)
+}
+
+/// Recipient of one invoice: the frozen snapshot when present, otherwise the live contact.
+pub fn recipient(
+    conn: &Connection,
+    invoice_id: Uuid,
+    contact_id: Uuid,
+) -> CoreResult<Option<Contact>> {
+    let row = conn
+        .query_row(
+            "SELECT name, company_name, street, zip, city, country, email, phone, tax_id
+             FROM invoice_recipient_snapshots WHERE invoice_id = ?1",
+            params![invoice_id.to_string()],
+            |row| contact_from_snapshot(contact_id, row),
+        )
+        .optional()?;
+    if row.is_some() {
+        return Ok(row);
+    }
+    contacts::find(conn, contact_id)
+}
+
+/// Frozen recipients of all invoices, keyed by invoice id.
+pub fn recipients(conn: &Connection) -> CoreResult<std::collections::HashMap<Uuid, Contact>> {
+    let mut statement = conn.prepare(
+        "SELECT s.invoice_id, i.contact_id, s.name, s.company_name, s.street, s.zip, s.city,
+                s.country, s.email, s.phone, s.tax_id
+         FROM invoice_recipient_snapshots s
+         JOIN invoices i ON i.id = s.invoice_id",
+    )?;
+    let rows = statement.query_map([], |row| {
+        let invoice_text: String = row.get(0)?;
+        let contact_text: String = row.get(1)?;
+        let invoice_id =
+            Uuid::parse_str(&invoice_text).map_err(|_| rusqlite::Error::InvalidQuery)?;
+        let contact_id =
+            Uuid::parse_str(&contact_text).map_err(|_| rusqlite::Error::InvalidQuery)?;
+        let contact = contact_from_snapshot(contact_id, row)?;
+        Ok((invoice_id, contact))
+    })?;
+    let mut map = std::collections::HashMap::new();
+    for row in rows {
+        let (invoice_id, contact) = row?;
+        map.insert(invoice_id, contact);
+    }
+    Ok(map)
 }
 
 fn insert_lines(conn: &Connection, invoice: &Invoice) -> CoreResult<()> {
@@ -131,6 +251,13 @@ pub fn update(conn: &Connection, invoice: &Invoice) -> CoreResult<()> {
     invoice.validate().map_err(CoreError::Validation)?;
 
     let transaction = conn.unchecked_transaction()?;
+    let previous_contact: Option<String> = transaction
+        .query_row(
+            "SELECT contact_id FROM invoices WHERE id = ?1",
+            params![invoice.id.to_string()],
+            |row| row.get(0),
+        )
+        .optional()?;
     let changed = transaction.execute(
         "UPDATE invoices SET number = ?2, contact_id = ?3, status = ?4, issued_at = ?5,
             due_at = ?6, currency_symbol = ?7, note = ?8, subject = ?9, sdi_format = ?10,
@@ -158,6 +285,19 @@ pub fn update(conn: &Connection, invoice: &Invoice) -> CoreResult<()> {
     )?;
     if changed == 0 {
         return Err(CoreError::NotFound(invoice.id.to_string()));
+    }
+
+    // A recipient change freezes the new contact; editing other fields of an existing invoice keeps
+    // the recipient as it was printed. Databases before schema v31 get their snapshot filled once.
+    let snapshot_exists: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM invoice_recipient_snapshots WHERE invoice_id = ?1)",
+        params![invoice.id.to_string()],
+        |row| row.get(0),
+    )?;
+    if previous_contact.as_deref() != Some(invoice.contact_id.to_string().as_str())
+        || !snapshot_exists
+    {
+        snapshot_recipient(&transaction, invoice.id, invoice.contact_id)?;
     }
 
     transaction.execute(

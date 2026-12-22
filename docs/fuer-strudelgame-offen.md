@@ -123,6 +123,15 @@ ersetzen.
     gelb „Neues Gericht“, grün „Verfügbar“) und aktive Reiter klar lesbar sind. Im Browser sind
     diese Wege mit `r168-*` belegt; offen bleibt die echte Tastatur am nativen Fenster.
 
+11. **Lager und Kontakt an der Rechnung (nativer Druck/PDF):** Öffne **Rechnungen** →
+    **Neue Rechnung**, wähle den Kontakt **Einkauf Nordlicht** und klicke **Aus Lager
+    übernehmen**; übernimm **Handschuhe Nitril** zweimal, schließe den Picker und speichere als
+    Entwurf. Öffne danach **Kontakte** → **Einkauf Nordlicht**, ändere die Firma und speichere,
+    und öffne die Rechnung erneut: Erwartung: Die Rechnung zeigt weiterhin die alte Firma
+    „Nordlicht Handels GmbH“. Drucke oder exportiere die Rechnung als PDF: Im Kopf muss der
+    eingefrorene Empfänger stehen, nicht die geänderte Firma. Im Browser sind die Wege mit
+    `r169-*` belegt; der native Druck/PDF-Weg ist am echten Fenster zu prüfen.
+
 Wenn etwas nicht so aussieht oder sich nicht so anfühlt, mache ein Bildschirmfoto und beschreibe
 den Schritt; ich kann es dann nachstellen.
 

@@ -691,7 +691,7 @@ fn palette_record_results(
         }
         for invoice in invoices.into_iter().take(5) {
             let contact_name = store
-                .find_contact(invoice.contact_id)?
+                .invoice_recipient(&invoice)?
                 .map(|contact| contact.display_name())
                 .unwrap_or_default();
             let amount = invoice.total_gross().to_decimal_string();

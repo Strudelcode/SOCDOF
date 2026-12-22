@@ -141,7 +141,7 @@ impl Shell {
             .ok_or_else(|| CoreError::NotFound(format!("invoice {number}")))?;
         let recipient = self
             .store()
-            .find_contact(invoice.contact_id)?
+            .invoice_recipient(&invoice)?
             .ok_or_else(|| CoreError::NotFound(invoice.contact_id.to_string()))?;
         let company = self.store().company_profile()?;
         let template = socdof_core::invoice_template::active(self.store())?;
@@ -162,7 +162,7 @@ impl Shell {
             .ok_or_else(|| CoreError::NotFound(format!("invoice {number}")))?;
         let recipient = self
             .store()
-            .find_contact(invoice.contact_id)?
+            .invoice_recipient(&invoice)?
             .ok_or_else(|| CoreError::NotFound(invoice.contact_id.to_string()))?;
         let company = self.store().company_profile()?;
         let layout = document_layout::load(self.store())?;

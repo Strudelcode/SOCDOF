@@ -595,7 +595,7 @@ fn run(command: &str, args: &[String]) -> Result<(), Box<dyn std::error::Error>>
                 .find(|invoice| invoice.number == *number)
                 .ok_or_else(|| format!("invoice {number} not found"))?;
             let contact = store
-                .find_contact(invoice.contact_id)?
+                .invoice_recipient(&invoice)?
                 .ok_or_else(|| format!("contact {} not found", invoice.contact_id))?;
             let company = store.company_profile()?;
             socdof_core::docx::write_invoice_docx(Path::new(target), &invoice, &contact, &company)?;

@@ -1044,3 +1044,14 @@
       Fenster) ergänzt
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy UI/Core/CLI/App und Web wasm `-D warnings`,
       `cargo test -p socdof-ui --lib` (599 grün), `trunk build --release`
+
+
+## Runde 169 — Datenwege Lager/Kontakt → Rechnung (2026-12-22)
+
+- [x] Empfänger-Snapshot: Tabelle `invoice_recipient_snapshots` (Schema v31), `Store::invoice_recipient`/`invoice_recipients`, Schreiben beim Anlegen und bei Kontaktwechsel, Erhalt bei anderen Änderungen
+- [x] Kontakt → Rechnung: Kundenkarte mit Name, Firma, Anschrift, USt-IdNr., E-Mail/Telefon; Auswahl vorhandener Kontakte; leerer Zustand mit Hinweis und Speichersperre
+- [x] Lager → Rechnung: „Aus Lager übernehmen“ mit Vordergrund-Picker (Name/SKU, Preis, Bestand, Einheit), Mehrfachübernahme samt gleichem Artikel, leerer Zustand
+- [x] Escape schließt zuerst Picker/Kontaktliste bzw. Formular-Popups, dann das Formular; Fokus und Rückgängig bleiben erhalten
+- [x] 12 neue Texte in de/en/fr/es (Katalog 3.879), drei neue UI-Tests (602 gesamt)
+- [x] Browser-Belege hell/dunkel `r169-*` und `r169-browser-proof.md`; Handprüfung Schritt 11 in `docs/fuer-strudelgame-offen.md`
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy UI/Core/CLI/App und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (602 grün), `trunk build --release`
