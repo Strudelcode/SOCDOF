@@ -20,6 +20,18 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 176 (2026-12-23).** Die Berichte zeigen ein Jahres-Verlaufsdiagramm für Einnahmen und
+> Ausgaben über zwölf Monate: zwei Linien mit Fläche, Achsen mit Monatsnamen und Beträgen,
+> Legende, Hover-Callout, Pfeiltasten nach Klick und eine Monatstabelle mit denselben Werten.
+> Datenquelle sind die Netto-Buchungen der Buchhaltung; Monate ohne Buchung bleiben Lücken und
+> werden nicht verbunden, echte Nullen bleiben Nullen. Jahresauswahl über ‹/› und Auswahlfeld
+> (aktuelles Jahr ± zwei Jahre), Kennzahlenzeile (Summe Einnahmen, Summe Ausgaben, Saldo, bester
+> Monat) mit Hochzählen, Linien-Reveal per `appear`, Reduced Motion sofort im Endzustand.
+> Einnahmen durchgezogen mit Kreis, Ausgaben gestrichelt mit Raute. Leeres Jahr zeigt einen
+> Hinweis. 19 neue Texte in de/en/fr/es (Katalog 3.971), 3 neue Core- und 3 neue UI-Tests
+> (632 gesamt). Belege hell/dunkel `r176-*` (Diagramm mit Daten, Monatstabelle, Jahreswechsel,
+> Auswahlfeld, leerer Zustand) und `r176-browser-proof.md`.
+
 > **Runde 175 (2026-12-23).** Globale Befehlspalette: Strg+K (Windows/Linux) und Cmd+K (macOS)
 > öffnen sie überall, dazu ein sichtbarer Suchknopf in der Kopfleiste (Modultitelbar und
 > Web-Fenstertitel). Sie durchsucht Kontakte, Rechnungen, Angebote, Artikel/Lager, Fahrten und

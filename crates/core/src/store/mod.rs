@@ -2194,6 +2194,11 @@ impl Store {
         reports::load(&self.conn, from, to)
     }
 
+    /// Builds the monthly income/expense series of one calendar year.
+    pub fn year_flow(&self, year: i64) -> CoreResult<reports::YearFlow> {
+        reports::load_year(&self.conn, year)
+    }
+
     // --- Workspace: widgets and reports ----------------------------------------------------
 
     /// Inserts a desktop widget.

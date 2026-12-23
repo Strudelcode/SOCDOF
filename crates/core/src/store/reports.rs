@@ -8,10 +8,11 @@
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+use crate::domain::accounting::JournalKind;
 use crate::domain::invoice::InvoiceStatus;
 use crate::error::CoreResult;
 use crate::money::Money;
-use crate::store::{contacts, invoices, support};
+use crate::store::{contacts, invoices, journal, support};
 
 /// One invoice of the report table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,6 +155,133 @@ impl Report {
         }
         document.to_bytes()
     }
+}
+
+/// Number of months in a yearly flow series.
+pub const MONTH_COUNT: usize = 12;
+
+/// Income and expenses of one calendar month.
+///
+/// Both values are `None` when the month has no journal entry at all. A month with bookings shows
+/// `Some(0)` for a direction without bookings, so a real zero stays distinguishable from a gap.
+/// The values are the net journal amounts, matching the accounting summary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonthlyFlow {
+    /// Calendar month, `1` (January) to `12` (December).
+    pub month: u32,
+    /// Net income booked in the month, or `None` for a month without bookings.
+    pub income: Option<Money>,
+    /// Net expenses booked in the month, or `None` for a month without bookings.
+    pub expense: Option<Money>,
+}
+
+impl MonthlyFlow {
+    /// Whether the month has at least one booking.
+    pub fn has_data(&self) -> bool {
+        self.income.is_some() || self.expense.is_some()
+    }
+
+    /// Income minus expenses, or `None` for a month without bookings.
+    pub fn balance(&self) -> Option<Money> {
+        Some(Money::from_cents(
+            self.income?.cents() - self.expense?.cents(),
+        ))
+    }
+}
+
+/// Yearly flow series over the twelve calendar months of one year.
+///
+/// `months` always has [`MONTH_COUNT`] entries in calendar order. Totals only add months with
+/// bookings, and [`YearFlow::best_month`] picks the month with the highest balance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YearFlow {
+    /// Calendar year of the series.
+    pub year: i64,
+    /// Twelve months, January to December.
+    pub months: Vec<MonthlyFlow>,
+    /// Sum of the net income of all months with bookings.
+    pub total_income: Money,
+    /// Sum of the net expenses of all months with bookings.
+    pub total_expense: Money,
+}
+
+impl YearFlow {
+    /// Income minus expenses over the year.
+    pub fn balance(&self) -> Money {
+        Money::from_cents(self.total_income.cents() - self.total_expense.cents())
+    }
+
+    /// Whether any month of the year has a booking.
+    pub fn has_data(&self) -> bool {
+        self.months.iter().any(MonthlyFlow::has_data)
+    }
+
+    /// Month with the highest balance as `(index, balance)`, earliest month on a tie.
+    pub fn best_month(&self) -> Option<(usize, Money)> {
+        let mut best: Option<(usize, Money)> = None;
+        for (index, month) in self.months.iter().enumerate() {
+            let Some(balance) = month.balance() else {
+                continue;
+            };
+            if best.map_or(true, |(_, current)| balance.cents() > current.cents()) {
+                best = Some((index, balance));
+            }
+        }
+        best
+    }
+}
+
+/// Gathers the twelve monthly flow points of `year` from the accounting journal.
+///
+/// The range is the half-open UTC year `[January 1, next January 1)`. Income and expense entries
+/// are summed as positive net amounts per month; months without entries stay gaps.
+pub fn load_year(conn: &Connection, year: i64) -> CoreResult<YearFlow> {
+    let from = crate::date::start_of_month_ms(year, 1);
+    let to = crate::date::start_of_month_ms(year.saturating_add(1), 1);
+    let mut buckets: [Option<(i64, i64)>; MONTH_COUNT] = [None; MONTH_COUNT];
+
+    for entry in journal::between(conn, from, to)? {
+        let (entry_year, month, _) = crate::date::civil_from_millis(entry.booked_at);
+        if entry_year != year || month == 0 || month as usize > MONTH_COUNT {
+            continue;
+        }
+        let slot = buckets[month as usize - 1].get_or_insert((0, 0));
+        match entry.kind {
+            JournalKind::Income => slot.0 += entry.amount.cents(),
+            JournalKind::Expense => slot.1 += entry.amount.cents(),
+        }
+    }
+
+    let mut total_income = Money::ZERO;
+    let mut total_expense = Money::ZERO;
+    let months = buckets
+        .iter()
+        .enumerate()
+        .map(|(index, bucket)| {
+            let (income, expense) = match bucket {
+                Some((income, expense)) => {
+                    let income = Money::from_cents(*income);
+                    let expense = Money::from_cents(*expense);
+                    total_income = total_income + income;
+                    total_expense = total_expense + expense;
+                    (Some(income), Some(expense))
+                }
+                None => (None, None),
+            };
+            MonthlyFlow {
+                month: index as u32 + 1,
+                income,
+                expense,
+            }
+        })
+        .collect();
+
+    Ok(YearFlow {
+        year,
+        months,
+        total_income,
+        total_expense,
+    })
 }
 
 /// One text line of the report PDF, with a page break before the footer margin.
@@ -369,5 +497,100 @@ mod tests {
             seen[status_index(status)] = true;
         }
         assert!(seen.iter().all(|flag| *flag));
+    }
+
+    fn booking(store: &Store, year: i64, month: u32, day: u32, kind: JournalKind, cents: i64) {
+        use crate::domain::accounting::{BookingChannel, JournalEntry};
+        let booked_at = crate::date::start_of_month_ms(year, month) + (day as i64 - 1) * DAY;
+        let mut entry = JournalEntry::new(booked_at);
+        entry.description = "Buchung".to_string();
+        entry.account = "Erlöse".to_string();
+        entry.counter_account = "Bank".to_string();
+        entry.amount = Money::from_cents(cents);
+        entry.tax_rate_bp = 1900;
+        entry.kind = kind;
+        entry.channel = BookingChannel::Bank;
+        store.insert_journal_entry(&entry).expect("booking");
+    }
+
+    #[test]
+    fn year_flow_builds_twelve_months_with_gaps_and_totals() {
+        let store = Store::open_in_memory().expect("store");
+        booking(&store, 2026, 1, 10, JournalKind::Income, 100_000);
+        booking(&store, 2026, 1, 12, JournalKind::Expense, 40_000);
+        booking(&store, 2026, 3, 5, JournalKind::Income, 50_000);
+        booking(&store, 2026, 12, 31, JournalKind::Expense, 10_000);
+
+        let flow = store.year_flow(2026).expect("year flow");
+        assert_eq!(flow.year, 2026);
+        assert_eq!(flow.months.len(), MONTH_COUNT);
+        assert_eq!(flow.months[0].month, 1);
+        assert_eq!(flow.months[11].month, 12);
+
+        assert_eq!(flow.months[0].income, Some(Money::from_cents(100_000)));
+        assert_eq!(flow.months[0].expense, Some(Money::from_cents(40_000)));
+        assert_eq!(flow.months[0].balance(), Some(Money::from_cents(60_000)));
+        // February has no booking at all: a gap, not a zero.
+        assert_eq!(flow.months[1].income, None);
+        assert_eq!(flow.months[1].expense, None);
+        assert!(!flow.months[1].has_data());
+        // March only has income; the expense side is a real zero.
+        assert_eq!(flow.months[2].income, Some(Money::from_cents(50_000)));
+        assert_eq!(flow.months[2].expense, Some(Money::ZERO));
+        assert!(flow.months[11].has_data());
+
+        assert_eq!(flow.total_income, Money::from_cents(150_000));
+        assert_eq!(flow.total_expense, Money::from_cents(50_000));
+        assert_eq!(flow.balance(), Money::from_cents(100_000));
+        // January has the highest balance (600 vs 500); a month without bookings never wins.
+        assert_eq!(flow.best_month(), Some((0, Money::from_cents(60_000))));
+        assert!(flow.has_data());
+    }
+
+    #[test]
+    fn year_flow_keeps_years_apart_and_reports_empty_years() {
+        let store = Store::open_in_memory().expect("store");
+        booking(&store, 2026, 1, 2, JournalKind::Income, 90_000);
+        booking(&store, 2026, 12, 31, JournalKind::Income, 10_000);
+        booking(&store, 2025, 12, 31, JournalKind::Income, 77_000);
+        booking(&store, 2027, 1, 1, JournalKind::Expense, 33_000);
+
+        let flow_2026 = store.year_flow(2026).expect("flow 2026");
+        assert_eq!(flow_2026.total_income, Money::from_cents(100_000));
+        assert_eq!(flow_2026.total_expense, Money::ZERO);
+        assert_eq!(flow_2026.balance(), Money::from_cents(100_000));
+        assert_eq!(flow_2026.months[0].income, Some(Money::from_cents(90_000)));
+        assert_eq!(flow_2026.months[11].income, Some(Money::from_cents(10_000)));
+
+        let flow_2025 = store.year_flow(2025).expect("flow 2025");
+        assert_eq!(flow_2025.total_income, Money::from_cents(77_000));
+        assert_eq!(flow_2025.total_expense, Money::ZERO);
+        assert!(flow_2025.months[..11].iter().all(|month| !month.has_data()));
+        assert_eq!(
+            flow_2025.best_month(),
+            Some((11, Money::from_cents(77_000)))
+        );
+
+        let empty = store.year_flow(2024).expect("flow 2024");
+        assert_eq!(empty.months.len(), MONTH_COUNT);
+        assert!(!empty.has_data());
+        assert_eq!(empty.total_income, Money::ZERO);
+        assert_eq!(empty.total_expense, Money::ZERO);
+        assert_eq!(empty.balance(), Money::ZERO);
+        assert_eq!(empty.best_month(), None);
+        assert!(empty
+            .months
+            .iter()
+            .all(|month| month.income.is_none() && month.expense.is_none()));
+    }
+
+    #[test]
+    fn year_flow_picks_the_least_negative_month_when_every_month_loses() {
+        let store = Store::open_in_memory().expect("store");
+        booking(&store, 2026, 2, 3, JournalKind::Expense, 50_000);
+        booking(&store, 2026, 4, 3, JournalKind::Expense, 20_000);
+        let flow = store.year_flow(2026).expect("flow");
+        assert_eq!(flow.balance(), Money::from_cents(-70_000));
+        assert_eq!(flow.best_month(), Some((3, Money::from_cents(-20_000))));
     }
 }

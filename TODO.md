@@ -1086,6 +1086,19 @@
 - [x] 12 neue Texte in de/en/fr/es (Katalog 3.942), drei neue UI-Tests (613 gesamt)
 - [x] Browser-Belege hell/dunkel `r172-*` inklusive Vorher/Nachher des blockierten Dialogs und `r172-browser-proof.md`; Handprüfung Schritt 14 in `docs/fuer-strudelgame-offen.md`
 
+## Runde 176 — Jahres-Verlaufsdiagramm in Berichten (2026-12-23)
+
+- [x] Core: `store::reports::load_year`/`YearFlow`/`MonthlyFlow` mit zwölf Monaten, Lücken als `None`, echten Nullen als `Some(0)`, Summen, Saldo und bestem Monat (höchster Saldo, früherer bei Gleichstand); `Store::year_flow`; Netto-Buchungen aus dem Buchhaltungsjournal
+- [x] Diagramm in `crates/ui/src/reports.rs`: zwei Linien mit Fläche, Achsen mit Monatsnamen und Beträgen, Legende, Hover-Callout und Zeilenanzeige, Pfeiltasten nach Klick, Linien-Reveal und Hochzählen über das Bewegungs-Set, Reduced Motion sofort Endzustand
+- [x] Jahresauswahl: Vor/Zurück-Knöpfe und Auswahlfeld (aktuelles Jahr ± zwei Jahre), Laden der Monatsreihe beim Wechsel
+- [x] Kennzahlenzeile über dem Diagramm: Summe Einnahmen, Summe Ausgaben, Saldo, bester Monat
+- [x] Bedienung ohne Maus: Monatstabelle mit denselben Werten inklusive Lücken als „–“; Einnahmen durchgezogen mit Kreis, Ausgaben gestrichelt mit Raute (zusätzlich zur Farbe)
+- [x] Leerer Zustand ohne Buchungen im Jahr: klarer Hinweis statt leerem Kasten
+- [x] Texte in de/en/fr/es (19 neue Keys, Katalog 3.971)
+- [x] Tests: Jahresreihe mit Lücken/echten Nullen/Summen/bestem Monat, Jahreswechsel und Auswahlfeld, leerer Zustand (3 neue Core-Tests, 3 neue UI-Tests, 632 UI-Tests gesamt)
+- [x] Belege hell/dunkel `r176-*` (Diagramm mit Daten inklusive Hover-Werten, Monatstabelle, Jahreswechsel 2025, Auswahlfeld, leerer Zustand 2024) und `r176-browser-proof.md`
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App/Web wasm `-D warnings`, `cargo test -p socdof-ui --lib`, `trunk build --release`
+
 ## Runde 175 — Globale Befehlspalette mit Datensuche und Datensatzsprung (2026-12-23)
 
 - [x] Erreichbar überall: `Strg+K` (Windows/Linux) und `Cmd+K` (macOS) in Desktop, Modulansichten und Web, dazu sichtbarer Suchknopf in der Modultitelbar (`chrome::app_title_bar`) und in der Fenstertitelbar des Desktops; Escape schließt
