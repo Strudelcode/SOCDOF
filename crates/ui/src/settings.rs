@@ -396,6 +396,8 @@ struct DisplayDraft {
     multi_monitor_layout: String,
     /// Remember window locations per monitor connection.
     per_monitor_position_memory: bool,
+    /// Skip all interface animations and show every element at its final state.
+    reduce_motion: bool,
 }
 impl Default for DisplayDraft {
     fn default() -> Self {
@@ -406,6 +408,7 @@ impl Default for DisplayDraft {
             multi_monitor_mode: "extend".to_string(),
             multi_monitor_layout: "horizontal".to_string(),
             per_monitor_position_memory: true,
+            reduce_motion: false,
         }
     }
 }
@@ -1022,6 +1025,11 @@ impl SettingsState {
             .unwrap_or(100)
             .clamp(75, 200) as f32
             / 100.0
+    }
+
+    /// Whether animations are switched off in the settings (in addition to the system setting).
+    pub fn reduce_motion(&self) -> bool {
+        self.display.reduce_motion
     }
 
     /// Returns the native night-light tint to paint above the desktop, if enabled.
@@ -3545,6 +3553,14 @@ fn display_tab(
                 texts.get("settings_display_night_temp"),
                 texts.get("settings_display_night_temp_hint"),
                 None,
+            );
+            ui.add_space(SETTINGS_ROW_GAP);
+            switch(
+                ui,
+                theme,
+                focus,
+                &mut state.display.reduce_motion,
+                texts.get("settings_display_reduce_motion"),
             );
             ui.add_space(SETTINGS_ROW_GAP);
             if button(
@@ -9145,6 +9161,20 @@ mod tests {
             !state.take_sound_test(),
             "the host must not repeat the tone"
         );
+    }
+
+    #[test]
+    fn reduce_motion_is_stored_and_loaded_with_display_settings() {
+        let store = Store::open_in_memory().expect("store");
+        let mut state = SettingsState::default();
+        assert!(!state.reduce_motion(), "animations are on by default");
+        state.display.reduce_motion = true;
+        assert!(state.save_display(&store));
+        let mut reloaded = SettingsState::default();
+        reloaded
+            .load_display_effects(&store)
+            .expect("load display effects");
+        assert!(reloaded.reduce_motion());
     }
 
     #[test]

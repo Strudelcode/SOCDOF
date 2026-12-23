@@ -20,6 +20,16 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 173 (2026-12-23).** Bewegung, Dialog-Animation, Zahlen und Diagramme: zentrales
+> Bewegungs-Set in `crates/ui/src/motion.rs` (120/180/240 ms, `ease_out_cubic`), Dialoge und Picker
+> blenden mit Fade und minimalem Hochschieben ein (Escape/Klicks sofort), Kennzahlen und Summen
+> zählen kurz hoch, Status- und Projektbalken wachsen beim ersten Anzeigen. „Bewegung reduzieren“
+> über Systemerkennung (Linux/Windows/macOS, Web `prefers-reduced-motion`, Env
+> `SOCDOF_REDUCE_MOTION=1`) und Schalter in den Einstellungen (4 Sprachen, Katalog 3.943);
+> `headless_context` setzt reduced für Tests. Belege hell/dunkel `r173-*` inklusive
+> Zwischenbildern und Reduce-Motion-Vergleich, `r173-browser-proof.md`; offen: Ausblenden der
+> Dialogkarte beim Schließen.
+
 > **Runde 172 (2026-12-23).** Dialog-Layer behoben und Angebotsvorschau mit Druck ergänzt:
 > `modal_foreground` gab Scrim und Dialogkarte dieselbe ID/Schicht (`Order::Foreground`); nach
 > Schließen und Wiederöffnen sortierte der geteilte Scrim über die Karte und fing Mausklicks ab

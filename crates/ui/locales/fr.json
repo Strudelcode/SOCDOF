@@ -2748,6 +2748,7 @@
   "settings_display_night_temp_hint": "Valeurs de 1000 à 6500. La préférence est enregistrée ; l’application ne contrôle pas la température matérielle.",
   "settings_display_no_monitors": "Aucun écran détecté pour le moment.",
   "settings_display_primary": "Principal",
+  "settings_display_reduce_motion": "Réduire les animations",
   "settings_display_remember": "Mémoriser la position des fenêtres selon la connexion de l’écran",
   "settings_display_scale": "Échelle de l’interface (%)",
   "settings_display_scale_hint": "Valeurs de 75 à 200 ; appliquées directement à l’interface de bureau.",

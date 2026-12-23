@@ -414,6 +414,9 @@ pub fn heavy() -> FontFamily {
 pub fn headless_context() -> Context {
     let ctx = Context::default();
     install_fonts(&ctx);
+    // Headless renders (tests, snapshots, preview scenes) are single frames: motion is reduced so
+    // every element is painted at its settled state. Real hosts enable motion per frame.
+    crate::motion::set_reduced(&ctx, true);
     ctx
 }
 

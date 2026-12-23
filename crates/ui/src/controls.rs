@@ -228,10 +228,16 @@ pub fn select(
             });
         }
         focus.collecting(true);
+        let appear = crate::motion::appear(
+            ui.ctx(),
+            id.with("options-appear"),
+            crate::motion::DIALOG_SECONDS,
+        );
         egui::Area::new(id.with("options"))
             .order(egui::Order::Foreground)
-            .fixed_pos(rect.left_bottom() + Vec2::new(0.0, 4.0))
+            .fixed_pos(rect.left_bottom() + Vec2::new(0.0, 4.0 + (1.0 - appear) * 6.0))
             .show(ui.ctx(), |ui| {
+                ui.set_opacity(appear);
                 egui::Frame::none()
                     .fill(theme.palette.surface)
                     .stroke(Stroke::new(1.0_f32, theme.palette.border))
@@ -287,6 +293,9 @@ pub fn select(
     }
 
     popup.open = open.map(|_| highlight);
+    if popup.open.is_none() {
+        crate::motion::forget(ui.ctx(), id.with("options-appear"));
+    }
     if release_focus && focus.is_overlay_open() {
         focus.close_overlay();
     }
@@ -407,10 +416,16 @@ pub fn menu(
             });
         }
         focus.collecting(true);
+        let appear = crate::motion::appear(
+            ui.ctx(),
+            id.with("items-appear"),
+            crate::motion::DIALOG_SECONDS,
+        );
         egui::Area::new(id.with("items"))
             .order(egui::Order::Foreground)
-            .fixed_pos(rect.left_bottom() + Vec2::new(0.0, 4.0))
+            .fixed_pos(rect.left_bottom() + Vec2::new(0.0, 4.0 + (1.0 - appear) * 6.0))
             .show(ui.ctx(), |ui| {
+                ui.set_opacity(appear);
                 egui::Frame::none()
                     .fill(theme.palette.surface)
                     .stroke(Stroke::new(1.0_f32, theme.palette.border))
@@ -459,6 +474,9 @@ pub fn menu(
     }
 
     popup.open = open.map(|_| highlight);
+    if popup.open.is_none() {
+        crate::motion::forget(ui.ctx(), id.with("items-appear"));
+    }
     if release_focus && focus.is_overlay_open() {
         focus.close_overlay();
     }
@@ -777,14 +795,18 @@ pub fn date_field(
             }
         });
         state.open = open;
+        let popup_id = ui.make_persistent_id(("date-popup", label));
         if state.open {
-            let id = ui.make_persistent_id(("date-popup", label));
+            let id = popup_id;
             let anchor = ui.min_rect().right_bottom();
             let mut close = false;
+            let appear =
+                crate::motion::appear(ui.ctx(), id.with("appear"), crate::motion::DIALOG_SECONDS);
             egui::Area::new(id)
                 .order(egui::Order::Foreground)
-                .fixed_pos(anchor + Vec2::new(0.0, 4.0))
+                .fixed_pos(anchor + Vec2::new(0.0, 4.0 + (1.0 - appear) * 6.0))
                 .show(ui.ctx(), |ui| {
+                    ui.set_opacity(appear);
                     let frame = egui::Frame::popup(ui.style())
                         .fill(theme.palette.surface)
                         .stroke(Stroke::new(1.0_f32, theme.palette.border));
@@ -808,6 +830,8 @@ pub fn date_field(
             if close {
                 state.open = false;
             }
+        } else {
+            crate::motion::forget(&ui.ctx().clone(), popup_id.with("appear"));
         }
     });
     changed

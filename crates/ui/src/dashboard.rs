@@ -935,18 +935,21 @@ fn kpi_card(
         });
         // `mt-2.5` between the label row and the value, `mt-2` between value and hint.
         ui.add_space(10.0);
+        let shown_value = crate::motion::count_text(
+            ui.ctx(),
+            egui::Id::new(("dashboard-kpi-count", kpi.id)),
+            kpi.value.as_str(),
+            crate::motion::COUNT_SECONDS,
+        );
         ui.horizontal(|ui| {
             ui.add(
                 egui::Label::new(
                     // Proportional bold, not the monospace face: the mono digits of a currency
                     // amount spread so wide that "9.103,50 €" read as separate characters.
-                    RichText::new(kpi.value.as_str())
-                        .size(FONT_TITLE)
-                        .strong()
-                        .color(
-                            kpi.value_tone
-                                .map_or(theme.palette.text, |tone| tone.color(theme)),
-                        ),
+                    RichText::new(shown_value).size(FONT_TITLE).strong().color(
+                        kpi.value_tone
+                            .map_or(theme.palette.text, |tone| tone.color(theme)),
+                    ),
                 )
                 .truncate(true),
             );

@@ -2768,6 +2768,7 @@ pub const UI_KEYS: &[&str] = &[
     "settings_display_night_temp_hint",
     "settings_display_no_monitors",
     "settings_display_primary",
+    "settings_display_reduce_motion",
     "settings_display_remember",
     "settings_display_scale",
     "settings_display_scale_hint",

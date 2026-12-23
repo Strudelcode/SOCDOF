@@ -1085,4 +1085,15 @@
 - [x] Angebotsvorschau als Vordergrunddialog je Angebot: Firma, `ANG/…`, Datum, „Gültig bis“, Status/Rechnungsverweis, eingefrorener Empfänger-Snapshot, Positionen, Summen, Notiz; „PDF speichern“ über `offer_print::offer_pdf` und `file_save::save_document`, Fehler für leeren Pfad, Schreiben und fehlenden Empfänger, Escape schließt
 - [x] 12 neue Texte in de/en/fr/es (Katalog 3.942), drei neue UI-Tests (613 gesamt)
 - [x] Browser-Belege hell/dunkel `r172-*` inklusive Vorher/Nachher des blockierten Dialogs und `r172-browser-proof.md`; Handprüfung Schritt 14 in `docs/fuer-strudelgame-offen.md`
+
+## Runde 173 — Bewegung, Dialog-Animation, Zahlen und Diagramme (2026-12-23)
+
+- [x] Bewegungs-Set zentral in `crates/ui/src/motion.rs`: 120/180/240 ms (`DURATION_FAST/BASE/SLOW`), `ease_out`/`ease_out_cubic`, `appear`/`forget`, `appear_dialog`/`forget_dialog`, `count_up`/`count_text`
+- [x] Dialoge und Picker blenden sanft ein (Fade + minimales Hochschieben), Escape und Klicks bleiben sofort bedienbar; Scrim-Fade mit der Karte
+- [x] Kennzahlen und Summen zählen kurz hoch: KPI-Karten, Dashboard, Angebotsvorschau, Rechnungsdetails und Formularsummen; Endwert immer exakt
+- [x] Vorhandene Balken animieren beim ersten Anzeigen: Statusbalken in Berichte, Fortschrittsbalken in Projekte; Werte und Beschriftungen bleiben korrekt
+- [x] „Bewegung reduzieren“: Systemerkennung Linux/Windows/macOS plus `SOCDOF_REDUCE_MOTION=1`, Web `prefers-reduced-motion`, Schalter in den Einstellungen (`settings_display_reduce_motion`, 4 Sprachen, Katalog 3.943), `headless_context` reduziert für Tests
+- [x] Tests ohne Zwischenbild-Warten (Motion-, Settings-, i18n- und Modultests grün); `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App/Web wasm, `cargo test -p socdof-ui --lib`, `trunk build --release`
+- [x] Browser-Belege hell/dunkel `r173-*` (Dialog-Zwischenbild, Berichte-Zwischenbild mit Zahlen und Balken, Reduce-Motion-Vergleich) und `r173-browser-proof.md`; Handprüfung in `docs/fuer-strudelgame-offen.md`
+- [ ] Offen: Ausblenden von Dialogkarte/Pickern beim Schließen (Aufrufer löschen den Zustand sofort; braucht generischen Schließzustand)
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy UI/Core/CLI/App und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (613 grün), `trunk build --release`

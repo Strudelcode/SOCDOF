@@ -468,6 +468,17 @@ fn money(symbol: &str, amount: Money) -> String {
     amount.format_localized(symbol)
 }
 
+/// Formats a money total while it counts up on first show; the settled string is exact.
+fn counted_money(ui: &egui::Ui, id: egui::Id, symbol: &str, amount: Money) -> String {
+    let target = amount.cents() as f64;
+    let shown = crate::motion::count_up(ui.ctx(), id, target, crate::motion::COUNT_SECONDS);
+    if (shown - target).abs() < f64::EPSILON {
+        money(symbol, amount)
+    } else {
+        money(symbol, Money::from_cents(shown.round() as i64))
+    }
+}
+
 fn contact_label(contact: &Contact) -> String {
     contact
         .name
@@ -3492,14 +3503,26 @@ fn offer_preview_document(
                     .color(theme.palette.text_muted),
             );
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                ui.label(money(&offer.currency_symbol, amount));
+                let value = counted_money(
+                    ui,
+                    egui::Id::new(("offer-preview-total", key)),
+                    &offer.currency_symbol,
+                    amount,
+                );
+                ui.label(value);
             });
         });
     }
     ui.horizontal(|ui| {
         ui.label(RichText::new(texts.get("invoices_total_gross")).strong());
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(money(&offer.currency_symbol, offer.total_gross())).strong());
+            let value = counted_money(
+                ui,
+                egui::Id::new(("offer-preview-total", "gross")),
+                &offer.currency_symbol,
+                offer.total_gross(),
+            );
+            ui.label(RichText::new(value).strong());
         });
     });
     if let Some(note) = offer
@@ -3647,7 +3670,13 @@ fn detail_view(
                         .size(FONT_SMALL)
                         .color(theme.palette.text_muted),
                 );
-                ui.label(RichText::new(money(&invoice.currency_symbol, amount)).strong());
+                let value = counted_money(
+                    ui,
+                    egui::Id::new(("invoice-detail-total", label)),
+                    &invoice.currency_symbol,
+                    amount,
+                );
+                ui.label(RichText::new(value).strong());
             });
         }
     });
@@ -5124,7 +5153,13 @@ fn totals_block(
                             .color(theme.palette.text_muted),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(money("€", amount)).size(FONT_SMALL));
+                        let value = counted_money(
+                            ui,
+                            egui::Id::new(("invoice-form-total", label)),
+                            "€",
+                            amount,
+                        );
+                        ui.label(RichText::new(value).size(FONT_SMALL));
                     });
                 });
                 ui.add_space(4.0);
@@ -5137,8 +5172,14 @@ fn totals_block(
                         .family(crate::theme::semibold()),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let value = counted_money(
+                        ui,
+                        egui::Id::new(("invoice-form-total", "gross")),
+                        "€",
+                        gross,
+                    );
                     ui.label(
-                        RichText::new(money("€", gross))
+                        RichText::new(value)
                             .size(FONT_BODY)
                             .family(crate::theme::semibold())
                             .color(theme.accent_text()),

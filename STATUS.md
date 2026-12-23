@@ -4,6 +4,8 @@
 Desktop, Suche und die einzelnen Apps sollen rund laufen — und alles mindestens so gut aussehen und arbeiten wie in der alten Version
 
 ## Gerade dran
+In Runde 173 ist Bewegung dazugekommen, ruhig und zentral: ein gemeinsames Bewegungs-Set in `crates/ui/src/motion.rs` (120/180/240 ms, `ease_out`), Dialoge und Picker blenden mit kurzem Fade und minimalem Hochschieben ein (Escape und Klicks funktionieren sofort), Kennzahlen und Summen zählen kurz hoch, und die vorhandenen Balken in Berichte und Projekte wachsen beim ersten Anzeigen. „Bewegung reduzieren“ wird über die Systemeinstellung (Linux/Windows/macOS, Web `prefers-reduced-motion`) und einen neuen Schalter in den Einstellungen respektiert; dann erscheint alles sofort im Endzustand. Neue Texte in de/en/fr/es (Katalog 3.943), Browser-Belege `r173-*` hell und dunkel mit Zwischenbildern, offen bleibt das Ausblenden der Dialogkarte.
+
 In Runde 172 sind ein Dialogfehler und die Angebotsvorschau erledigt: Ein geteilter Scrim in `modal_foreground` lag nach Schließen und Wiederöffnen eines Vordergrunddialogs über der Dialogkarte und fing Mausklicks ab (Escape ging weiter); jetzt hat jeder Dialog einen eigenen Scrim, ein Regressionstest und Browser-Belege mit Vorher/Nachher sichern das ab. Die Angebotsliste hat je Angebot den Knopf „Vorschau“: ein Vordergrunddialog mit `ANG/…`, Datum, „Gültig bis“, Status, eingefrorenem Empfänger-Snapshot, Positionen, Summen und Notiz, dazu „PDF speichern“ für das echte PDF. 12 neue Texte in de/en/fr/es (Katalog 3.942), 3 neue Tests (613 UI-Tests), Browser-Belege `r172-*` hell und dunkel.
 
 In Runde 171 ist der Weg vom Angebot zur Rechnung fertig: In der Rechnungsliste öffnet „Angebote“ die Dokumentenliste mit Angebots-Entwürfen (Nummernkreis ANG/2026/…, Chips Alle/Entwurf/Übernommen, Suche, Editor). „In Rechnung umwandeln“ legt nach Bestätigung eine neue Rechnung mit Positionen, Mengen, Preisen, Texten und dem eingefrorenen Empfänger-Snapshot an; die Rechnung bekommt die nächste Nummer aus dem Rechnungsnummernkreis, die Angebotsnummer bleibt. Das Angebot zeigt danach „In Rechnung übernommen“ mit Verweis auf die Rechnungsnummer und lässt sich nicht noch einmal umwandeln; Angebote ohne Positionen und Fehler beim Anlegen der Zielrechnung werden im Dialog erklärt. Schema v33, 36 neue Texte in de/en/fr/es (Katalog 3.930), 610 UI-Tests, Browser-Belege `r171-*` hell und dunkel.
@@ -76,6 +78,7 @@ Vorher: Ich gehe die einzelnen Bildschirme durch und vergleiche sie mit der alte
 
 ## Unterpunkte
 - [x] Runde 172: Dialog-Layer behoben (eigener Scrim je Dialog, Regressionstest), Angebotsvorschau und PDF-Druck mit Nummer, Gültigkeit und Empfänger-Snapshot, 12 Texte in vier Sprachen, Belege `r172-*` inklusive Vorher/Nachher
+- [x] Runde 173: Bewegungs-Set (120/180/240 ms, ease-out), Dialog-/Picker-Einblendung, hochzählende Kennzahlen und Summen, wachsende Balken in Berichte/Projekte, „Bewegung reduzieren“ aus System und Einstellung, Belege `r173-*` hell/dunkel (Ausblenden der Dialogkarte offen)
 - [x] Runde 171: Angebot → Rechnung mit Nummernkreis, Status „In Rechnung übernommen“, Empfänger-Snapshot, Leer-/Fehlerfällen und Belegen `r171-*`
 - [x] Runde 170: Flotte → Rechnung mit Kilometersatz, Empfänger aus Fahrt-/Fahrzeugkontakt, Leerzuständen und Belegen `r170-*`
 - [x] Apps öffnen in der Fenstergröße der alten Version (auch der Taschenrechner klein)
@@ -182,6 +185,7 @@ Der Desktop startet, die Taskleiste und das Startmenü funktionieren, und die Su
 
 ## Verlauf
 - Runde 172: Vordergrunddialoge nehmen nach Schließen/Wiederöffnen wieder Klicks an (eigener Scrim je Dialog, Regressionstest), Angebotsvorschau mit „Gültig bis“ und eingefrorenem Empfänger plus PDF-Druck; 12 Texte in vier Sprachen, 613 UI-Tests grün, Belege `r172-*` hell/dunkel mit Vorher/Nachher
+- Runde 173: Gemeinsames Bewegungs-Set, Dialog-/Picker-Einblendung, hochzählende Zahlen, wachsende Balken, „Bewegung reduzieren“ (System + Schalter); 5 neue UI-Tests, Belege `r173-*` hell/dunkel inklusive Zwischenbildern und Reduce-Motion-Vergleich; Ausblenden der Dialogkarte noch offen
 - Runde 171: Angebot → Rechnung als echte Brücke („In Rechnung umwandeln“, Status mit Verweis, doppelte Umwandlung abgelehnt, Empfänger-Snapshot), 36 Texte in vier Sprachen, 610 UI-Tests grün, Belege `r171-*` hell/dunkel
 - Runde 170: Flotte → Rechnung („Aus Fahrtenbuch übernehmen“) und Kilometersatz in den Einstellungen verbunden, Empfänger aus Fahrt-/Fahrzeugkontakt, leere Zustände, 15 Texte, 605 UI-Tests grün, Belege `r170-*` hell/dunkel
 - Runde 169: Lager → Rechnung („Aus Lager übernehmen“ mehrfach) und Kontakt → Rechnung (Empfänger-Snapshot Schema v31) verbunden, leere Zustände und 12 Texte, 602 UI-Tests grün, Belege `r169-*` hell/dunkel

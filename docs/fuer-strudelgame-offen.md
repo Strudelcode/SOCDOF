@@ -174,6 +174,15 @@ ersetzen.
     anlegen. Im Browser sind diese Wege mit `r172-*` belegt (inklusive Vorher/Nachher); der native
     PDF-Speicherweg und die Sichtprüfung am echten Fenster bleiben offen.
 
+Zum Schluss prüfe die Bewegung aus Runde 173 am echten Fenster: Öffne in **Rechnungen → Angebote**
+die **Vorschau** eines Angebots (Dialog blendet kurz ein, Escape schließt sofort), öffne **Berichte**
+und achte darauf, dass Kennzahlen kurz hochzählen und der Statusbalken wächst. Stelle dann in
+**Einstellungen → Darstellung** den Schalter **Bewegung reduzieren** ein (oder aktiviere die
+Systemeinstellung bzw. `SOCDOF_REDUCE_MOTION=1`) und öffne Berichte und Dialog erneut: alles muss
+sofort fertig erscheinen. Im Browser sind diese Wege mit `r173-*` belegt (Zwischenbilder mit
+gestreckter Testuhr und Reduce-Motion-Vergleich); das Ausblenden der Dialogkarte beim Schließen ist
+noch nicht animiert, und die Sichtprüfung am echten Fenster bleibt offen.
+
 Wenn etwas nicht so aussieht oder sich nicht so anfühlt, mache ein Bildschirmfoto und beschreibe
 den Schritt; ich kann es dann nachstellen.
 

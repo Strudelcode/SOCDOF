@@ -2748,6 +2748,7 @@
   "settings_display_night_temp_hint": "Werte zwischen 1000 und 6500. Die Präferenz wird gespeichert; die Hardware-Farbtemperatur wird nicht vom App-Fenster gesteuert.",
   "settings_display_no_monitors": "Noch keine Bildschirme erkannt.",
   "settings_display_primary": "Hauptbildschirm",
+  "settings_display_reduce_motion": "Bewegung reduzieren",
   "settings_display_remember": "Fensterpositionen anhand der Bildschirmverbindung speichern",
   "settings_display_scale": "Oberflächenskalierung (%)",
   "settings_display_scale_hint": "Werte zwischen 75 und 200; wird direkt auf die Desktop-Oberfläche angewendet.",

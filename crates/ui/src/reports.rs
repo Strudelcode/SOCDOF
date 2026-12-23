@@ -9,7 +9,7 @@
 //! and the table lists the invoices of the period. Every visible string comes from the catalogue and
 //! all painting uses the design tokens.
 
-use egui::{Context, ProgressBar, RichText};
+use egui::{Context, RichText};
 use socdof_core::domain::settings::Language;
 use socdof_core::money::Money;
 use socdof_core::store::reports::{status_index, Report, STATUS_ORDER};
@@ -401,7 +401,12 @@ fn body(
                 );
                 ui.label(RichText::new(money(total)).size(FONT_SMALL));
             });
-            ui.add(ProgressBar::new(ratio).desired_width(ui.available_width()));
+            let progress = crate::motion::appear(
+                ui.ctx(),
+                egui::Id::new(("reports-status-bar", index)),
+                crate::motion::CHART_SECONDS,
+            );
+            crate::components::animated_bar(ui, theme, ratio, progress, 8.0);
             ui.add_space(6.0);
         }
     });

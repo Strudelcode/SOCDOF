@@ -333,6 +333,12 @@ pub fn kpi_cards_columns(ui: &mut Ui, theme: &Theme, entries: &[(String, String)
     for row in entries.chunks(columns) {
         ui.horizontal(|ui| {
             for (label, value) in row {
+                let shown = crate::motion::count_text(
+                    ui.ctx(),
+                    Id::new(("kpi-count", label.as_str())),
+                    value,
+                    crate::motion::COUNT_SECONDS,
+                );
                 ui.scope(|ui| {
                     // The frame paints around its content, so the content itself has to carry the
                     // minimum width; a minimum on the outer scope only pads the row afterwards and
@@ -359,7 +365,7 @@ pub fn kpi_cards_columns(ui: &mut Ui, theme: &Theme, entries: &[(String, String)
                                 );
                                 ui.add(
                                     egui::Label::new(
-                                        RichText::new(value)
+                                        RichText::new(shown)
                                             .size(18.0)
                                             .strong()
                                             .color(theme.palette.text),
@@ -373,6 +379,26 @@ pub fn kpi_cards_columns(ui: &mut Ui, theme: &Theme, entries: &[(String, String)
             }
         });
         ui.add_space(gap);
+    }
+}
+
+/// Draws a rounded progress bar whose fill grows with `progress` (`0.0` .. `1.0`).
+///
+/// The numeric value is always shown by the caller at its final value; only the painted share
+/// grows, so the animation never changes the reported number.
+pub fn animated_bar(ui: &mut Ui, theme: &Theme, ratio: f32, progress: f32, height: f32) {
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    let rounding = Rounding::same(height / 2.0);
+    ui.painter()
+        .rect_filled(rect, rounding, theme.palette.surface_muted);
+    let filled = rect.width() * ratio.clamp(0.0, 1.0) * progress.clamp(0.0, 1.0);
+    if filled > 0.0 {
+        let bar = Rect::from_min_size(rect.min, egui::vec2(filled, height));
+        ui.painter()
+            .rect_filled(bar, rounding, Tone::Accent.color(theme));
     }
 }
 
@@ -782,9 +808,16 @@ pub fn modal(
     add_contents: impl FnOnce(&mut Ui) -> bool,
 ) -> bool {
     let mut visible = *open;
-    if visible {
-        modal_scrim(ctx);
+    if !visible {
+        crate::motion::forget(ctx, Id::new(("socdof-modal-appear", title)));
+        return false;
     }
+    let appear = crate::motion::appear(
+        ctx,
+        Id::new(("socdof-modal-appear", title)),
+        crate::motion::DIALOG_SECONDS,
+    );
+    modal_scrim_fade(ctx, appear);
     let response = egui::Window::new(title)
         .open(&mut visible)
         .collapsible(false)
@@ -792,7 +825,7 @@ pub fn modal(
         // Confirmation bodies are one long sentence; without a limit the auto-sized window grew
         // to 363 px on a 360 px screen and its left edge left the panel.
         .max_width((ctx.screen_rect().width() - 24.0).max(240.0))
-        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .anchor(Align2::CENTER_CENTER, Vec2::new(0.0, (1.0 - appear) * 8.0))
         .frame(
             egui::Frame::none()
                 .fill(theme.palette.surface)
@@ -801,6 +834,7 @@ pub fn modal(
                 .inner_margin(egui::Margin::same(CARD_PADDING)),
         )
         .show(ctx, |ui| {
+            ui.set_opacity(appear);
             if ctx.screen_rect().width() < FORM_STACK_WIDTH {
                 // The window's own auto-size ignored `max_width` for a long confirmation body; a
                 // constrained content width makes the label wrap inside the frame instead.
@@ -811,6 +845,9 @@ pub fn modal(
     let close_requested = response.and_then(|inner| inner.inner).unwrap_or(false);
     let still_open = visible && !close_requested;
     *open = still_open;
+    if !still_open {
+        crate::motion::forget(ctx, Id::new(("socdof-modal-appear", title)));
+    }
     still_open
 }
 
@@ -829,10 +866,15 @@ pub fn modal_foreground(
     add_contents: impl FnOnce(&mut Ui) -> bool,
 ) -> bool {
     if !*open {
+        crate::motion::forget_dialog(ctx, title);
         return false;
     }
     let screen = ctx.screen_rect();
     let width = (screen.width() - 48.0).clamp(240.0, max_width.max(240.0));
+    // Entrance: a short fade plus a small upward slide. Input is not delayed: scrim and card are
+    // interactive on the first frame, Escape and clicks work while the fade still runs.
+    let appear = crate::motion::appear_dialog(ctx, title);
+    let scrim_alpha = (150.0 * appear).round().clamp(0.0, 255.0) as u8;
     // The scrim is unique per dialog and always shown and hidden together with its card.
     // A shared scrim id let egui's stable layer sort move the scrim above a reopened dialog:
     // while a dialog was hidden it lost its "on top" mark, sorted before the shared scrim, and
@@ -842,14 +884,18 @@ pub fn modal_foreground(
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let (scrim, _) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter()
-                .rect_filled(scrim, Rounding::same(0.0), Color32::from_black_alpha(150));
+            ui.painter().rect_filled(
+                scrim,
+                Rounding::same(0.0),
+                Color32::from_black_alpha(scrim_alpha),
+            );
         });
     let mut close_requested = false;
     egui::Area::new(Id::new(("socdof-modal-foreground", title)))
         .order(egui::Order::Foreground)
-        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .anchor(Align2::CENTER_CENTER, Vec2::new(0.0, (1.0 - appear) * 10.0))
         .show(ctx, |ui| {
+            ui.set_opacity(appear);
             egui::Frame::none()
                 .fill(theme.palette.surface)
                 .stroke(Stroke::new(1.0_f32, theme.palette.border))
@@ -878,6 +924,9 @@ pub fn modal_foreground(
         });
     let still_open = !close_requested;
     *open = still_open;
+    if !still_open {
+        crate::motion::forget_dialog(ctx, title);
+    }
     still_open
 }
 
@@ -894,23 +943,34 @@ pub fn modal_top(
     add_contents: impl FnOnce(&mut Ui) -> bool,
 ) -> bool {
     if !*open {
+        crate::motion::forget(ctx, Id::new(("socdof-modal-top-appear", title)));
         return false;
     }
     let screen = ctx.screen_rect();
     let width = (screen.width() - 48.0).clamp(240.0, 380.0);
+    let appear = crate::motion::appear(
+        ctx,
+        Id::new(("socdof-modal-top-appear", title)),
+        crate::motion::DIALOG_SECONDS,
+    );
+    let scrim_alpha = (150.0 * appear).round().clamp(0.0, 255.0) as u8;
     egui::Area::new(Id::new("socdof-modal-top-scrim"))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
             let (scrim, _) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter()
-                .rect_filled(scrim, Rounding::same(0.0), Color32::from_black_alpha(150));
+            ui.painter().rect_filled(
+                scrim,
+                Rounding::same(0.0),
+                Color32::from_black_alpha(scrim_alpha),
+            );
         });
     let mut close_requested = false;
     egui::Area::new(Id::new(("socdof-modal-top", title)))
         .order(egui::Order::Foreground)
-        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .anchor(Align2::CENTER_CENTER, Vec2::new(0.0, (1.0 - appear) * 10.0))
         .show(ctx, |ui| {
+            ui.set_opacity(appear);
             egui::Frame::none()
                 .fill(theme.palette.surface)
                 .stroke(Stroke::new(1.0_f32, theme.palette.border))
@@ -930,6 +990,9 @@ pub fn modal_top(
         });
     let still_open = !close_requested;
     *open = still_open;
+    if !still_open {
+        crate::motion::forget(ctx, Id::new(("socdof-modal-top-appear", title)));
+    }
     still_open
 }
 
@@ -940,15 +1003,23 @@ pub fn modal_top(
 /// over the content. Without it the page and its cards stayed fully visible behind a dialog and
 /// looked as if they showed through it.
 pub fn modal_scrim(ctx: &Context) {
+    modal_scrim_fade(ctx, 1.0);
+}
+
+fn modal_scrim_fade(ctx: &Context, progress: f32) {
     let screen = ctx.screen_rect();
+    let alpha = (150.0 * progress.clamp(0.0, 1.0)).round() as u8;
     egui::Area::new(egui::Id::new("socdof-modal-scrim"))
         .order(egui::Order::Background)
         .fixed_pos(screen.min)
         .interactable(false)
         .show(ctx, |ui| {
             ui.set_min_size(screen.size());
-            ui.painter()
-                .rect_filled(screen, Rounding::same(0.0), Color32::from_black_alpha(150));
+            ui.painter().rect_filled(
+                screen,
+                Rounding::same(0.0),
+                Color32::from_black_alpha(alpha),
+            );
         });
 }
 

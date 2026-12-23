@@ -6534,3 +6534,33 @@ Vorher/Nachher des blockierten Dialogs (Scrim über der Karte, Klick kommt nicht
 frei, Klick wandelt in `INV/2026/0001` um), Angebotsliste mit „Vorschau“, Vorschau hell/dunkel und
 Speichern-Hinweis; Browser-Download als PDF geprüft. Handprüfung Schritt 14 in
 `docs/fuer-strudelgame-offen.md`. Offen bleibt nur die Sichtprüfung am nativen Fenster.
+
+
+## Runde 173 — Bewegung, Dialog-Animation, Zahlen und Diagramme (2026-12-23)
+
+Ein gemeinsames Bewegungs-Set in `crates/ui/src/motion.rs` definiert die drei Dauern
+`DURATION_FAST = 0.12`, `DURATION_BASE = 0.18`, `DURATION_SLOW = 0.24` und die Kurve
+`ease_out_cubic` (`ease_out`). Darauf setzen `appear`/`forget`, `appear_dialog`/`forget_dialog`,
+`count_up`/`count_text` und `set_reduced`/`reduced` auf. Dialoge und Picker in `components.rs` und
+`controls.rs` blenden mit `appear` ein (Fade plus 6–10 px Hochschieben), Scrim und Karte zusammen;
+Escape und Klicks funktionieren unverändert sofort. Kennzahlen und Summen in `components.rs`,
+`dashboard.rs` und `invoices.rs` zählen über `count_text`/`counted_money` hoch und enden exakt auf
+dem Zielwert. Die Statusbalken in `reports.rs` und die Fortschrittsbalken in `projects.rs` wachsen
+über `animated_bar` und `motion::appear`; die Beschriftungen zeigen sofort den Endwert. Die
+Systemerkennung `detect_system_reduced_motion` liest GNOME `enable-animations`, Windows
+`MinAnimate` und macOS `reduceMotion`, `SOCDOF_REDUCE_MOTION=1` überschreibt sie; der Web-Host
+liest `prefers-reduced-motion` einmal pro Sekunde. Ein Schalter `reduce_motion` im
+Darstellungs-Tab (`DisplayDraft.reduce_motion`, `native_display_settings_v1`) und der Text
+`settings_display_reduce_motion` in de/en/fr/es ergänzen das; der Katalog hat 3.943 Keys.
+`theme::headless_context` setzt `reduced = true`, damit Tests und Snapshots den Endzustand sehen.
+
+**Tests.** Neue Tests in `motion::tests` (Dauern/Kurven, `appear`, `count_text`, `reduced`) und
+`settings::tests::reduce_motion_is_stored_and_loaded_with_display_settings`; die bestehenden
+Dialog-, Angebots-, Kennzahlen-, Berichts- und Projekttests bleiben grün. Die HTML-Ansicht ist
+zusätzlich per `trunk build --release` gebaut.
+
+**Belege.** `r173-*` hell/dunkel in `docs/artifacts/gui-parity/` und `r173-browser-proof.md`:
+Angebotsvorschau halb eingeblendet und fertig, Berichte mit hochzählenden Kennzahlen und
+wachsendem Statusbalken (Zwischenbild durch gestreckte Testuhr aufgenommen), Reduce-Motion-Bild
+mit sofortigem Endzustand. Offen bleibt das Ausblenden der Dialogkarte beim Schließen: Die
+Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fehlt noch.

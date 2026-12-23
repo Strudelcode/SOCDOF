@@ -243,6 +243,11 @@ impl eframe::App for DesktopApp {
         // shrink the point-space the desktop windows are laid out in.
         ctx.set_zoom_factor(runtime.state.settings.ui_scale_factor());
         socdof_ui::theme::apply_text_scale(ctx, runtime.state.settings.font_scale_factor());
+        socdof_ui::motion::set_reduced(
+            ctx,
+            runtime.state.settings.reduce_motion()
+                || socdof_ui::motion::detect_system_reduced_motion(),
+        );
         // The native title bar X must not end the session without asking. Cancel the host's request
         // and open the translated quit confirmation that the window close button uses; its
         // confirmed path sets `CLOSE_REQUESTED`, which lets the next request through.

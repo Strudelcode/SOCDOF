@@ -137,6 +137,19 @@ fn close_cooldown_hook() -> bool {
 }
 
 /// Whether the browser prefers a dark colour scheme (`prefers-color-scheme`).
+/// Reads the browser's `prefers-reduced-motion` preference.
+fn prefers_reduced_motion() -> bool {
+    web_sys::window()
+        .and_then(|window| {
+            window
+                .match_media("(prefers-reduced-motion: reduce)")
+                .ok()
+                .flatten()
+        })
+        .map(|query| query.matches())
+        .unwrap_or(false)
+}
+
 fn prefers_dark() -> bool {
     web_sys::window()
         .and_then(|window| {
@@ -163,6 +176,10 @@ struct WebApp {
     system_dark: bool,
     /// Last read of the browser preference, in milliseconds.
     last_theme_check: i64,
+    /// Whether the browser currently prefers reduced motion.
+    system_reduced_motion: bool,
+    /// Last read of the motion preference, in milliseconds.
+    last_motion_check: i64,
     /// Accent preset id.
     accent_id: String,
     /// Keyboard focus of the current screen.
@@ -310,6 +327,8 @@ impl WebApp {
             system_dark,
             appearance: Appearance::resolve(ThemeMode::System, system_dark),
             last_theme_check: 0,
+            system_reduced_motion: false,
+            last_motion_check: 0,
             accent_id: DEFAULT_ACCENT.to_string(),
             focus: FocusState::default(),
             auth,
@@ -1666,6 +1685,19 @@ impl eframe::App for WebApp {
                 }
             }
         }
+        let motion_now = now_millis();
+        if motion_now - self.last_motion_check >= 1000 {
+            self.last_motion_check = motion_now;
+            let system_reduced = prefers_reduced_motion();
+            if system_reduced != self.system_reduced_motion {
+                self.system_reduced_motion = system_reduced;
+                ctx.request_repaint();
+            }
+        }
+        socdof_ui::motion::set_reduced(
+            ctx,
+            self.settings.reduce_motion() || self.system_reduced_motion,
+        );
         self.focus.begin_frame(ctx);
         // The snapshot has to describe exactly the frame that is painted: with a window covering the
         // desktop, the desktop pass does not run, so the clearing belongs to the frame, not to one paint.

@@ -1668,22 +1668,21 @@ fn card_period(texts: &UiTexts, project: &Project) -> String {
     }
 }
 
-/// Draws the two-pixel progress track and its filled share.
-fn progress_bar(ui: &mut egui::Ui, theme: &Theme, percent: i64) {
-    let height = 6.0;
-    let (rect, _) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), height),
-        egui::Sense::hover(),
+/// Draws the progress track and its filled share; the bar grows on first show while the
+/// percentage label already shows the final value.
+fn progress_bar(ui: &mut egui::Ui, theme: &Theme, percent: i64, project_id: Uuid) {
+    let progress = crate::motion::appear(
+        ui.ctx(),
+        egui::Id::new(("project-progress", project_id)),
+        crate::motion::CHART_SECONDS,
     );
-    let rounding = egui::Rounding::same(height / 2.0);
-    ui.painter()
-        .rect_filled(rect, rounding, theme.palette.surface_muted);
-    let filled = rect.width() * (percent.clamp(0, 100) as f32 / 100.0);
-    if filled > 0.0 {
-        let bar = egui::Rect::from_min_size(rect.min, egui::vec2(filled, height));
-        ui.painter()
-            .rect_filled(bar, rounding, Tone::Accent.color(theme));
-    }
+    crate::components::animated_bar(
+        ui,
+        theme,
+        percent.clamp(0, 100) as f32 / 100.0,
+        progress,
+        6.0,
+    );
 }
 
 /// Numbers one portfolio card shows besides the project record itself.
@@ -1923,7 +1922,7 @@ fn portfolio_card_layout(
                 });
             });
             ui.add_space(4.0);
-            progress_bar(ui, theme, stats.progress);
+            progress_bar(ui, theme, stats.progress, project.id);
             ui.add_space(8.0);
             ui.columns(2, |columns| {
                 columns[0].vertical(|ui| {
