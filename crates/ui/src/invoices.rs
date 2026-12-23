@@ -744,7 +744,7 @@ fn offer_validation_key(code: &str) -> &'static str {
 }
 
 /// Catalogue key of an offer state badge.
-fn offer_status_key(status: OfferStatus) -> &'static str {
+pub(crate) fn offer_status_key(status: OfferStatus) -> &'static str {
     match status {
         OfferStatus::Draft => "offers_status_draft",
         OfferStatus::Converted => "offers_status_converted",

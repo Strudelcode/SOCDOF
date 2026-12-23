@@ -46,7 +46,10 @@ use crate::projects::{projects, ProjectsState};
 use crate::purchases::{purchases, seed_purchases, PurchasesState};
 use crate::reports::{reports as reports_screen, ReportsState};
 use crate::settings::{seed_settings, settings, SettingsState};
-use crate::shell::{onboarding, PaletteQuickAction, ShellState};
+use crate::shell::{
+    command_palette, onboarding, PaletteQuickAction, PaletteRecord, PaletteRecordKind, ShellAction,
+    ShellState,
+};
 use crate::support::{seed_sample as seed_support, support as support_screen, SupportState};
 use crate::theme::{Appearance, Theme};
 use crate::therapie::{seed_sample as seed_therapie, therapie as therapie_screen, TherapieState};
@@ -1246,6 +1249,135 @@ impl GalleryState {
         }
     }
 
+    /// Opens a record target from the palette in the already loaded module state.
+    fn apply_palette_record(&mut self, record: PaletteRecord) {
+        match record.kind {
+            PaletteRecordKind::Contact => self.contacts.select(record.id),
+            PaletteRecordKind::Invoice => {
+                self.invoices.document_tab = crate::invoices::DocumentTab::Invoices;
+                self.invoices.select(record.id);
+            }
+            PaletteRecordKind::Offer => {
+                self.invoices.document_tab = crate::invoices::DocumentTab::Offers;
+                self.invoices.view = crate::invoices::InvoicesView::List;
+                self.invoices.offer_filter = None;
+                self.invoices.query.clear();
+                let offer = self
+                    .invoices
+                    .offers
+                    .iter()
+                    .find(|offer| offer.id == record.id)
+                    .cloned();
+                if let Some(offer) = offer {
+                    if offer.status == socdof_core::domain::offer::OfferStatus::Converted {
+                        self.invoices.open_offer_preview(&offer);
+                    } else {
+                        self.invoices.start_edit_offer(&offer);
+                    }
+                }
+            }
+            PaletteRecordKind::Product => self.products.select(record.id),
+            PaletteRecordKind::Trip => {
+                self.fleet.view = crate::fleet::FleetView::Logbook;
+                self.fleet.query.clear();
+                self.fleet.selected_vehicle_filter = None;
+                self.fleet.purpose_filter = "all".to_string();
+                self.fleet.date_from.clear();
+                self.fleet.date_to.clear();
+                if self.fleet.trips.iter().any(|trip| trip.id == record.id) {
+                    self.fleet.edit_trip(record.id);
+                }
+            }
+            PaletteRecordKind::Project => {
+                self.projects.view = crate::projects::ProjectsView::Portfolio;
+                self.projects.query.clear();
+                self.projects.status_filter = "all".to_string();
+                self.projects.category_filter = "all".to_string();
+                if self
+                    .projects
+                    .projects
+                    .iter()
+                    .any(|project| project.id == record.id)
+                {
+                    self.projects.selected = Some(record.id);
+                }
+            }
+        }
+    }
+
+    /// Opens the owning module and jumps straight to a palette record.
+    pub fn open_palette_record(&mut self, record: PaletteRecord, now: i64) -> CoreResult<()> {
+        self.open_desktop_app(record.app(), now)?;
+        self.apply_palette_record(record);
+        Ok(())
+    }
+
+    /// Applies a shell command chosen from the palette while a module screen is open.
+    fn apply_palette_action(&mut self, action: ShellAction, now: i64) {
+        match action {
+            ShellAction::OpenApp(app) => {
+                let _ = self.open_desktop_app(app, now);
+            }
+            ShellAction::OpenRecord(record) => {
+                let _ = self.open_palette_record(record, now);
+            }
+            ShellAction::QuickAction(action) => {
+                let _ = self.open_desktop_app(action.app(), now);
+                self.apply_palette_quick_action(action, now);
+            }
+            ShellAction::ToggleTheme => {
+                self.appearance = if self.appearance.is_dark() {
+                    Appearance::Light
+                } else {
+                    Appearance::Dark
+                };
+                if let Some(user_id) = self.auth.user.as_ref().map(|user| user.id) {
+                    if let Ok(mut preferences) = settings_service::preferences(&self.store, user_id)
+                    {
+                        preferences.theme_mode = if self.appearance.is_dark() {
+                            ThemeMode::Dark
+                        } else {
+                            ThemeMode::Light
+                        };
+                        let _ =
+                            settings_service::save_preferences(&self.store, user_id, &preferences);
+                    }
+                }
+            }
+            ShellAction::NextWallpaper => self.shell.wallpaper.next(),
+            ShellAction::ShowOnboarding => {
+                self.shell.close_overlays();
+                self.close_module_views();
+                self.desktop_open = true;
+                self.shell.onboarding.restart();
+            }
+            ShellAction::CloseDesktop => {
+                self.shell.close_overlays();
+                self.close_module_views();
+                self.desktop_open = true;
+            }
+            ShellAction::OpenStudio | ShellAction::OpenLayout => {
+                self.shell.close_overlays();
+            }
+            ShellAction::Lock => {
+                self.shell.close_overlays();
+                self.auth.lock(now);
+                self.auth_open = true;
+                self.desktop_open = false;
+                self.close_module_views();
+                self.desktop_windows = WindowManager::new();
+            }
+            ShellAction::SignOut => {
+                self.shell.close_overlays();
+                let _ = self.auth.sign_out(&self.store, now);
+                self.close_module_views();
+                self.desktop_windows = WindowManager::new();
+                self.desktop_open = false;
+                self.auth_open = true;
+            }
+        }
+    }
+
     /// Reloads the module selection into the dashboard and desktop navigation.
     fn sync_module_navigation(&mut self) -> CoreResult<()> {
         let mut active = app_store::active_modules(&self.store)?;
@@ -1277,12 +1409,40 @@ impl GalleryState {
 ///
 /// The shortcuts are consumed here rather than by individual app screens, so they behave the
 /// same regardless of which module window currently owns keyboard focus.
+/// Draws the command palette above a full-screen module and runs the chosen action.
+fn draw_module_palette(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    state: &mut GalleryState,
+    now: i64,
+) {
+    if state.desktop_open || !state.shell.palette.is_visible() {
+        return;
+    }
+    crate::parity::record("palette", state.shell.palette.query(), ctx.screen_rect());
+    let action = command_palette(
+        ctx,
+        theme,
+        texts,
+        &mut state.focus,
+        &mut state.shell.palette,
+        &state.desktop_icons,
+        &state.store,
+    );
+    if let Some(action) = action {
+        state.apply_palette_action(action, now);
+    }
+}
+
 fn handle_global_shortcuts(ctx: &Context, state: &mut GalleryState, now: i64) {
+    let requested = crate::shell::take_palette_request(ctx);
     let (fullscreen, help, palette, lock, start_menu, task_view, escape) = ctx.input_mut(|input| {
         (
             input.consume_key(Modifiers::NONE, Key::F11),
             input.consume_key(Modifiers::NONE, Key::F1),
-            input.consume_key(Modifiers::CTRL, Key::K),
+            input.consume_key(Modifiers::CTRL, Key::K)
+                || input.consume_key(Modifiers::COMMAND, Key::K),
             input.consume_key(Modifiers::CTRL, Key::L),
             input.consume_key(Modifiers::CTRL, Key::Space),
             input.consume_key(Modifiers::CTRL, Key::Tab)
@@ -1297,7 +1457,7 @@ fn handle_global_shortcuts(ctx: &Context, state: &mut GalleryState, now: i64) {
     if help && desktop_ready {
         let _ = state.open_desktop_app(AppId::new("documentation"), now);
     }
-    if palette && desktop_ready {
+    if (palette || requested) && desktop_ready {
         state.shell.open_palette();
     }
     if lock && desktop_ready {
@@ -2300,6 +2460,8 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
         if let Some(app) = outcome.open_app {
             if state.open_desktop_app(app, now).is_err() {
                 state.desktop_open = true;
+            } else if let Some(record) = outcome.open_record {
+                state.apply_palette_record(record);
             } else if let Some(action) = outcome.quick_action {
                 state.apply_palette_quick_action(action, now);
             }
@@ -2312,6 +2474,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
         crate::feedback_native::tick(ctx, &mut state.feedback, &mut state.feedback_native);
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2431,6 +2594,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2458,6 +2622,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2485,6 +2650,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2524,6 +2690,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2551,6 +2718,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2585,6 +2753,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2619,6 +2788,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2646,6 +2816,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2673,6 +2844,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2707,6 +2879,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2741,6 +2914,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2768,6 +2942,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2795,6 +2970,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2822,6 +2998,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2877,6 +3054,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2923,6 +3101,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2950,6 +3129,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -2977,6 +3157,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -3004,6 +3185,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -3045,6 +3227,7 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             }
             state.desktop_open = true;
         }
+        draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
         state.focus.finish_frame();
         return;
@@ -4590,6 +4773,217 @@ mod tests {
         assert!(state.auth_open);
         assert_eq!(state.auth.view, crate::auth::AuthView::Setup);
         assert!(!state.shell.palette.is_open());
+    }
+
+    #[test]
+    fn palette_records_open_their_exact_dataset_in_the_module() {
+        use socdof_core::domain::contact::{Contact, ContactKind};
+        use socdof_core::domain::fleet::{FleetTrip, FleetVehicle};
+        use socdof_core::domain::invoice::{Invoice, InvoiceLine, InvoiceStatus};
+        use socdof_core::domain::offer::{Offer, OfferStatus};
+        use socdof_core::domain::product::Product;
+        use socdof_core::domain::project::Project;
+        use socdof_core::domain::user::{User, UserRole};
+
+        let store = Store::open_in_memory().expect("store");
+        let admin = User {
+            id: uuid::Uuid::new_v4(),
+            username: "admin".to_string(),
+            display_name: "Admin".to_string(),
+            role: UserRole::Admin,
+            role_id: None,
+            active: true,
+            password_hash: "test-hash".to_string(),
+            must_change_password: false,
+            passwordless: false,
+            created_at: now_millis(),
+            updated_at: now_millis(),
+        };
+        store.insert_user(&admin).expect("insert admin");
+
+        let mut contact = Contact::new(ContactKind::Company, 1_000);
+        contact.name = Some("Acme Kunde".to_string());
+        store.insert_contact(&contact).expect("contact");
+        let line = InvoiceLine {
+            description: "Beratung".to_string(),
+            quantity_milli: 1_000,
+            unit_price: Money::from_cents(10_000),
+            tax_rate_bp: 1_900,
+            discount_bp: 0,
+            product_id: None,
+        };
+        let invoice_id = uuid::Uuid::new_v4();
+        store
+            .insert_invoice(&Invoice {
+                id: invoice_id,
+                number: "INV-2026-001".to_string(),
+                contact_id: contact.id,
+                status: InvoiceStatus::Sent,
+                issued_at: 1_000,
+                due_at: 2_000,
+                currency_symbol: "€".to_string(),
+                note: None,
+                tax_total_override_cents: None,
+                subject: None,
+                sdi: Default::default(),
+                channel: Default::default(),
+                lines: vec![line.clone()],
+            })
+            .expect("invoice");
+        let offer_id = uuid::Uuid::new_v4();
+        store
+            .insert_offer(&Offer {
+                id: offer_id,
+                number: "ANG/2026/0001".to_string(),
+                contact_id: contact.id,
+                status: OfferStatus::Draft,
+                issued_at: 1_000,
+                valid_until: 2_000,
+                currency_symbol: "€".to_string(),
+                subject: Some("Beratung".to_string()),
+                note: None,
+                converted_invoice_id: None,
+                converted_invoice_number: None,
+                lines: vec![line],
+            })
+            .expect("offer");
+        let mut product = Product::new("Acme Widget", 1_000);
+        product.sku = "ACME-42".to_string();
+        store.insert_product(&product).expect("product");
+        let vehicle = FleetVehicle {
+            id: uuid::Uuid::new_v4(),
+            license_plate: "AC-123".to_string(),
+            make: "VW".to_string(),
+            model: "Bus".to_string(),
+            vehicle_type: "van".to_string(),
+            fuel_type: "diesel".to_string(),
+            vin: String::new(),
+            current_odometer: 1_000,
+            assigned_driver: "Max".to_string(),
+            contact_id: None,
+            year: Some(2024),
+            next_inspection_due: String::new(),
+            notes: String::new(),
+            status: "active".to_string(),
+            created_at: 1_000,
+        };
+        store.insert_fleet_vehicle(&vehicle).expect("vehicle");
+        let trip_id = uuid::Uuid::new_v4();
+        store
+            .insert_fleet_trip(&FleetTrip {
+                id: trip_id,
+                vehicle_id: vehicle.id,
+                vehicle_plate: "AC-123".to_string(),
+                driver: "Max".to_string(),
+                date: "2026-12-01".to_string(),
+                start_time: "08:00".to_string(),
+                end_time: "09:00".to_string(),
+                start_location: "Büro".to_string(),
+                end_location: "Kunde".to_string(),
+                purpose: "business".to_string(),
+                reason: "Acme Tour".to_string(),
+                customer_name: "Acme Kunde".to_string(),
+                contact_id: None,
+                start_km: 1_000,
+                end_km: 1_025,
+                distance_km: 25,
+                notes: String::new(),
+                created_at: 1_000,
+            })
+            .expect("trip");
+        let project_id = uuid::Uuid::new_v4();
+        store
+            .insert_project(&Project {
+                id: project_id,
+                title: "Acme Projekt".to_string(),
+                code: "PRJ-2026-01".to_string(),
+                description: "Beratung".to_string(),
+                contact_id: Some(contact.id),
+                client_name: "Acme Kunde".to_string(),
+                category: "client_work".to_string(),
+                status: "active".to_string(),
+                priority: "medium".to_string(),
+                budget_cents: 50_000,
+                hourly_rate_cents: 9_000,
+                start_date: String::new(),
+                deadline: String::new(),
+                color: "#336699".to_string(),
+                created_at: 1_000,
+                updated_at: 1_000,
+            })
+            .expect("project");
+
+        let mut state = GalleryState::from_store(Language::De, Appearance::Light, "indigo", store)
+            .expect("state");
+        state.auth.user = Some(admin);
+        let now = now_millis();
+
+        state
+            .open_palette_record(
+                PaletteRecord::new(PaletteRecordKind::Contact, contact.id),
+                now,
+            )
+            .expect("open contact");
+        assert!(state.contacts_open);
+        assert_eq!(state.contacts.selected, Some(contact.id));
+        assert_eq!(state.contacts.view, crate::contacts::ContactsView::Detail);
+
+        state
+            .open_palette_record(
+                PaletteRecord::new(PaletteRecordKind::Invoice, invoice_id),
+                now,
+            )
+            .expect("open invoice");
+        assert!(state.invoices_open);
+        assert_eq!(state.invoices.selected, Some(invoice_id));
+        assert_eq!(state.invoices.view, crate::invoices::InvoicesView::Detail);
+        assert_eq!(
+            state.invoices.document_tab,
+            crate::invoices::DocumentTab::Invoices
+        );
+
+        state
+            .open_palette_record(PaletteRecord::new(PaletteRecordKind::Offer, offer_id), now)
+            .expect("open offer");
+        assert!(state.invoices_open);
+        assert_eq!(
+            state.invoices.document_tab,
+            crate::invoices::DocumentTab::Offers
+        );
+        assert!(state.invoices.offer_editor.is_some());
+
+        state
+            .open_palette_record(
+                PaletteRecord::new(PaletteRecordKind::Product, product.id),
+                now,
+            )
+            .expect("open product");
+        assert!(state.products_open);
+        assert_eq!(state.products.selected, Some(product.id));
+        assert_eq!(state.products.view, crate::products::ProductsView::Detail);
+
+        state
+            .open_palette_record(PaletteRecord::new(PaletteRecordKind::Trip, trip_id), now)
+            .expect("open trip");
+        assert!(state.fleet_open);
+        assert_eq!(state.fleet.view, crate::fleet::FleetView::Logbook);
+        assert_eq!(
+            state.fleet.trip_draft.as_ref().map(|trip| trip.id),
+            Some(trip_id)
+        );
+
+        state
+            .open_palette_record(
+                PaletteRecord::new(PaletteRecordKind::Project, project_id),
+                now,
+            )
+            .expect("open project");
+        assert!(state.projects_open);
+        assert_eq!(state.projects.selected, Some(project_id));
+        assert_eq!(
+            state.projects.view,
+            crate::projects::ProjectsView::Portfolio
+        );
     }
 
     fn render(language: Language, appearance: Appearance, modal_open: bool) -> usize {

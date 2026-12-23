@@ -20,6 +20,17 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 175 (2026-12-23).** Globale Befehlspalette: Strg+K (Windows/Linux) und Cmd+K (macOS)
+> öffnen sie überall, dazu ein sichtbarer Suchknopf in der Kopfleiste (Modultitelbar und
+> Web-Fenstertitel). Sie durchsucht Kontakte, Rechnungen, Angebote, Artikel/Lager, Fahrten und
+> Projekte mit Typ-Kennzeichnung, Name/Nummer und Zusatzinfo; Relevanz sortiert exakte Nummer vor
+> Namensanfang vor Teiltreffer, leere Eingabe zeigt Vorschläge, keine Treffer einen Hinweis mit
+> Vorschlag. Pfeiltasten/Enter/Escape mit Fokus in der Palette; Enter springt direkt zum Datensatz
+> in allen sechs Modulen. Ein-/Ausblenden mit dem Bewegungs-Set (0,18 s, Fade plus Versatz),
+> Reduced Motion sofort; Dialog-Schließzustand und Scrim bleiben unverändert. 9 neue Texte in
+> de/en/fr/es (Katalog 3.952), 4 neue Tests (629 gesamt). Belege hell/dunkel `r175-*` (Treffer,
+> Tastaturauswahl, leerer Zustand, Datensatzsprung) und `r175-browser-proof.md`.
+
 > **Runde 174 (2026-12-23).** Schließzustand und Meldungen: Vordergrund-Dialoge und Picker
 > (Select, Menü, Datum) blenden beim Schließen mit Fade und minimalem Nach-unten-Gleiten aus;
 > der Zustand bleibt über einen kleinen Exit-Takt in `motion.rs` bis zum Ende erhalten, die

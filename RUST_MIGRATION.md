@@ -6536,6 +6536,20 @@ Speichern-Hinweis; Browser-Download als PDF geprüft. Handprüfung Schritt 14 in
 `docs/fuer-strudelgame-offen.md`. Offen bleibt nur die Sichtprüfung am nativen Fenster.
 
 
+## Runde 175 — Globale Befehlspalette mit Datensuche und Datensatzsprung (2026-12-23)
+
+Die Befehlspalette in `crates/ui/src/shell.rs` ist zur globalen Suche ausgebaut. `PaletteRecord` und `PaletteRecordKind` beschreiben sechs Datensatzarten (Kontakt, Rechnung, Angebot, Artikel, Fahrt, Projekt); `ShellAction::OpenRecord` trägt Zieltyp und UUID bis in die Hosts. `palette_record_results` durchsucht alle sechs Modultypen über die vorhandenen Store-Listen, bewertet Treffer über `palette_record_match` (exakte Nummer 100, Namensanfang 80/75, Wortanfang 65, Teiltreffer 50/40/20) und sortiert global nach Relevanz. Leere Eingabe liefert je einen Vorschlag pro sichtbarem Modul, Treffer tragen Typ-Chip (`palette_type_*`) und Zusatzinfo (Betrag, Status, Bestand, Datum, Kennzeichen, Budget). `palette_empty_state` nennt bei null Treffern zusätzlich einen konkreten Vorschlag (`palette_no_results_hint`).
+
+Die Palette ist überall erreichbar: `desktop.rs` verarbeitet `Strg+K`/`Cmd+K` plattformgerecht, `gallery.rs` verarbeitet `CTRL`/`COMMAND` und zeichnet die Palette auch über Vollbild-Modulen (`draw_module_palette`); `chrome::app_title_bar` und die Fenstertitelbar des Desktops zeigen einen Suchknopf, der über `shell::request_palette`/`take_palette_request` die Palette öffnet. Datensatzsprünge setzen `GalleryState::apply_palette_record` und das Web-Pendant `apply_palette_record` direkt auf `ContactsState::select`, `InvoicesState::select` (Rechnung bzw. Angebotsliste mit Editor/Vorschau), `ProductsState::select`, `FleetState::edit_trip` und `ProjectsState::selected` um; `DesktopOutcome.open_record` reicht das Ziel aus dem Desktop weiter.
+
+Ein- und Ausblenden laufen über das Bewegungs-Set aus Runde 173/174 (`motion::appear`, `begin_exit`, `exit_remaining`, 0,18 s, Fade plus 8 px Versatz); `CommandPalette::is_visible`/`is_closing`/`finish_close` halten die Karte während des Ausblendens sichtbar und sperren Eingaben, Reduced Motion beendet sofort. Der Schließzustand und die Scrim-IDs von `modal_foreground` bleiben unverändert.
+
+**Texte.** 9 neue Keys in de/en/fr/es (Katalog 3.952): `palette_no_results_hint`, `palette_stock`, `palette_type_contact/invoice/offer/product/project/trip`, `titlebar_search`; Platzhalter der Palette nennt alle sechs Datentypen.
+
+**Tests.** 4 neue UI-Tests (629 gesamt): Suche über Angebote, Fahrten und Projekte inklusive Typ-Chips und Zusatzinfos, Relevanz (exakte Nummer vor Namensanfang vor Teiltreffer), Tastaturnavigation mit Öffnen eines Treffers, Datensatzsprung in alle sechs Module; bestehende Palette-Tests prüfen jetzt `OpenRecord`, Ein-Zeichen-Suche, Vorschläge und leere Trefferliste. Keine Tests warten auf Zwischenbilder (`headless_context` mit Reduced Motion).
+
+**Belege.** `r175-*` hell/dunkel in `docs/artifacts/gui-parity/` und `r175-browser-proof.md`.
+
 ## Runde 174 — Schließzustand für Dialoge und Picker, animierte Toasts (2026-12-23)
 
 **Schließzustand.** `crates/ui/src/motion.rs` führt einen kleinen Exit-Zustand (`ExitState` mit Startzeit, Start-Opazität und fester Dauer) über `begin_exit`, `exit_remaining`, `clear_exit` und `is_exiting`. `begin_exit` startet nicht neu, wenn der Exit schon läuft; `exit_remaining` liefert `Some(1.0 … 0.0)` und am Ende `Some(0.0)` mit entferntem Takt, bei Reduced Motion sofort `Some(0.0)`. Dialog-Helfer (`begin_dialog_close`, `dialog_exit_remaining`, `forget_dialog_exit`) teilen den Takt über den Titel; `mark_dialog_confirm`/`take_dialog_confirm` halten Bestätigungen bis nach dem Fade, `cancel_dialog_close` bricht ihn bei Validierungsfehlern ab.

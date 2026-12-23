@@ -55,13 +55,13 @@ use socdof_ui::desktop::{
 use socdof_ui::documentation::{documentation_window, DocumentationState};
 use socdof_ui::editor::{editor_window, EditorState};
 use socdof_ui::feedback::{feedback_window, FeedbackConfig, FeedbackKind, FeedbackState};
-use socdof_ui::fleet::{fleet_window, FleetState};
+use socdof_ui::fleet::{fleet_window, FleetState, FleetView};
 use socdof_ui::focus::FocusState;
 use socdof_ui::i18n::{load_texts, UiTexts};
-use socdof_ui::invoices::{invoices_window, InvoicesState};
+use socdof_ui::invoices::{invoices_window, DocumentTab, InvoicesState, InvoicesView};
 use socdof_ui::pos::{pos_window, PosState};
 use socdof_ui::products::{products_window, ProductsState, ProductsView};
-use socdof_ui::projects::{projects_window, ProjectsState};
+use socdof_ui::projects::{projects_window, ProjectsState, ProjectsView};
 use socdof_ui::purchases::{purchases_window, PurchasesState};
 use socdof_ui::quick_billing::{
     quick_billing_window, seed_quick_billing, QuickBillingState, QuickBillingView,
@@ -69,7 +69,7 @@ use socdof_ui::quick_billing::{
 use socdof_ui::reports::{reports_window, ReportsState};
 use socdof_ui::restaurant::{restaurant_window, RestaurantState};
 use socdof_ui::settings::{settings_window, DataFolderRequest, MoveOutcome, SettingsState};
-use socdof_ui::shell::{Onboarding, ShellState};
+use socdof_ui::shell::{Onboarding, PaletteRecord, PaletteRecordKind, ShellState};
 use socdof_ui::studio::StudioTab;
 use socdof_ui::support::{support_window, SupportState};
 use socdof_ui::textwerk::{textwerk_window, TextwerkState};
@@ -746,6 +746,62 @@ impl WebApp {
     }
 
     /// Runs a quick action of the dashboard.
+    /// Selects a palette record in the already loaded module state.
+    fn apply_palette_record(&mut self, record: PaletteRecord) {
+        match record.kind {
+            PaletteRecordKind::Contact => self.contacts.select(record.id),
+            PaletteRecordKind::Invoice => {
+                self.invoices.document_tab = DocumentTab::Invoices;
+                self.invoices.select(record.id);
+            }
+            PaletteRecordKind::Offer => {
+                self.invoices.document_tab = DocumentTab::Offers;
+                self.invoices.view = InvoicesView::List;
+                self.invoices.offer_filter = None;
+                self.invoices.query.clear();
+                let offer = self
+                    .invoices
+                    .offers
+                    .iter()
+                    .find(|offer| offer.id == record.id)
+                    .cloned();
+                if let Some(offer) = offer {
+                    if offer.status == socdof_core::domain::offer::OfferStatus::Converted {
+                        self.invoices.open_offer_preview(&offer);
+                    } else {
+                        self.invoices.start_edit_offer(&offer);
+                    }
+                }
+            }
+            PaletteRecordKind::Product => self.products.select(record.id),
+            PaletteRecordKind::Trip => {
+                self.fleet.view = FleetView::Logbook;
+                self.fleet.query.clear();
+                self.fleet.selected_vehicle_filter = None;
+                self.fleet.purpose_filter = "all".to_string();
+                self.fleet.date_from.clear();
+                self.fleet.date_to.clear();
+                if self.fleet.trips.iter().any(|trip| trip.id == record.id) {
+                    self.fleet.edit_trip(record.id);
+                }
+            }
+            PaletteRecordKind::Project => {
+                self.projects.view = ProjectsView::Portfolio;
+                self.projects.query.clear();
+                self.projects.status_filter = "all".to_string();
+                self.projects.category_filter = "all".to_string();
+                if self
+                    .projects
+                    .projects
+                    .iter()
+                    .any(|project| project.id == record.id)
+                {
+                    self.projects.selected = Some(record.id);
+                }
+            }
+        }
+    }
+
     fn run_dashboard_action(&mut self, action: DashboardAction, now: i64) {
         let result = match action {
             DashboardAction::NewContact => {
@@ -1155,6 +1211,8 @@ impl WebApp {
         if let Some(app) = outcome.open_app {
             if self.open_screen(app, now).is_err() {
                 self.error = Some("auth_error_storage");
+            } else if let Some(record) = outcome.open_record {
+                self.apply_palette_record(record);
             }
         }
         if outcome.toggle_theme {

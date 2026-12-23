@@ -399,6 +399,22 @@ pub fn app_title_bar(
                     hover_fill: None,
                 },
             );
+            right -= 30.0;
+            let search = title_button(
+                ui,
+                theme,
+                focus,
+                TitleButton {
+                    id: Id::new(("socdof-app-search", app.slug)),
+                    center: Pos2::new(right - 14.0, rect.center().y),
+                    icon: Icon::Search,
+                    label: texts.get("titlebar_search"),
+                    hover_fill: None,
+                },
+            );
+            if search {
+                crate::shell::request_palette(ctx);
+            }
 
             action.close = close;
             action.minimize = minimize;

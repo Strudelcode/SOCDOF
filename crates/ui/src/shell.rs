@@ -11,6 +11,7 @@ use egui::{
     WidgetInfo, WidgetType,
 };
 use socdof_core::store::Store;
+use uuid::Uuid;
 
 use crate::components::{button, search_field, ButtonVariant};
 use crate::desktop::{AppId, IconGrid, TASKBAR_HEIGHT};
@@ -71,11 +72,57 @@ impl PaletteQuickAction {
     }
 }
 
+/// Kind of record a palette hit opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PaletteRecordKind {
+    /// CRM contact.
+    Contact,
+    /// Outgoing invoice.
+    Invoice,
+    /// Offer document.
+    Offer,
+    /// Product or stock article.
+    Product,
+    /// Fleet trip in the logbook.
+    Trip,
+    /// Project card.
+    Project,
+}
+
+/// Direct record target of a palette hit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PaletteRecord {
+    /// Record type.
+    pub kind: PaletteRecordKind,
+    /// Identifier of the record in its module.
+    pub id: Uuid,
+}
+
+impl PaletteRecord {
+    /// Builds a record target.
+    pub fn new(kind: PaletteRecordKind, id: Uuid) -> Self {
+        Self { kind, id }
+    }
+
+    /// App that owns the record.
+    pub fn app(self) -> AppId {
+        match self.kind {
+            PaletteRecordKind::Contact => AppId::new("contacts"),
+            PaletteRecordKind::Invoice | PaletteRecordKind::Offer => AppId::new("invoices"),
+            PaletteRecordKind::Product => AppId::new("products"),
+            PaletteRecordKind::Trip => AppId::new("fleet"),
+            PaletteRecordKind::Project => AppId::new("projects"),
+        }
+    }
+}
+
 /// Action a shell command performs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShellAction {
     /// Opens an app window.
     OpenApp(AppId),
+    /// Opens a record directly in its module.
+    OpenRecord(PaletteRecord),
     /// Runs a create workflow in the target app.
     QuickAction(PaletteQuickAction),
     /// Switches between light and dark appearance.
@@ -374,6 +421,7 @@ impl StartMenu {
 #[derive(Debug, Clone, Default)]
 pub struct CommandPalette {
     open: bool,
+    closing: bool,
     query: String,
     selected: usize,
     search_error: bool,
@@ -385,22 +433,44 @@ impl CommandPalette {
         Self::default()
     }
 
-    /// Whether the palette is visible.
+    /// Whether the palette is open.
     pub fn is_open(&self) -> bool {
         self.open
+    }
+
+    /// Whether the palette still paints while its exit fade runs.
+    pub fn is_visible(&self) -> bool {
+        self.open || self.closing
+    }
+
+    /// Whether the palette is fading out and ignores input.
+    pub fn is_closing(&self) -> bool {
+        self.closing
     }
 
     /// Opens the palette with an empty query.
     pub fn open(&mut self) {
         self.open = true;
+        self.closing = false;
         self.query.clear();
         self.selected = 0;
         self.search_error = false;
     }
 
-    /// Closes the palette.
+    /// Closes the palette; a palette that was not open stays closed.
     pub fn close(&mut self) {
+        if self.open {
+            self.open = false;
+            self.closing = true;
+        }
+    }
+
+    /// Ends the close fade and drops the query.
+    pub fn finish_close(&mut self) {
         self.open = false;
+        self.closing = false;
+        self.query.clear();
+        self.selected = 0;
     }
 
     /// Search text typed by the user.
@@ -615,107 +685,349 @@ fn palette_quick_action_results(
     .collect()
 }
 
+fn palette_record_match(query: &str, number: &str, name: &str, extra: &str) -> Option<u32> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return Some(0);
+    }
+    let number = number.to_lowercase();
+    let name = name.to_lowercase();
+    let extra = extra.to_lowercase();
+    // Exact numbers win, then names that start with the query, then every partial hit.
+    if !number.is_empty() && number == query {
+        return Some(100);
+    }
+    if name.starts_with(&query) {
+        return Some(80);
+    }
+    if !number.is_empty() && number.starts_with(&query) {
+        return Some(75);
+    }
+    if name.split_whitespace().any(|word| word.starts_with(&query)) {
+        return Some(65);
+    }
+    if !number.is_empty() && number.contains(&query) {
+        return Some(50);
+    }
+    if name.contains(&query) {
+        return Some(40);
+    }
+    if extra.contains(&query) {
+        return Some(20);
+    }
+    None
+}
+
+fn join_detail(parts: &[&str]) -> String {
+    parts
+        .iter()
+        .filter(|part| !part.trim().is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 fn palette_record_results(
     store: &Store,
     texts: &UiTexts,
     icons: &IconGrid,
     query: &str,
 ) -> socdof_core::CoreResult<Vec<PaletteItem>> {
-    let query = query.trim();
-    // The reference searches its records from two characters on (`CommandPaletteModal.tsx`): one
-    // letter matched nearly every contact and buried the apps under the record rows.
-    if query.chars().count() < 2 {
-        return Ok(Vec::new());
-    }
-    let contact_chrome = crate::chrome::app_chrome("contacts");
-    let product_chrome = crate::chrome::app_chrome("products");
-    let invoice_chrome = crate::chrome::app_chrome("invoices");
+    let query = query.trim().to_lowercase();
+    let empty = query.is_empty();
+    let limit = if empty { 1 } else { 4 };
+    let can_contacts = icons.label_of(AppId::new("contacts")).is_some();
+    let can_invoices = icons.label_of(AppId::new("invoices")).is_some();
+    let can_products = icons.label_of(AppId::new("products")).is_some();
+    let can_fleet = icons.label_of(AppId::new("fleet")).is_some();
+    let can_projects = icons.label_of(AppId::new("projects")).is_some();
+    let mut hits: Vec<(u32, u8, String, PaletteItem)> = Vec::new();
 
-    let contacts_app = AppId::new("contacts");
-    let products_app = AppId::new("products");
-    let invoices_app = AppId::new("invoices");
-    let can_search_contacts = icons.label_of(contacts_app).is_some();
-    let can_search_products = icons.label_of(products_app).is_some();
-    let can_search_invoices = icons.label_of(invoices_app).is_some();
-    let contacts = if can_search_contacts {
-        store.search_contacts(query)?
-    } else {
-        Vec::new()
-    };
-    let contact_ids: Vec<_> = contacts.iter().map(|contact| contact.id).collect();
-    let mut results = Vec::new();
-    for contact in contacts.into_iter().take(5) {
-        let detail = contact
-            .company_name
-            .as_deref()
-            .or(contact.email.as_deref())
-            .or(contact.city.as_deref())
-            .unwrap_or_default();
-        results.push(PaletteItem {
-            label: contact.display_name(),
-            detail: detail.to_string(),
-            action: ShellAction::OpenApp(AppId::new("contacts")),
-            icon: Icon::Users,
-            tint: Some(crate::chrome::tint(contact_chrome)),
-            badge: None,
-        });
-    }
-
-    if can_search_products {
-        for product in store.search_products(query)?.into_iter().take(5) {
-            results.push(PaletteItem {
-                label: product.name,
-                detail: if product.sku.trim().is_empty() {
-                    String::new()
+    if can_contacts {
+        let chrome = crate::chrome::app_chrome("contacts");
+        let mut matches = Vec::new();
+        for contact in store.list_contacts()? {
+            let label = contact.display_name();
+            let company = contact.company_name.clone().unwrap_or_default();
+            let email = contact.email.clone().unwrap_or_default();
+            let city = contact.city.clone().unwrap_or_default();
+            let phone = contact.phone.clone().unwrap_or_default();
+            let extra = format!("{company} {email} {phone} {city}");
+            if let Some(score) = palette_record_match(&query, "", &label, &extra) {
+                let detail = if !company.trim().is_empty() && company != label {
+                    company
+                } else if !email.trim().is_empty() {
+                    email
                 } else {
-                    format!("SKU: {}", product.sku)
-                },
-                action: ShellAction::OpenApp(products_app),
-                icon: Icon::Package,
-                tint: Some(crate::chrome::tint(product_chrome)),
-                badge: None,
-            });
-        }
-    }
-
-    if can_search_invoices {
-        let mut invoices = store.search_invoices(query)?;
-        if !contact_ids.is_empty() {
-            for invoice in store.list_invoices()? {
-                if contact_ids.contains(&invoice.contact_id)
-                    && !invoices.iter().any(|match_| match_.id == invoice.id)
-                {
-                    invoices.push(invoice);
-                }
+                    city
+                };
+                matches.push((
+                    score,
+                    PaletteItem {
+                        label,
+                        detail,
+                        action: ShellAction::OpenRecord(PaletteRecord::new(
+                            PaletteRecordKind::Contact,
+                            contact.id,
+                        )),
+                        icon: Icon::Users,
+                        tint: Some(crate::chrome::tint(chrome)),
+                        badge: Some(texts.get("palette_type_contact").to_string()),
+                    },
+                ));
             }
         }
-        for invoice in invoices.into_iter().take(5) {
+        matches.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| a.1.label.to_lowercase().cmp(&b.1.label.to_lowercase()))
+        });
+        for (score, item) in matches.into_iter().take(limit) {
+            hits.push((score, 0, item.label.clone(), item));
+        }
+    }
+
+    if can_invoices {
+        let chrome = crate::chrome::app_chrome("invoices");
+        let contacts: Vec<_> = if can_contacts {
+            store.list_contacts()?
+        } else {
+            Vec::new()
+        };
+        let mut matches = Vec::new();
+        for invoice in store.list_invoices()? {
             let contact_name = store
                 .invoice_recipient(&invoice)?
                 .map(|contact| contact.display_name())
+                .or_else(|| {
+                    contacts
+                        .iter()
+                        .find(|contact| contact.id == invoice.contact_id)
+                        .map(|contact| contact.display_name())
+                })
                 .unwrap_or_default();
+            let status = texts.get(crate::invoices::status_key(invoice.status));
             let amount = invoice.total_gross().to_decimal_string();
-            let detail = if contact_name.is_empty() {
-                amount
-            } else {
-                format!("{contact_name} · {amount}")
-            };
-            results.push(PaletteItem {
-                label: invoice.number,
-                detail,
-                action: ShellAction::OpenApp(invoices_app),
-                icon: Icon::Receipt,
-                tint: Some(crate::chrome::tint(invoice_chrome)),
-                badge: Some(
-                    texts
-                        .get(crate::invoices::status_key(invoice.status))
-                        .to_string(),
-                ),
-            });
+            let lines = invoice
+                .lines
+                .iter()
+                .map(|line| line.description.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let note = invoice.note.as_deref().unwrap_or_default();
+            let extra = format!("{note} {lines} {status}");
+            if let Some(score) =
+                palette_record_match(&query, &invoice.number, &contact_name, &extra)
+            {
+                let detail = join_detail(&[&contact_name, &amount, status]);
+                matches.push((
+                    score,
+                    PaletteItem {
+                        label: invoice.number.clone(),
+                        detail,
+                        action: ShellAction::OpenRecord(PaletteRecord::new(
+                            PaletteRecordKind::Invoice,
+                            invoice.id,
+                        )),
+                        icon: Icon::Receipt,
+                        tint: Some(crate::chrome::tint(chrome)),
+                        badge: Some(texts.get("palette_type_invoice").to_string()),
+                    },
+                ));
+            }
+        }
+        matches.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| a.1.label.to_lowercase().cmp(&b.1.label.to_lowercase()))
+        });
+        for (score, item) in matches.into_iter().take(limit) {
+            hits.push((score, 1, item.label.clone(), item));
         }
     }
 
-    Ok(results)
+    if can_invoices {
+        let chrome = crate::chrome::app_chrome("invoices");
+        let contacts = store.list_contacts()?;
+        let mut matches = Vec::new();
+        for offer in store.list_offers()? {
+            let recipient = contacts
+                .iter()
+                .find(|contact| contact.id == offer.contact_id)
+                .map(|contact| contact.display_name())
+                .unwrap_or_default();
+            let status = texts.get(crate::invoices::offer_status_key(offer.status));
+            let amount = offer.total_gross().to_decimal_string();
+            let subject = offer.subject.clone().unwrap_or_default();
+            let note = offer.note.as_deref().unwrap_or_default();
+            let extra = format!("{subject} {note} {status}");
+            let name = if subject.trim().is_empty() {
+                recipient.clone()
+            } else {
+                subject.clone()
+            };
+            if let Some(score) = palette_record_match(
+                &query,
+                &offer.number,
+                &name,
+                &format!("{recipient} {extra}"),
+            ) {
+                let detail = join_detail(&[&recipient, &amount, status]);
+                matches.push((
+                    score,
+                    PaletteItem {
+                        label: offer.number.clone(),
+                        detail,
+                        action: ShellAction::OpenRecord(PaletteRecord::new(
+                            PaletteRecordKind::Offer,
+                            offer.id,
+                        )),
+                        icon: Icon::FileText,
+                        tint: Some(crate::chrome::tint(chrome)),
+                        badge: Some(texts.get("palette_type_offer").to_string()),
+                    },
+                ));
+            }
+        }
+        matches.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| a.1.label.to_lowercase().cmp(&b.1.label.to_lowercase()))
+        });
+        for (score, item) in matches.into_iter().take(limit) {
+            hits.push((score, 2, item.label.clone(), item));
+        }
+    }
+
+    if can_products {
+        let chrome = crate::chrome::app_chrome("products");
+        let stock_label = texts.get("palette_stock");
+        let mut matches = Vec::new();
+        for product in store.list_products()? {
+            let barcode = product.barcode.as_deref().unwrap_or_default();
+            let description = product.description.as_deref().unwrap_or_default();
+            let extra = format!("{barcode} {} {description}", product.category);
+            if let Some(score) = palette_record_match(&query, &product.sku, &product.name, &extra) {
+                let stock = format!("{stock_label}: {} {}", product.stock, product.unit);
+                let detail = join_detail(&[&product.sku, &stock]);
+                matches.push((
+                    score,
+                    PaletteItem {
+                        label: product.name.clone(),
+                        detail,
+                        action: ShellAction::OpenRecord(PaletteRecord::new(
+                            PaletteRecordKind::Product,
+                            product.id,
+                        )),
+                        icon: Icon::Package,
+                        tint: Some(crate::chrome::tint(chrome)),
+                        badge: Some(texts.get("palette_type_product").to_string()),
+                    },
+                ));
+            }
+        }
+        matches.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| a.1.label.to_lowercase().cmp(&b.1.label.to_lowercase()))
+        });
+        for (score, item) in matches.into_iter().take(limit) {
+            hits.push((score, 3, item.label.clone(), item));
+        }
+    }
+
+    if can_fleet {
+        let chrome = crate::chrome::app_chrome("fleet");
+        let mut matches = Vec::new();
+        for trip in store.fleet_trips()? {
+            let route = format!(
+                "{} → {}",
+                trip.start_location.trim(),
+                trip.end_location.trim()
+            );
+            let label = if trip.reason.trim().is_empty() {
+                route.clone()
+            } else {
+                trip.reason.clone()
+            };
+            let extra = format!(
+                "{} {} {} {} {}",
+                trip.driver, trip.customer_name, route, trip.date, trip.notes
+            );
+            let number = trip.vehicle_plate.clone();
+            if let Some(score) = palette_record_match(&query, &number, &label, &extra) {
+                let km = format!("{} km", trip.distance_km);
+                let detail = join_detail(&[&trip.date, &trip.vehicle_plate, &km]);
+                matches.push((
+                    score,
+                    PaletteItem {
+                        label,
+                        detail,
+                        action: ShellAction::OpenRecord(PaletteRecord::new(
+                            PaletteRecordKind::Trip,
+                            trip.id,
+                        )),
+                        icon: Icon::Car,
+                        tint: Some(crate::chrome::tint(chrome)),
+                        badge: Some(texts.get("palette_type_trip").to_string()),
+                    },
+                ));
+            }
+        }
+        matches.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| a.1.label.to_lowercase().cmp(&b.1.label.to_lowercase()))
+        });
+        for (score, item) in matches.into_iter().take(limit) {
+            hits.push((score, 4, item.label.clone(), item));
+        }
+    }
+
+    if can_projects {
+        let chrome = crate::chrome::app_chrome("projects");
+        let mut matches = Vec::new();
+        for project in store.projects()? {
+            let budget =
+                socdof_core::money::Money::from_cents(project.budget_cents).to_decimal_string();
+            let extra = format!(
+                "{} {} {} {} {}",
+                project.client_name,
+                project.description,
+                project.status,
+                project.category,
+                project.deadline
+            );
+            if let Some(score) = palette_record_match(&query, &project.code, &project.title, &extra)
+            {
+                let detail = join_detail(&[&project.code, &project.client_name, &budget]);
+                matches.push((
+                    score,
+                    PaletteItem {
+                        label: project.title.clone(),
+                        detail,
+                        action: ShellAction::OpenRecord(PaletteRecord::new(
+                            PaletteRecordKind::Project,
+                            project.id,
+                        )),
+                        icon: Icon::Folder,
+                        tint: Some(crate::chrome::tint(chrome)),
+                        badge: Some(texts.get("palette_type_project").to_string()),
+                    },
+                ));
+            }
+        }
+        matches.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| a.1.label.to_lowercase().cmp(&b.1.label.to_lowercase()))
+        });
+        for (score, item) in matches.into_iter().take(limit) {
+            hits.push((score, 5, item.label.clone(), item));
+        }
+    }
+
+    hits.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.2.to_lowercase().cmp(&b.2.to_lowercase()))
+    });
+    let cap = if empty { 6 } else { 20 };
+    Ok(hits.into_iter().take(cap).map(|hit| hit.3).collect())
 }
 
 /// Scores a label against a query: prefix beats substring, substring beats subsequence.
@@ -1351,6 +1663,17 @@ impl ShellState {
 }
 
 /// Focus key of an overlay, so switching overlays re-seats the focus.
+/// Asks the next frame of any host to open the command palette (title-bar search button).
+pub fn request_palette(ctx: &Context) {
+    ctx.data_mut(|data| data.insert_temp(Id::new("socdof-palette-request"), true));
+}
+
+/// Takes a pending palette request, if the search button was activated.
+pub fn take_palette_request(ctx: &Context) -> bool {
+    ctx.data_mut(|data| data.remove_temp::<bool>(Id::new("socdof-palette-request")))
+        .unwrap_or(false)
+}
+
 fn overlay_key(name: &str) -> Id {
     Id::new(("socdof-shell-overlay", name))
 }
@@ -2355,6 +2678,12 @@ fn palette_empty_state(ui: &mut Ui, theme: &Theme, texts: &UiTexts, query: &str)
             .size(FONT_SMALL)
             .color(theme.palette.text_muted),
         );
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(texts.get("palette_no_results_hint"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
     });
     ui.add_space(24.0);
 }
@@ -2409,21 +2738,68 @@ pub fn command_palette(
     icons: &IconGrid,
     store: &Store,
 ) -> Option<ShellAction> {
-    if !state.is_open() {
+    if !state.is_visible() {
         return None;
     }
-    if focus.escape() {
-        state.close();
-        end_overlay(focus);
-        return None;
+    let appear_id = Id::new("socdof-palette-appear");
+    let exit_id = Id::new("socdof-palette-exit");
+    let mut closing = false;
+    let progress;
+    if state.is_open() {
+        crate::motion::clear_exit(ctx, exit_id);
+        let appear = crate::motion::appear(ctx, appear_id, crate::motion::DURATION_BASE);
+        if focus.escape() {
+            if crate::motion::reduced(ctx) {
+                crate::motion::clear_exit(ctx, exit_id);
+                crate::motion::forget_appear(ctx, appear_id);
+                state.finish_close();
+                end_overlay(focus);
+                return None;
+            }
+            let from = appear;
+            state.close();
+            crate::motion::begin_exit(ctx, exit_id, from);
+            closing = true;
+            progress = from;
+        } else {
+            progress = appear;
+        }
+    } else {
+        // The global Escape handler closed the model; paint the exit fade before cleaning up.
+        if crate::motion::reduced(ctx) {
+            crate::motion::clear_exit(ctx, exit_id);
+            crate::motion::forget_appear(ctx, appear_id);
+            state.finish_close();
+            end_overlay(focus);
+            return None;
+        }
+        if !crate::motion::is_exiting(ctx, exit_id) {
+            crate::motion::begin_exit(ctx, exit_id, 1.0);
+        }
+        match crate::motion::exit_remaining(ctx, exit_id) {
+            Some(remaining) if remaining > 0.0 => {
+                closing = true;
+                progress = remaining;
+            }
+            _ => {
+                crate::motion::clear_exit(ctx, exit_id);
+                crate::motion::forget_appear(ctx, appear_id);
+                state.finish_close();
+                end_overlay(focus);
+                return None;
+            }
+        }
     }
+    let interactive = !closing && state.is_open();
     let key = overlay_key("palette");
     begin_overlay(focus, key, Id::new("socdof-palette"));
     let mut chosen = None;
+    let top = PALETTE_TOP + (1.0 - progress) * 8.0;
     let panel = egui::Area::new(key.with("panel"))
         .order(egui::Order::Foreground)
-        .anchor(Align2::CENTER_TOP, Vec2::new(0.0, PALETTE_TOP))
+        .anchor(Align2::CENTER_TOP, Vec2::new(0.0, top))
         .show(ctx, |ui| {
+            ui.set_opacity(progress);
             egui::Frame::none()
                 .fill(theme.palette.surface)
                 .stroke(Stroke::new(1.0_f32, theme.palette.border))
@@ -2438,7 +2814,7 @@ pub fn command_palette(
                     start_rule(ui, theme);
                     let query = state.query().trim().to_lowercase();
                     // Apps first, like the reference list; the shell commands and the create actions
-                    // follow, and records only join from two characters on. Each block carries the
+                    // follow, and records join from the first character on. Each block carries the
                     // heading of the reference list (`SOCDOF Module`, `Schnellaktionen`, records).
                     let mut apps = palette_app_results(&query, texts, icons);
                     let mut actions = palette_quick_action_results(&query, texts, icons);
@@ -2450,10 +2826,9 @@ pub fn command_palette(
                             actions.push(item);
                         }
                     }
-                    let mut sections: Vec<(&'static str, Vec<PaletteItem>)> = vec![
-                        ("palette_group_apps", apps),
-                        ("palette_group_actions", actions),
-                    ];
+                    // Data hits come first: an exact number or name prefix must be the top row,
+                    // above fuzzy app and action matches.
+                    let mut sections: Vec<(&'static str, Vec<PaletteItem>)> = Vec::new();
                     match palette_record_results(store, texts, icons, &query) {
                         Ok(records) => {
                             state.search_error = false;
@@ -2461,6 +2836,8 @@ pub fn command_palette(
                         }
                         Err(_) => state.search_error = true,
                     }
+                    sections.push(("palette_group_apps", apps));
+                    sections.push(("palette_group_actions", actions));
                     // One flat list for the keyboard selection, with the index of every heading.
                     let mut items = Vec::new();
                     let mut headings = Vec::new();
@@ -2479,12 +2856,18 @@ pub fn command_palette(
                         );
                     }
                     ui.add_space(6.0);
-                    let (down, up) = ui.input(|input| {
-                        (
-                            input.key_pressed(Key::ArrowDown),
-                            input.key_pressed(Key::ArrowUp),
-                        )
-                    });
+                    let (down, up, page_down, page_up) = if interactive {
+                        ui.input(|input| {
+                            (
+                                input.key_pressed(Key::ArrowDown),
+                                input.key_pressed(Key::ArrowUp),
+                                input.key_pressed(Key::PageDown),
+                                input.key_pressed(Key::PageUp),
+                            )
+                        })
+                    } else {
+                        (false, false, false, false)
+                    };
                     let mut navigated = false;
                     if !items.is_empty() {
                         if down {
@@ -2493,6 +2876,14 @@ pub fn command_palette(
                         }
                         if up {
                             state.move_selection(-1, items.len());
+                            navigated = true;
+                        }
+                        if page_down {
+                            state.move_selection(5, items.len());
+                            navigated = true;
+                        }
+                        if page_up {
+                            state.move_selection(-5, items.len());
                             navigated = true;
                         }
                     }
@@ -2532,22 +2923,38 @@ pub fn command_palette(
                                     item,
                                     position == selected,
                                     &query,
-                                ) {
+                                ) && interactive
+                                {
                                     chosen = Some(item.action);
                                 }
                             }
                         });
-                    if ui.input(|input| input.key_pressed(Key::Enter)) && chosen.is_none() {
+                    if interactive
+                        && ui.input(|input| input.key_pressed(Key::Enter))
+                        && chosen.is_none()
+                    {
                         chosen = items.get(selected).map(|item| item.action);
                     }
                     palette_footer(ui, theme, texts);
                 });
         });
     focus.collecting(false);
-    if state.is_open() && pointer_clicked_outside(ctx, panel.response.rect) {
+    let outside = interactive && pointer_clicked_outside(ctx, panel.response.rect);
+    if outside {
+        if crate::motion::reduced(ctx) {
+            crate::motion::clear_exit(ctx, exit_id);
+            crate::motion::forget_appear(ctx, appear_id);
+            state.finish_close();
+            end_overlay(focus);
+            return None;
+        }
         state.close();
+        crate::motion::begin_exit(ctx, exit_id, progress);
     }
-    if chosen.is_some() || !state.is_open() {
+    if chosen.is_some() {
+        crate::motion::clear_exit(ctx, exit_id);
+        crate::motion::forget_appear(ctx, appear_id);
+        state.finish_close();
         end_overlay(focus);
     }
     chosen
@@ -2558,6 +2965,7 @@ fn command_icon(action: ShellAction) -> Icon {
     match action {
         ShellAction::OpenStudio | ShellAction::OpenLayout => Icon::Settings,
         ShellAction::OpenApp(_) => Icon::Folder,
+        ShellAction::OpenRecord(_) => Icon::Search,
         ShellAction::QuickAction(_) => Icon::Plus,
         ShellAction::ToggleTheme => Icon::Sun,
         ShellAction::NextWallpaper => Icon::Refresh,
@@ -2975,16 +3383,299 @@ mod tests {
         let texts = UiTexts::embedded(Language::En).expect("catalogue");
         let results =
             palette_record_results(&store, &texts, &icons, "acme").expect("search records");
-        // Records only join from two characters on, like the reference spotlight.
-        assert!(palette_record_results(&store, &texts, &icons, "a")
+        assert!(results.iter().any(|result| result.label == "Acme"
+            && result.action
+                == ShellAction::OpenRecord(PaletteRecord::new(
+                    PaletteRecordKind::Contact,
+                    contact.id,
+                ))));
+        assert!(results.iter().any(|result| result.label == "Acme Widget"
+            && result.action
+                == ShellAction::OpenRecord(PaletteRecord::new(
+                    PaletteRecordKind::Product,
+                    product.id,
+                ))
+            && result
+                .badge
+                .as_deref()
+                .is_some_and(|badge| !badge.is_empty())));
+        assert!(results.iter().any(|result| result.label == "INV-2026-001"
+            && result.action
+                == ShellAction::OpenRecord(PaletteRecord::new(
+                    PaletteRecordKind::Invoice,
+                    invoice.id,
+                ))));
+
+        // A single character already filters, and the empty state suggests records.
+        assert!(!palette_record_results(&store, &texts, &icons, "a")
             .expect("one letter")
             .is_empty());
-        assert!(results.iter().any(|result| result.label == "Acme"
-            && result.action == ShellAction::OpenApp(AppId::new("contacts"))));
-        assert!(results.iter().any(|result| result.label == "Acme Widget"
-            && result.action == ShellAction::OpenApp(AppId::new("products"))));
-        assert!(results.iter().any(|result| result.label == "INV-2026-001"
-            && result.action == ShellAction::OpenApp(AppId::new("invoices"))));
+        let suggestions =
+            palette_record_results(&store, &texts, &icons, "").expect("empty query suggestions");
+        assert!(!suggestions.is_empty());
+        assert!(suggestions
+            .iter()
+            .all(|result| matches!(result.action, ShellAction::OpenRecord(_))));
+        assert!(palette_record_results(&store, &texts, &icons, "zzzz")
+            .expect("no hit")
+            .is_empty());
+    }
+
+    #[test]
+    fn palette_searches_offers_trips_and_projects_with_relevance() {
+        let store = Store::open_in_memory().expect("store");
+        let mut contact = Contact::new(ContactKind::Company, 1_000);
+        contact.name = Some("Acme Kunde".to_string());
+        store.insert_contact(&contact).expect("insert contact");
+
+        let mut product = Product::new("Acme Widget", 1_000);
+        product.sku = "ACME-42".to_string();
+        product.stock = 17;
+        product.unit = "Stk".to_string();
+        store.insert_product(&product).expect("insert product");
+
+        let offer = socdof_core::domain::offer::Offer {
+            id: uuid::Uuid::new_v4(),
+            number: "ANG/2026/0007".to_string(),
+            contact_id: contact.id,
+            status: socdof_core::domain::offer::OfferStatus::Draft,
+            issued_at: 1_000,
+            valid_until: 2_000,
+            currency_symbol: "€".to_string(),
+            subject: Some("Acme Beratung".to_string()),
+            note: None,
+            converted_invoice_id: None,
+            converted_invoice_number: None,
+            lines: Vec::new(),
+        };
+        store.insert_offer(&offer).expect("insert offer");
+
+        let vehicle = socdof_core::domain::fleet::FleetVehicle {
+            id: uuid::Uuid::new_v4(),
+            license_plate: "AC-123".to_string(),
+            make: "VW".to_string(),
+            model: "Bus".to_string(),
+            vehicle_type: "van".to_string(),
+            fuel_type: "diesel".to_string(),
+            vin: String::new(),
+            current_odometer: 1_000,
+            assigned_driver: "Max".to_string(),
+            contact_id: None,
+            year: Some(2024),
+            next_inspection_due: String::new(),
+            notes: String::new(),
+            status: "active".to_string(),
+            created_at: 1_000,
+        };
+        store.insert_fleet_vehicle(&vehicle).expect("vehicle");
+        let trip = socdof_core::domain::fleet::FleetTrip {
+            id: uuid::Uuid::new_v4(),
+            vehicle_id: vehicle.id,
+            vehicle_plate: "AC-123".to_string(),
+            driver: "Max".to_string(),
+            date: "2026-12-01".to_string(),
+            start_time: "08:00".to_string(),
+            end_time: "09:00".to_string(),
+            start_location: "Büro".to_string(),
+            end_location: "Acme Kunde".to_string(),
+            purpose: "business".to_string(),
+            reason: "Acme Tour".to_string(),
+            customer_name: "Acme Kunde".to_string(),
+            contact_id: None,
+            start_km: 1_000,
+            end_km: 1_025,
+            distance_km: 25,
+            notes: String::new(),
+            created_at: 1_000,
+        };
+        store.insert_fleet_trip(&trip).expect("trip");
+        let project = socdof_core::domain::project::Project {
+            id: uuid::Uuid::new_v4(),
+            title: "Acme Projekt".to_string(),
+            code: "PRJ-2026-01".to_string(),
+            description: "Beratung".to_string(),
+            contact_id: Some(contact.id),
+            client_name: "Acme Kunde".to_string(),
+            category: "client_work".to_string(),
+            status: "active".to_string(),
+            priority: "medium".to_string(),
+            budget_cents: 50_000,
+            hourly_rate_cents: 9_000,
+            start_date: String::new(),
+            deadline: String::new(),
+            color: "#336699".to_string(),
+            created_at: 1_000,
+            updated_at: 1_000,
+        };
+        store.insert_project(&project).expect("project");
+
+        let texts = UiTexts::embedded(Language::En).expect("catalogue");
+        let icons = IconGrid::new(vec![
+            DesktopIcon::new(AppId::new("contacts"), "Contacts", Icon::Users),
+            DesktopIcon::new(AppId::new("products"), "Products", Icon::Package),
+            DesktopIcon::new(AppId::new("invoices"), "Invoices", Icon::Receipt),
+            DesktopIcon::new(AppId::new("fleet"), "Fleet", Icon::Car),
+            DesktopIcon::new(AppId::new("projects"), "Projects", Icon::Folder),
+        ]);
+        let results =
+            palette_record_results(&store, &texts, &icons, "acme").expect("search all modules");
+        for kind in [
+            PaletteRecordKind::Contact,
+            PaletteRecordKind::Offer,
+            PaletteRecordKind::Product,
+            PaletteRecordKind::Trip,
+            PaletteRecordKind::Project,
+        ] {
+            assert!(
+                results.iter().any(|result| matches!(
+                    result.action,
+                    ShellAction::OpenRecord(PaletteRecord { kind: found, .. }) if found == kind
+                )),
+                "missing kind {kind:?}"
+            );
+        }
+        let offer_hit = results
+            .iter()
+            .find(|result| result.label == "ANG/2026/0007")
+            .expect("offer hit");
+        assert_eq!(
+            offer_hit.action,
+            ShellAction::OpenRecord(PaletteRecord::new(PaletteRecordKind::Offer, offer.id))
+        );
+        assert!(offer_hit.detail.contains("Acme Kunde"));
+        let product_hit = results
+            .iter()
+            .find(|result| result.label == "Acme Widget")
+            .expect("product hit");
+        assert!(product_hit.detail.contains("17"));
+        let trip_hit = results
+            .iter()
+            .find(|result| result.label == "Acme Tour")
+            .expect("trip hit");
+        assert!(trip_hit.detail.contains("2026-12-01"));
+        let project_hit = results
+            .iter()
+            .find(|result| result.label == "Acme Projekt")
+            .expect("project hit");
+        assert_eq!(
+            project_hit.action,
+            ShellAction::OpenRecord(PaletteRecord::new(PaletteRecordKind::Project, project.id))
+        );
+    }
+
+    #[test]
+    fn palette_ranks_exact_number_before_name_prefix_before_substring() {
+        let store = Store::open_in_memory().expect("store");
+        let mut exact_contact = Contact::new(ContactKind::Company, 1_000);
+        exact_contact.name = Some("Kunde".to_string());
+        store.insert_contact(&exact_contact).expect("contact");
+        let invoice = Invoice {
+            id: uuid::Uuid::new_v4(),
+            number: "TREFFER".to_string(),
+            contact_id: exact_contact.id,
+            status: InvoiceStatus::Draft,
+            issued_at: 1_000,
+            due_at: 2_000,
+            currency_symbol: "€".to_string(),
+            note: None,
+            tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
+            channel: Default::default(),
+            lines: vec![InvoiceLine {
+                description: "Beratung".to_string(),
+                quantity_milli: 1_000,
+                unit_price: Money::from_cents(10_000),
+                tax_rate_bp: 1_900,
+                discount_bp: 0,
+                product_id: None,
+            }],
+        };
+        store.insert_invoice(&invoice).expect("invoice");
+        let mut prefix = Contact::new(ContactKind::Person, 1_000);
+        prefix.name = Some("Treffer Kunde".to_string());
+        store.insert_contact(&prefix).expect("prefix contact");
+        let mut substring = Contact::new(ContactKind::Person, 1_000);
+        substring.name = Some("Mein Treffer".to_string());
+        store.insert_contact(&substring).expect("substring contact");
+
+        let texts = UiTexts::embedded(Language::En).expect("catalogue");
+        let icons = IconGrid::new(vec![
+            DesktopIcon::new(AppId::new("contacts"), "Contacts", Icon::Users),
+            DesktopIcon::new(AppId::new("invoices"), "Invoices", Icon::Receipt),
+        ]);
+        let results =
+            palette_record_results(&store, &texts, &icons, "treffer").expect("ranked results");
+        let labels: Vec<&str> = results.iter().map(|result| result.label.as_str()).collect();
+        let exact = labels
+            .iter()
+            .position(|label| *label == "TREFFER")
+            .expect("exact number");
+        let prefix = labels
+            .iter()
+            .position(|label| *label == "Treffer Kunde")
+            .expect("name prefix");
+        let substring = labels
+            .iter()
+            .position(|label| *label == "Mein Treffer")
+            .expect("substring");
+        assert!(exact < prefix, "{labels:?}");
+        assert!(prefix < substring, "{labels:?}");
+    }
+
+    #[test]
+    fn palette_keyboard_navigation_opens_the_selected_record() {
+        let store = Store::open_in_memory().expect("store");
+        let mut contact = Contact::new(ContactKind::Company, 1_000);
+        contact.name = Some("Kunde 42".to_string());
+        store.insert_contact(&contact).expect("contact");
+        let mut product = Product::new("Widget 42", 1_000);
+        product.sku = "SKU-42".to_string();
+        store.insert_product(&product).expect("product");
+        let texts = UiTexts::embedded(Language::En).expect("catalogue");
+        let icons = IconGrid::new(vec![
+            DesktopIcon::new(AppId::new("contacts"), "Contacts", Icon::Users),
+            DesktopIcon::new(AppId::new("products"), "Products", Icon::Package),
+        ]);
+        let ctx = crate::theme::headless_context();
+        let theme = Theme::new(Appearance::Light, "indigo");
+        let mut focus = FocusState::default();
+        let mut palette = CommandPalette::new();
+        palette.open();
+        palette.set_query("42");
+        let key = |key: Key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0))),
+            time: Some(1.0),
+            events: vec![key(Key::ArrowDown), key(Key::Enter)],
+            ..Default::default()
+        };
+        let mut chosen = None;
+        let _ = ctx.run(input, |ctx| {
+            focus.begin_frame(ctx);
+            theme.apply(ctx);
+            chosen = command_palette(
+                ctx,
+                &theme,
+                &texts,
+                &mut focus,
+                &mut palette,
+                &icons,
+                &store,
+            );
+            focus.finish_frame();
+        });
+        assert_eq!(
+            chosen.expect("keyboard opened the second hit"),
+            ShellAction::OpenRecord(PaletteRecord::new(PaletteRecordKind::Product, product.id))
+        );
+        assert!(!palette.is_open());
     }
 
     #[test]

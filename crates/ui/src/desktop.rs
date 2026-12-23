@@ -1978,6 +1978,8 @@ pub struct DesktopOutcome {
     pub open_app: Option<AppId>,
     /// Create workflow selected in the command palette.
     pub quick_action: Option<PaletteQuickAction>,
+    /// Record selected in the command palette.
+    pub open_record: Option<crate::shell::PaletteRecord>,
     /// Open the Studio drawer.
     pub open_studio: bool,
     /// Tab the Studio drawer opens on; `None` keeps the current tab.
@@ -3606,7 +3608,18 @@ fn desktop_impl(
         }
     }
 
-    if ctx.input(|input| input.modifiers.command && input.key_pressed(Key::K)) {
+    if crate::shell::take_palette_request(ctx) {
+        shell.open_palette();
+    }
+    let palette_shortcut = ctx.input(|input| {
+        let modifier = if cfg!(target_os = "macos") {
+            input.modifiers.command
+        } else {
+            input.modifiers.ctrl || input.modifiers.command
+        };
+        modifier && input.key_pressed(Key::K)
+    });
+    if palette_shortcut {
         shell.open_palette();
     }
 
@@ -3826,6 +3839,22 @@ fn desktop_impl(
                 ) {
                     minimize = true;
                 }
+                right -= step;
+                let search_rect = Rect::from_center_size(
+                    Pos2::new(right - control * 0.5, bar.center().y),
+                    Vec2::splat(control),
+                );
+                if chrome_button(
+                    ui,
+                    theme,
+                    focus,
+                    Id::new(("socdof-window-search", app.as_str())),
+                    search_rect,
+                    Icon::Search,
+                    texts.get("titlebar_search"),
+                ) {
+                    crate::shell::request_palette(ctx);
+                }
 
                 if !maximized {
                     let grip = Rect::from_min_max(frame.max - Vec2::splat(RESIZE_GRIP), frame.max);
@@ -3883,7 +3912,7 @@ fn desktop_impl(
 
     if shell.onboarding.is_open() {
         onboarding(ctx, theme, texts, focus, &mut shell.onboarding);
-    } else if shell.palette.is_open() {
+    } else if shell.palette.is_visible() {
         crate::parity::record("palette", shell.palette.query(), screen);
         if let Some(action) =
             command_palette(ctx, theme, texts, focus, &mut shell.palette, icons, store)
@@ -4751,6 +4780,13 @@ fn apply_action(
             shell.close_overlays();
             activate_app(icons, windows, app, area, now);
             outcome.open_app = Some(app);
+        }
+        ShellAction::OpenRecord(record) => {
+            let app = record.app();
+            shell.close_overlays();
+            activate_app(icons, windows, app, area, now);
+            outcome.open_app = Some(app);
+            outcome.open_record = Some(record);
         }
         ShellAction::QuickAction(action) => {
             let app = action.app();

@@ -1086,6 +1086,18 @@
 - [x] 12 neue Texte in de/en/fr/es (Katalog 3.942), drei neue UI-Tests (613 gesamt)
 - [x] Browser-Belege hell/dunkel `r172-*` inklusive Vorher/Nachher des blockierten Dialogs und `r172-browser-proof.md`; Handprüfung Schritt 14 in `docs/fuer-strudelgame-offen.md`
 
+## Runde 175 — Globale Befehlspalette mit Datensuche und Datensatzsprung (2026-12-23)
+
+- [x] Erreichbar überall: `Strg+K` (Windows/Linux) und `Cmd+K` (macOS) in Desktop, Modulansichten und Web, dazu sichtbarer Suchknopf in der Modultitelbar (`chrome::app_title_bar`) und in der Fenstertitelbar des Desktops; Escape schließt
+- [x] Datensuche über sechs Module: Kontakte, Rechnungen, Angebote, Artikel/Lager, Fahrten und Projekte mit Typ-Chip, Name/Nummer und Zusatzinfo (Betrag, Datum, Bestand, Kennzeichen usw.)
+- [x] Relevanzsortierung: exakte Nummer vor Namensanfang vor Teiltreffer; leere Eingabe zeigt Vorschläge, keine Treffer zeigt Hinweis mit Vorschlag
+- [x] Tastaturbedienung: Pfeiltasten hoch/runter (plus Bild hoch/runter), Enter öffnet, Escape schließt, Fokus bleibt in der Palette; Enter springt direkt zum Datensatz (Kontakt, Rechnung, Angebot, Artikel, Fahrt, Projekt) statt nur ins Modul
+- [x] Ein-/Ausblenden mit Bewegungs-Set (`appear`/`begin_exit`/`exit_remaining`, 0,18 s, Fade und 8 px Versatz), Reduced Motion zeigt sofort den Endzustand; bestehender Dialog-Schließzustand und Scrim-Schutz bleiben unverändert
+- [x] Texte in de/en/fr/es (9 neue Keys, Katalog 3.952)
+- [x] Tests: Relevanzsortierung, Suche über alle sechs Typen, Vorschläge/leere Zustände, Tastaturnavigation mit Öffnen eines Treffers, Datensatzsprung in alle sechs Module (4 neue Tests, 629 gesamt; bestehende Palette-Tests angepasst)
+- [x] Belege hell/dunkel `r175-*` (Palette mit Treffern, Tastaturauswahl, leerer Zustand, Sprung in einen Datensatz) und `r175-browser-proof.md`
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App/Web wasm `-D warnings`, `cargo test -p socdof-ui --lib`, `trunk build --release`
+
 ## Runde 174 — Schließzustand für Dialoge und Picker, animierte Toasts (2026-12-23)
 
 - [x] Generischer Schließzustand in `crates/ui/src/motion.rs`: `begin_exit`/`exit_remaining`/`clear_exit`/`is_exiting`, Dialog-Helfer `begin_dialog_close`/`dialog_exit_remaining`/`forget_dialog_exit`, Pending-Bestätigung `mark_dialog_confirm`/`take_dialog_confirm`/`cancel_dialog_close`

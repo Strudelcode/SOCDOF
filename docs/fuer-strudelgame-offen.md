@@ -198,6 +198,8 @@ Ablauf mit Fade aus. Mit **Bewegung reduzieren** (Einstellungen, System oder
 Reduce-Motion-Vergleich), der Toast-Stapel mit `r174-toasts-*` aus dem Vorschau-Renderer der
 Komponentengalerie; die Sichtprüfung am echten Fenster bleibt offen.
 
+Zum Schluss prüfe Runde 175 am echten Fenster: Drücke auf dem Desktop, in einer geöffneten Modulansicht und im Web **Strg+K** (Windows/Linux) bzw. **Cmd+K** (macOS) — die Befehlspalette muss erscheinen; ebenso über den Suchknopf links neben den Fensterknöpfen in der Kopfleiste. Tippe `ANG/2026/0001` bzw. einen Kundennamen und prüfe, dass Treffer Typ-Chip und Zusatzinfo zeigen, die exakte Nummer oben steht, die Pfeiltasten die Auswahl bewegen und **Enter** direkt den Datensatz öffnet (Kontakt, Rechnung, Angebot, Artikel, Fahrt, Projekt), nicht nur das Modul. Eine Eingabe ohne Treffer muss den Hinweis mit Vorschlag zeigen, eine leere Eingabe Vorschläge; **Escape** schließt, der Fokus bleibt in der Palette. Mit **Bewegung reduzieren** müssen Palette und Schließen sofort erscheinen bzw. verschwinden. Im Browser sind diese Schritte mit `r175-palette-hits-*`, `r175-palette-keyboard-*`, `r175-palette-empty-*` und `r175-record-jump-*` hell und dunkel belegt; die Sichtprüfung am echten Fenster bleibt offen.
+
 ## 5. Nach dem 1. Januar 2027: CI wieder laufen lassen
 
 Bis dahin sind die Commits mit `[skip ci]` gepusht, damit GitHub keine Actions startet.
