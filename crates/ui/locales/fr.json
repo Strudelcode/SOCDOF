@@ -3928,5 +3928,17 @@
   "offers_remove": "Supprimer",
   "offers_subject": "Objet",
   "offers_note": "Note",
-  "offers_draft_hint": "Les devis restent modifiables tant qu'ils ne sont pas convertis en facture."
+  "offers_draft_hint": "Les devis restent modifiables tant qu'ils ne sont pas convertis en facture.",
+  "offers_document_title": "Offre",
+  "offers_number_label": "Numéro d'offre",
+  "offers_date_label": "Date de l'offre",
+  "offers_preview": "Aperçu",
+  "offers_preview_title": "Aperçu de l'offre",
+  "offers_preview_hint": "L'aperçu correspond au PDF ; la boîte d'impression du navigateur est remplacée par le fichier PDF.",
+  "offers_preview_path": "Fichier cible",
+  "offers_preview_save": "Enregistrer le PDF",
+  "offers_preview_saved": "PDF enregistré :",
+  "offers_preview_error_path": "Veuillez saisir un nom de fichier.",
+  "offers_preview_error_save": "Le PDF n'a pas pu être enregistré",
+  "offers_preview_error_recipient": "L'offre n'a pas de destinataire."
 }

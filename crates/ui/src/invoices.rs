@@ -94,6 +94,17 @@ pub struct OfferConvert {
     pub error: Option<&'static str>,
 }
 
+/// State of the offer preview and print dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfferPreview {
+    /// Offer shown in the preview.
+    pub offer_id: Uuid,
+    /// Target file of the PDF print.
+    pub path: String,
+    /// Message shown inside the dialog.
+    pub notice: Option<String>,
+}
+
 /// View currently shown by the invoices screen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum InvoicesView {
@@ -783,6 +794,8 @@ pub struct InvoicesState {
     pub offer_editor: Option<OfferEditor>,
     /// Open foreground conversion dialog.
     pub offer_convert: Option<OfferConvert>,
+    /// Open foreground preview and print dialog of an offer.
+    pub offer_preview: Option<OfferPreview>,
     /// Invoice number of the last successful conversion, shown in the success badge.
     pub converted_invoice_number: Option<String>,
     /// Customer labels by contact id, rebuilt on every refresh so the list needs no scan.
@@ -856,6 +869,7 @@ impl Default for InvoicesState {
             offer_filter: None,
             offer_editor: None,
             offer_convert: None,
+            offer_preview: None,
             converted_invoice_number: None,
             contact_labels: std::collections::HashMap::new(),
             selected: None,
@@ -1055,6 +1069,26 @@ impl InvoicesState {
                             .contains(&query))
             })
             .collect()
+    }
+
+    /// Opens the preview and print dialog of an offer.
+    pub fn open_offer_preview(&mut self, offer: &Offer) {
+        let safe: String = offer
+            .number
+            .chars()
+            .map(|ch| {
+                if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                    ch
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        self.offer_preview = Some(OfferPreview {
+            offer_id: offer.id,
+            path: format!("Angebot-{safe}.pdf"),
+            notice: None,
+        });
     }
 
     /// Opens the foreground editor for a new offer with the next offer number.
@@ -1839,7 +1873,9 @@ pub fn invoices_window(
     store: &Store,
     now: i64,
 ) {
-    let offer_dialog_open = state.offer_editor.is_some() || state.offer_convert.is_some();
+    let offer_dialog_open = state.offer_editor.is_some()
+        || state.offer_convert.is_some()
+        || state.offer_preview.is_some();
     if active
         && !state.confirm_delete
         && !state.templates.open
@@ -1904,6 +1940,7 @@ pub fn invoices_window(
 
     offer_editor_dialog(ctx, theme, texts, focus, state, store, now);
     offer_convert_dialog(ctx, theme, texts, focus, state, store, now);
+    offer_preview_dialog(ctx, theme, texts, focus, state, store);
 
     let mut open = state.confirm_delete;
     let mut confirm = false;
@@ -2558,6 +2595,7 @@ fn offers_list_view(
 
     let mut edit: Option<Offer> = None;
     let mut convert: Option<Offer> = None;
+    let mut preview: Option<Offer> = None;
     card(ui, theme, |ui| {
         offers_heading(ui, theme, texts, visible.len());
         ui.add_space(6.0);
@@ -2616,9 +2654,9 @@ fn offers_list_view(
                     ui.label(RichText::new(subject).size(FONT_SMALL));
                 }
             }
-            if offer.status == OfferStatus::Draft {
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                if offer.status == OfferStatus::Draft {
                     let edit_button = button(
                         ui,
                         theme,
@@ -2649,8 +2687,23 @@ fn offers_list_view(
                     if convert_button.activated {
                         convert = Some(offer.clone());
                     }
-                });
-            }
+                }
+                let preview_button = button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("offers_preview"),
+                    ButtonVariant::Secondary,
+                );
+                crate::parity::record(
+                    "offer-action",
+                    &format!("preview-{}", offer.number),
+                    preview_button.response.rect,
+                );
+                if preview_button.activated {
+                    preview = Some(offer.clone());
+                }
+            });
             ui.add_space(8.0);
             ui.separator();
         }
@@ -2660,6 +2713,9 @@ fn offers_list_view(
     }
     if let Some(offer) = convert {
         state.open_convert(&offer);
+    }
+    if let Some(offer) = preview {
+        state.open_offer_preview(&offer);
     }
 }
 
@@ -3113,6 +3169,347 @@ fn offer_convert_dialog(
         if let Some(dialog) = state.offer_convert.as_mut() {
             dialog.error = Some("offers_error_convert");
         }
+    }
+}
+
+/// Foreground preview and print dialog of an offer.
+///
+/// Shows the document as it is printed: company letterhead, frozen recipient snapshot, offer
+/// number, date and validity, positions, totals and note. The PDF button writes the same values
+/// through [`crate::offer_print::offer_pdf`]. Escape closes the dialog.
+fn offer_preview_dialog(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut InvoicesState,
+    store: &Store,
+) {
+    let Some(preview) = state.offer_preview.clone() else {
+        return;
+    };
+    let Some(offer) = state
+        .offers
+        .iter()
+        .find(|offer| offer.id == preview.offer_id)
+        .cloned()
+    else {
+        state.offer_preview = None;
+        return;
+    };
+    let recipient = state.offer_recipient_for(&offer).cloned();
+    let company = store.company_profile().unwrap_or_default();
+    let mut open = true;
+    let mut save = false;
+    let mut close = false;
+    let still_open = crate::components::modal_foreground(
+        ctx,
+        theme,
+        &mut open,
+        texts.get("offers_preview_title"),
+        720.0,
+        |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(360.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    offer_preview_document(ui, theme, texts, &offer, recipient.as_ref(), &company);
+                });
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(texts.get("offers_preview_hint"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            ui.add_space(6.0);
+            if let Some(current) = state.offer_preview.as_mut() {
+                text_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut current.path,
+                    texts.get("offers_preview_path"),
+                    "Angebot.pdf",
+                    None,
+                );
+            }
+            if let Some(note) = state
+                .offer_preview
+                .as_ref()
+                .and_then(|current| current.notice.clone())
+            {
+                ui.add_space(6.0);
+                ui.label(RichText::new(note).size(FONT_SMALL));
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let save_button = button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("offers_preview_save"),
+                    ButtonVariant::Primary,
+                );
+                crate::parity::record("offer-action", "preview-save", save_button.response.rect);
+                if save_button.activated {
+                    save = true;
+                }
+                let close_button = button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("invoices_close"),
+                    ButtonVariant::Secondary,
+                );
+                crate::parity::record("offer-action", "preview-close", close_button.response.rect);
+                if close_button.activated {
+                    close = true;
+                }
+            });
+            close
+        },
+    );
+    let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+    if !still_open || close || escape {
+        state.offer_preview = None;
+        return;
+    }
+    if save {
+        if let Some(current) = state.offer_preview.as_mut() {
+            let mut path = current.path.trim().to_string();
+            if path.is_empty() {
+                current.notice = Some(texts.get("offers_preview_error_path").to_string());
+            } else {
+                if !path.to_ascii_lowercase().ends_with(".pdf") {
+                    path.push_str(".pdf");
+                }
+                current.path = path.clone();
+                match recipient.as_ref() {
+                    Some(contact) => match crate::file_save::save_document(
+                        &path,
+                        &crate::offer_print::offer_pdf(texts, &company, &offer, contact),
+                    ) {
+                        Ok(saved) => {
+                            current.notice =
+                                Some(format!("{} {saved}", texts.get("offers_preview_saved")));
+                        }
+                        Err(error) => {
+                            current.notice = Some(format!(
+                                "{}: {error}",
+                                texts.get("offers_preview_error_save")
+                            ));
+                        }
+                    },
+                    None => {
+                        current.notice =
+                            Some(texts.get("offers_preview_error_recipient").to_string());
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Document card of the offer preview.
+fn offer_preview_document(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    offer: &Offer,
+    recipient: Option<&Contact>,
+    company: &socdof_core::domain::settings::CompanyProfile,
+) {
+    ui.label(RichText::new(company.name.trim()).size(16.0).strong());
+    let address = [company.street.trim(), company.zip_city.trim()]
+        .into_iter()
+        .filter(|value| !value.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    if !address.is_empty() {
+        ui.label(
+            RichText::new(address)
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+    }
+    ui.add_space(6.0);
+    ui.separator();
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.label(
+                RichText::new(texts.get("offers_document_title"))
+                    .size(FONT_TITLE)
+                    .strong(),
+            );
+            ui.label(RichText::new(&offer.number).strong());
+        });
+        ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
+            badge(
+                ui,
+                theme,
+                texts.get(offer_status_key(offer.status)),
+                offer_status_tone(offer.status),
+            );
+            if let Some(number) = &offer.converted_invoice_number {
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(format!("{} {number}", texts.get("offers_invoice_ref")))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                });
+            }
+        });
+    });
+    ui.add_space(4.0);
+    ui.label(
+        RichText::new(format!(
+            "{}: {}",
+            texts.get("offers_number_label"),
+            offer.number
+        ))
+        .size(FONT_SMALL)
+        .color(theme.palette.text_muted),
+    );
+    ui.label(
+        RichText::new(format!(
+            "{}: {}",
+            texts.get("offers_date_label"),
+            format_date(offer.issued_at)
+        ))
+        .size(FONT_SMALL)
+        .color(theme.palette.text_muted),
+    );
+    ui.label(
+        RichText::new(format!(
+            "{}: {}",
+            texts.get("offers_valid_until"),
+            format_date(offer.valid_until)
+        ))
+        .size(FONT_SMALL)
+        .strong(),
+    );
+    ui.add_space(8.0);
+    ui.separator();
+    ui.add_space(6.0);
+    ui.label(
+        RichText::new(texts.get("offers_recipient"))
+            .size(FONT_SMALL)
+            .color(theme.palette.text_muted),
+    );
+    match recipient {
+        Some(contact) => {
+            for (index, line) in crate::offer_print::recipient_lines(contact)
+                .iter()
+                .enumerate()
+            {
+                if index == 0 {
+                    ui.label(RichText::new(line).strong());
+                } else {
+                    ui.label(RichText::new(line).size(FONT_SMALL));
+                }
+            }
+            if let Some(tax_id) = contact
+                .tax_id
+                .as_deref()
+                .filter(|value| !value.trim().is_empty())
+            {
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {}",
+                        texts.get("invoices_contact_tax_id"),
+                        tax_id.trim()
+                    ))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+                );
+            }
+        }
+        None => {
+            ui.label(
+                RichText::new(texts.get("offers_preview_error_recipient"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.warning),
+            );
+        }
+    }
+    if let Some(subject) = offer
+        .subject
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+    {
+        ui.add_space(8.0);
+        ui.label(RichText::new(subject.trim()).strong());
+    }
+    ui.add_space(8.0);
+    ui.separator();
+    ui.add_space(4.0);
+    ui.label(
+        RichText::new(texts.get("offers_lines_title"))
+            .size(FONT_SMALL)
+            .color(theme.palette.text_muted),
+    );
+    if offer.lines.is_empty() {
+        ui.label(
+            RichText::new(texts.get("invoices_lines_empty"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+    }
+    for line in &offer.lines {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(line.description.trim()).strong());
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                ui.label(RichText::new(money(&offer.currency_symbol, line.gross())).strong());
+                ui.label(
+                    RichText::new(format!("{} %", percent_text(line.tax_rate_bp)))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "{} × {}",
+                        milli_text(line.quantity_milli),
+                        money(&offer.currency_symbol, line.unit_price)
+                    ))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+                );
+            });
+        });
+    }
+    ui.add_space(6.0);
+    ui.separator();
+    for (key, amount) in [
+        ("invoices_total_net", offer.total_net()),
+        ("invoices_total_tax", offer.total_tax()),
+    ] {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(texts.get(key))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                ui.label(money(&offer.currency_symbol, amount));
+            });
+        });
+    }
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(texts.get("invoices_total_gross")).strong());
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            ui.label(RichText::new(money(&offer.currency_symbol, offer.total_gross())).strong());
+        });
+    });
+    if let Some(note) = offer
+        .note
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+    {
+        ui.add_space(6.0);
+        ui.separator();
+        ui.label(RichText::new(note.trim()).size(FONT_SMALL));
     }
 }
 
@@ -6177,6 +6574,64 @@ mod tests {
             store.find_offer(empty.id).expect("find").unwrap().status,
             OfferStatus::Draft
         );
+    }
+
+    #[test]
+    fn offer_preview_shows_validity_and_frozen_recipient_and_prints_pdf() {
+        let (store, mut state, texts) = seeded();
+        let mut customer = contact(&store, "Altname GmbH");
+        customer.street = Some("Alte Straße 1".to_string());
+        customer.tax_id = Some("DE123456789".to_string());
+        store.update_contact(&customer).expect("update");
+        let offer = offer_fixture(&store, customer.id, vec![offer_line()]);
+        // The live contact changes after saving; the preview and PDF keep the frozen snapshot.
+        let mut changed = store.find_contact(customer.id).expect("find").unwrap();
+        changed.name = Some("Neuname AG".to_string());
+        changed.street = Some("Neue Straße 9".to_string());
+        store.update_contact(&changed).expect("update again");
+        state.invalidate();
+        state.refresh(&store).expect("refresh");
+        state.document_tab = DocumentTab::Offers;
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("offers_preview")));
+
+        state.open_offer_preview(&offer);
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("offers_preview_title")));
+        assert!(painted.contains("ANG/2026/0001"));
+        assert!(painted.contains(texts.get("offers_number_label")));
+        assert!(painted.contains(texts.get("offers_valid_until")));
+        assert!(painted.contains(&format_date(offer.valid_until)));
+        assert!(painted.contains(texts.get("offers_date_label")));
+        assert!(painted.contains("Altname GmbH"));
+        assert!(painted.contains("Alte Straße 1"));
+        assert!(painted.contains("DE123456789"));
+        assert!(!painted.contains("Neuname AG"));
+        assert!(!painted.contains("Neue Straße 9"));
+        assert!(painted.contains("Beratungspaket"));
+        assert!(painted.contains(texts.get("offers_preview_save")));
+        assert!(painted.contains("Angebot-ANG-2026-0001.pdf"));
+
+        let recipient = state
+            .offer_recipient_for(&offer)
+            .cloned()
+            .expect("snapshot");
+        let company = store.company_profile().unwrap_or_default();
+        let pdf = crate::offer_print::offer_pdf(&texts, &company, &offer, &recipient);
+        let body = String::from_utf8_lossy(&pdf);
+        assert!(body.starts_with("%PDF-1.4"));
+        assert!(body.contains("ANG/2026/0001"));
+        assert!(body.contains("Altname GmbH"));
+        assert!(body.contains("Alte Stra"));
+        assert!(!body.contains("Neuname AG"));
+        assert!(body.contains("Helvetica"));
+
+        // Escape closes the preview and leaves the document list in place.
+        state.offer_preview = None;
+        state.document_tab = DocumentTab::Offers;
+        let painted = render(&mut state, &store);
+        assert!(!painted.contains(texts.get("offers_preview_title")));
+        assert!(painted.contains("ANG/2026/0001"));
     }
 
     #[test]

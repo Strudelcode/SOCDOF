@@ -833,7 +833,11 @@ pub fn modal_foreground(
     }
     let screen = ctx.screen_rect();
     let width = (screen.width() - 48.0).clamp(240.0, max_width.max(240.0));
-    egui::Area::new(Id::new("socdof-modal-foreground-scrim"))
+    // The scrim is unique per dialog and always shown and hidden together with its card.
+    // A shared scrim id let egui's stable layer sort move the scrim above a reopened dialog:
+    // while a dialog was hidden it lost its "on top" mark, sorted before the shared scrim, and
+    // on reopen both kept that order - the scrim then swallowed every pointer click.
+    egui::Area::new(Id::new(("socdof-modal-foreground-scrim", title)))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
@@ -1204,6 +1208,136 @@ mod tests {
         });
         // No button answered, so the prompt stays open for the next frame.
         assert!(open);
+    }
+
+    #[test]
+    fn a_reopened_foreground_dialog_takes_pointer_clicks_again() {
+        use egui::{Event, Pos2, Rect, Vec2};
+        let ctx = crate::theme::headless_context();
+        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+        let mut a_open = true;
+        let mut b_open = false;
+        let mut clicks = 0usize;
+        let mut button = None;
+        let mut time = 1.0_f64;
+        let mut frame = |events: Vec<Event>,
+                         a_open: &mut bool,
+                         b_open: &mut bool,
+                         clicks: &mut usize,
+                         button: &mut Option<Pos2>| {
+            time += 1.0 / 60.0;
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                time: Some(time),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                if *a_open {
+                    let _ = modal_foreground(
+                        ctx,
+                        &theme,
+                        a_open,
+                        "Angebot in Rechnung umwandeln",
+                        560.0,
+                        |ui| {
+                            let response = ui.button("Umwandeln");
+                            *button = Some(response.rect.center());
+                            if response.clicked() {
+                                *clicks += 1;
+                            }
+                            false
+                        },
+                    );
+                }
+                if *b_open {
+                    let _ =
+                        modal_foreground(ctx, &theme, b_open, "Angebot bearbeiten", 760.0, |ui| {
+                            let _ = ui.button("Abbrechen");
+                            false
+                        });
+                }
+            });
+        };
+        for _ in 0..3 {
+            frame(
+                Vec::new(),
+                &mut a_open,
+                &mut b_open,
+                &mut clicks,
+                &mut button,
+            );
+        }
+        a_open = false;
+        for _ in 0..2 {
+            frame(
+                Vec::new(),
+                &mut a_open,
+                &mut b_open,
+                &mut clicks,
+                &mut button,
+            );
+        }
+        b_open = true;
+        for _ in 0..3 {
+            frame(
+                Vec::new(),
+                &mut a_open,
+                &mut b_open,
+                &mut clicks,
+                &mut button,
+            );
+        }
+        b_open = false;
+        for _ in 0..2 {
+            frame(
+                Vec::new(),
+                &mut a_open,
+                &mut b_open,
+                &mut clicks,
+                &mut button,
+            );
+        }
+        a_open = true;
+        for _ in 0..3 {
+            frame(
+                Vec::new(),
+                &mut a_open,
+                &mut b_open,
+                &mut clicks,
+                &mut button,
+            );
+        }
+        let pos = button.expect("the reopened dialog drew its button");
+        let press = |pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(
+            vec![Event::PointerMoved(pos)],
+            &mut a_open,
+            &mut b_open,
+            &mut clicks,
+            &mut button,
+        );
+        frame(
+            vec![Event::PointerMoved(pos), press(true)],
+            &mut a_open,
+            &mut b_open,
+            &mut clicks,
+            &mut button,
+        );
+        frame(
+            vec![press(false)],
+            &mut a_open,
+            &mut b_open,
+            &mut clicks,
+            &mut button,
+        );
+        assert_eq!(clicks, 1, "the reopened dialog must take pointer clicks");
     }
 
     #[test]

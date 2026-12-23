@@ -3928,5 +3928,17 @@
   "offers_remove": "Remove",
   "offers_subject": "Subject",
   "offers_note": "Note",
-  "offers_draft_hint": "Offers can be edited until they are converted to an invoice."
+  "offers_draft_hint": "Offers can be edited until they are converted to an invoice.",
+  "offers_document_title": "Offer",
+  "offers_number_label": "Offer number",
+  "offers_date_label": "Offer date",
+  "offers_preview": "Preview",
+  "offers_preview_title": "Offer preview",
+  "offers_preview_hint": "The preview matches the PDF; the browser print dialog of the template is replaced by the PDF file.",
+  "offers_preview_path": "Target file",
+  "offers_preview_save": "Save PDF",
+  "offers_preview_saved": "PDF saved:",
+  "offers_preview_error_path": "Please enter a file name.",
+  "offers_preview_error_save": "The PDF could not be saved",
+  "offers_preview_error_recipient": "The offer has no recipient."
 }

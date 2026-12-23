@@ -159,6 +159,21 @@ ersetzen.
     (Snapshot). Escape schließt zuerst ein offenes Popup, dann den Dialog. Im Browser sind diese
     Wege mit `r171-*` belegt; die Sichtprüfung am nativen Fenster bleibt offen.
 
+14. **Angebotsvorschau und -druck (Handprüfung am nativen Fenster):** Öffne **Rechnungen** und
+    klicke oben auf **Angebote**. Klicke bei einem Angebot auf **Vorschau**. Erwartung: Der Dialog
+    zeigt Firma, Titel „Angebot“, die Angebotsnummer `ANG/…`, das Angebotsdatum, „Gültig bis“,
+    Status sowie den beim Speichern eingefrorenen Empfänger (ändere danach beim Kontakt Name oder
+    Anschrift und öffne die Vorschau erneut: Der alte Stand bleibt). Scrolle in der Vorschau zu den
+    Positionen, Summen und der Notiz. Klicke auf **PDF speichern** und prüfe die Datei im
+    Zielordner: Nummer, Gültigkeit, Empfänger, Positionen und Summen müssen mit der Vorschau
+    übereinstimmen. Bei leerem Dateinamen, fehlendem Empfänger oder Schreibfehler muss eine klare
+    Meldung im Dialog stehen; Escape schließt die Vorschau. Prüfe außerdem den Ablauf aus Runde 172:
+    Öffne bei einem Angebot ohne Positionen **In Rechnung umwandeln** und schließe den Dialog mit
+    Escape, öffne **Bearbeiten** eines Entwurfs und brich ab, öffne dann **In Rechnung umwandeln**
+    erneut und klicke auf **Umwandeln** — der Dialog muss den Klick annehmen und die Rechnung
+    anlegen. Im Browser sind diese Wege mit `r172-*` belegt (inklusive Vorher/Nachher); der native
+    PDF-Speicherweg und die Sichtprüfung am echten Fenster bleiben offen.
+
 Wenn etwas nicht so aussieht oder sich nicht so anfühlt, mache ein Bildschirmfoto und beschreibe
 den Schritt; ich kann es dann nachstellen.
 

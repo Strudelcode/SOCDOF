@@ -3928,5 +3928,17 @@
   "offers_remove": "Entfernen",
   "offers_subject": "Betreff",
   "offers_note": "Notiz",
-  "offers_draft_hint": "Angebote lassen sich bearbeiten, solange sie nicht in Rechnung übernommen sind."
+  "offers_draft_hint": "Angebote lassen sich bearbeiten, solange sie nicht in Rechnung übernommen sind.",
+  "offers_document_title": "Angebot",
+  "offers_number_label": "Angebotsnummer",
+  "offers_date_label": "Angebotsdatum",
+  "offers_preview": "Vorschau",
+  "offers_preview_title": "Angebotsvorschau",
+  "offers_preview_hint": "Die Vorschau entspricht dem PDF; der Browser-Druckdialog der Vorlage wird durch die PDF-Datei ersetzt.",
+  "offers_preview_path": "Zieldatei",
+  "offers_preview_save": "PDF speichern",
+  "offers_preview_saved": "PDF gespeichert:",
+  "offers_preview_error_path": "Bitte einen Dateinamen angeben.",
+  "offers_preview_error_save": "Das PDF konnte nicht gespeichert werden",
+  "offers_preview_error_recipient": "Dem Angebot fehlt ein Empfänger."
 }

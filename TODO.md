@@ -1077,3 +1077,12 @@
 - [x] Browser-Belege hell/dunkel `r171-*` und `r171-browser-proof.md`; Handprüfung Schritt 13 in `docs/fuer-strudelgame-offen.md`
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy UI/Core/CLI/App und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (610 grün), `trunk build --release`
 
+
+## Runde 172 — Dialog-Layer, Angebotsvorschau und -druck (2026-12-23)
+
+- [x] Dialogfehler in `modal_foreground` reproduziert und behoben: geteilter Scrim mit fester ID lag nach Schließen/Wiederöffnen über der Dialogkarte und fing Mausklicks ab; jetzt eigener Scrim je Dialogtitel, gemeinsam mit der Karte sichtbar
+- [x] Regressionstest `a_reopened_foreground_dialog_takes_pointer_clicks_again` (Dialog öffnen/schließen/öffnen, Pointerklick kommt an; vorher `clicks=0`, nachher `clicks=1`)
+- [x] Angebotsvorschau als Vordergrunddialog je Angebot: Firma, `ANG/…`, Datum, „Gültig bis“, Status/Rechnungsverweis, eingefrorener Empfänger-Snapshot, Positionen, Summen, Notiz; „PDF speichern“ über `offer_print::offer_pdf` und `file_save::save_document`, Fehler für leeren Pfad, Schreiben und fehlenden Empfänger, Escape schließt
+- [x] 12 neue Texte in de/en/fr/es (Katalog 3.942), drei neue UI-Tests (613 gesamt)
+- [x] Browser-Belege hell/dunkel `r172-*` inklusive Vorher/Nachher des blockierten Dialogs und `r172-browser-proof.md`; Handprüfung Schritt 14 in `docs/fuer-strudelgame-offen.md`
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy UI/Core/CLI/App und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (613 grün), `trunk build --release`

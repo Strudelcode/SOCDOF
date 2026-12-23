@@ -3928,5 +3928,17 @@
   "offers_remove": "Eliminar",
   "offers_subject": "Asunto",
   "offers_note": "Nota",
-  "offers_draft_hint": "Los presupuestos se pueden editar mientras no se conviertan en factura."
+  "offers_draft_hint": "Los presupuestos se pueden editar mientras no se conviertan en factura.",
+  "offers_document_title": "Oferta",
+  "offers_number_label": "Número de oferta",
+  "offers_date_label": "Fecha de la oferta",
+  "offers_preview": "Vista previa",
+  "offers_preview_title": "Vista previa de la oferta",
+  "offers_preview_hint": "La vista previa corresponde al PDF; el diálogo de impresión del navegador se sustituye por el archivo PDF.",
+  "offers_preview_path": "Archivo de destino",
+  "offers_preview_save": "Guardar PDF",
+  "offers_preview_saved": "PDF guardado:",
+  "offers_preview_error_path": "Introduce un nombre de archivo.",
+  "offers_preview_error_save": "No se pudo guardar el PDF",
+  "offers_preview_error_recipient": "La oferta no tiene destinatario."
 }

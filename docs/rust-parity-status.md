@@ -20,6 +20,18 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 172 (2026-12-23).** Dialog-Layer behoben und Angebotsvorschau mit Druck ergänzt:
+> `modal_foreground` gab Scrim und Dialogkarte dieselbe ID/Schicht (`Order::Foreground`); nach
+> Schließen und Wiederöffnen sortierte der geteilte Scrim über die Karte und fing Mausklicks ab
+> (Escape ging weiter). Jetzt hat jeder Dialog einen eigenen Scrim je Titel, immer gemeinsam mit der
+> Karte sichtbar, Regressionstest `a_reopened_foreground_dialog_takes_pointer_clicks_again`. Die
+> Angebotsliste hat je Angebot „Vorschau“: Vordergrunddialog mit `ANG/…`, Datum, „Gültig bis“,
+> Status/Rechnungsverweis, eingefrorenem Empfänger-Snapshot, Positionen, Summen und Notiz; „PDF
+> speichern“ schreibt das PDF (`offer_print::offer_pdf`). 12 neue Texte in de/en/fr/es (Katalog
+> 3.942), drei neue Tests (613 UI-Tests). Belege hell/dunkel: `r172-*` inklusive Vorher/Nachher des
+> blockierten Dialogs, `r172-browser-proof.md`; Handprüfung Schritt 14 in
+> `docs/fuer-strudelgame-offen.md`.
+
 > **Runde 171 (2026-12-23).** Angebot → Rechnung: Die Rechnungsliste hat den Knopf „Angebote“ und
 > eine Dokumentenliste mit Angeboten (Nummernkreis `ANG/YYYY/NNNN`, Chips Alle/Entwurf/Übernommen,
 > Suche, Editor). Bei einem Entwurf legt „In Rechnung umwandeln“ atomar eine neue Rechnung mit

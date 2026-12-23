@@ -85,6 +85,7 @@ pub mod invoices;
 pub mod link;
 pub mod migration;
 pub mod motion;
+pub mod offer_print;
 pub mod offscreen;
 pub mod parity;
 pub mod pos;

@@ -3949,6 +3949,18 @@ pub const UI_KEYS: &[&str] = &[
     "offers_subject",
     "offers_note",
     "offers_draft_hint",
+    "offers_document_title",
+    "offers_number_label",
+    "offers_date_label",
+    "offers_preview",
+    "offers_preview_title",
+    "offers_preview_hint",
+    "offers_preview_path",
+    "offers_preview_save",
+    "offers_preview_saved",
+    "offers_preview_error_path",
+    "offers_preview_error_save",
+    "offers_preview_error_recipient",
 ];
 
 /// Legacy store key for the single user-managed language overlay.

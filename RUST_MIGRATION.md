@@ -6501,3 +6501,36 @@ Umwandlungsdialog, neue Rechnung mit Erfolgs-Badge und Angebotsliste mit Status 
 übernommen“. Handprüfung in `docs/fuer-strudelgame-offen.md` um Schritt 13 ergänzt. Offen bleibt
 nur die Sichtprüfung am nativen Fenster.
 
+
+## Runde 172 — Dialog-Layer behoben, Angebotsvorschau und -druck (2026-12-23)
+
+**Dialog-Layer.** `modal_foreground` in `crates/ui/src/components.rs` nutzte für den Scrim eine
+feste ID und dieselbe Schicht `Order::Foreground` wie die Dialogkarte. egui sortiert Schichten stabil
+nach `(order, wants_to_be_on_top)`; ein ausgeblendeter Dialog verliert `wants` und sortiert vor den
+geteilten Scrim, die Reihenfolge bleibt beim Wiederöffnen erhalten. Der Scrim lag danach über der
+Karte und fing Mausklicks ab, Escape funktionierte weiter. Fix: eigener Scrim je Dialogtitel
+(`Id::new(("socdof-modal-foreground-scrim", title))`), immer gemeinsam mit der Karte gezeigt und
+versteckt. Regressionstest `a_reopened_foreground_dialog_takes_pointer_clicks_again` (Dialog A
+öffnen/schließen, Dialog B öffnen/schließen, A wieder öffnen, Pointerklick muss ankommen; vorher
+`clicks=0`, nachher `clicks=1`).
+
+**Angebotsvorschau und -druck.** Es gab keine Angebotsvorschau; sie ist neu. `crates/ui/src/offer_print.rs`
+rendert mit `pdf::writer::Document` ein PDF mit Firma, Empfänger-Snapshot, Titel, `ANG/…`,
+Angebotsdatum, „Gültig bis“, Status/Rechnungsverweis, Positionen, Summen und Notiz. Die
+Angebotsliste hat je Angebot den Knopf „Vorschau“ (`offer-action/preview-<nummer>`), der den
+Vordergrunddialog `offer_preview_dialog` öffnet. „PDF speichern“ schreibt über
+`file_save::save_document`; leere Pfade, Schreibfehler und ein fehlender Empfänger werden gemeldet,
+Escape schließt den Dialog. Der Empfänger kommt aus dem eingefrorenen Snapshot des Angebots.
+
+**Texte.** 12 neue `offers_*`-Keys in de/en/fr/es, Katalog 3.942.
+
+**Tests.** `offer_pdf_contains_number_validity_recipient_and_positions`,
+`offer_preview_shows_validity_and_frozen_recipient_and_prints_pdf`,
+`a_reopened_foreground_dialog_takes_pointer_clicks_again`; `cargo test -p socdof-ui --lib` läuft mit
+613 Tests grün.
+
+**Belege.** `r172-*` hell/dunkel in `docs/artifacts/gui-parity/` und `r172-browser-proof.md`:
+Vorher/Nachher des blockierten Dialogs (Scrim über der Karte, Klick kommt nicht an; nachher Karte
+frei, Klick wandelt in `INV/2026/0001` um), Angebotsliste mit „Vorschau“, Vorschau hell/dunkel und
+Speichern-Hinweis; Browser-Download als PDF geprüft. Handprüfung Schritt 14 in
+`docs/fuer-strudelgame-offen.md`. Offen bleibt nur die Sichtprüfung am nativen Fenster.
