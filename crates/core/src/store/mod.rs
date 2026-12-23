@@ -12,6 +12,7 @@ use crate::domain::contact::Contact;
 use crate::domain::document::Document;
 use crate::domain::fleet::{FleetFuel, FleetTrip, FleetVehicle};
 use crate::domain::invoice::Invoice;
+use crate::domain::offer::Offer;
 use crate::domain::payment::InvoicePayment;
 use crate::domain::permission::{AppModule, PermissionLevel, Role};
 use crate::domain::pos::PosOrder;
@@ -41,6 +42,7 @@ pub mod fleet;
 pub mod invoices;
 pub mod journal;
 pub mod maintenance;
+pub mod offers;
 pub mod permissions;
 pub mod pos_orders;
 pub mod products;
@@ -60,7 +62,7 @@ pub mod users;
 pub mod workspace;
 
 /// Schema version written to `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 32;
+pub const SCHEMA_VERSION: i64 = 33;
 
 const SCHEMA_V10: &str = r#"
 -- Contact persons of a company ("sub-contacts" in the legacy application). They belong to exactly
@@ -835,6 +837,11 @@ impl Store {
             version = 32;
         }
 
+        if version < 33 {
+            self.conn.execute_batch(SCHEMA_V33)?;
+            version = 33;
+        }
+
         self.conn.pragma_update(None, "user_version", version)?;
 
         // The built-in roles exist in every database, including fresh ones, so permission checks
@@ -1384,6 +1391,59 @@ impl Store {
     /// Lists all invoices including their positions.
     pub fn list_invoices(&self) -> CoreResult<Vec<Invoice>> {
         invoices::list(&self.conn)
+    }
+
+    /// Inserts an offer together with its positions inside one transaction.
+    pub fn insert_offer(&self, offer: &Offer) -> CoreResult<()> {
+        offers::insert(&self.conn, offer)
+    }
+
+    /// Next number of the offer series (`ANG/YYYY/NNNN`) without storing anything.
+    pub fn next_offer_number(&self, now: i64) -> CoreResult<String> {
+        offers::next_number(&self.conn, now)
+    }
+
+    /// Stores an offer whose number comes from the offer series, atomically.
+    pub fn insert_offer_numbered<F>(&self, now: i64, build: F) -> CoreResult<Offer>
+    where
+        F: FnOnce(String) -> Offer,
+    {
+        offers::insert_numbered(&self.conn, now, build)
+    }
+
+    /// Replaces a draft offer and its positions; converted offers are rejected.
+    pub fn update_offer(&self, offer: &Offer) -> CoreResult<()> {
+        offers::update(&self.conn, offer)
+    }
+
+    /// Lists all offers including their positions, newest first.
+    pub fn list_offers(&self) -> CoreResult<Vec<Offer>> {
+        offers::list(&self.conn)
+    }
+
+    /// Loads one offer with its positions.
+    pub fn find_offer(&self, id: uuid::Uuid) -> CoreResult<Option<Offer>> {
+        offers::find(&self.conn, id)
+    }
+
+    /// Deletes an offer and its positions.
+    pub fn delete_offer(&self, id: uuid::Uuid) -> CoreResult<()> {
+        offers::delete(&self.conn, id)
+    }
+
+    /// Frozen recipient of an offer, falling back to the live contact for old databases.
+    pub fn offer_recipient(&self, offer: &Offer) -> CoreResult<Option<Contact>> {
+        offers::recipient(&self.conn, offer.id, offer.contact_id)
+    }
+
+    /// Frozen recipients of all offers, keyed by offer id.
+    pub fn offer_recipients(&self) -> CoreResult<std::collections::HashMap<uuid::Uuid, Contact>> {
+        offers::recipients(&self.conn)
+    }
+
+    /// Converts an offer into a new invoice of the invoice number series, atomically.
+    pub fn convert_offer(&self, offer_id: uuid::Uuid, now: i64) -> CoreResult<Invoice> {
+        offers::convert(&self.conn, offer_id, now)
     }
 
     /// Inserts a product.
@@ -2587,6 +2647,51 @@ CREATE TABLE IF NOT EXISTS invoice_recipient_snapshots (
 const SCHEMA_V32: &str = r#"
 ALTER TABLE fleet_vehicles ADD COLUMN contact_id TEXT;
 ALTER TABLE fleet_trips ADD COLUMN contact_id TEXT;
+"#;
+
+/// Schema v33: offers with positions, frozen recipients and their converted invoice reference.
+const SCHEMA_V33: &str = r#"
+CREATE TABLE IF NOT EXISTS offers (
+    id                        TEXT PRIMARY KEY,
+    number                    TEXT NOT NULL UNIQUE,
+    contact_id                TEXT NOT NULL REFERENCES contacts(id) ON DELETE RESTRICT,
+    status                    TEXT NOT NULL DEFAULT 'draft',
+    issued_at                 INTEGER NOT NULL,
+    valid_until               INTEGER NOT NULL,
+    currency_symbol           TEXT NOT NULL DEFAULT '€',
+    subject                   TEXT,
+    note                      TEXT,
+    converted_invoice_id      TEXT,
+    converted_invoice_number  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS offer_lines (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    offer_id         TEXT NOT NULL REFERENCES offers(id) ON DELETE CASCADE,
+    position         INTEGER NOT NULL,
+    description      TEXT NOT NULL,
+    quantity_milli   INTEGER NOT NULL,
+    unit_price_cents INTEGER NOT NULL,
+    tax_rate_bp      INTEGER NOT NULL,
+    discount_bp      INTEGER NOT NULL DEFAULT 0,
+    product_id       TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_offer_lines_offer ON offer_lines(offer_id, position);
+CREATE INDEX IF NOT EXISTS idx_offers_contact ON offers(contact_id);
+
+CREATE TABLE IF NOT EXISTS offer_recipient_snapshots (
+    offer_id     TEXT PRIMARY KEY REFERENCES offers(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL DEFAULT '',
+    company_name TEXT NOT NULL DEFAULT '',
+    street       TEXT NOT NULL DEFAULT '',
+    zip          TEXT NOT NULL DEFAULT '',
+    city         TEXT NOT NULL DEFAULT '',
+    country      TEXT NOT NULL DEFAULT '',
+    email        TEXT NOT NULL DEFAULT '',
+    phone        TEXT NOT NULL DEFAULT '',
+    tax_id       TEXT NOT NULL DEFAULT ''
+);
 "#;
 
 /// Schema v28: planned practice appointments of the therapy appointments tab.

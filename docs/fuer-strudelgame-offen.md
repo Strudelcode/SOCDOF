@@ -145,6 +145,20 @@ ersetzen.
     Fahrtposition muss mit dem alten Satz erscheinen. Im Browser sind diese Wege mit `r170-*`
     belegt; der native Druck/PDF-Weg ist am echten Fenster zu prüfen.
 
+
+13. **Angebot → Rechnung (Handprüfung):** Öffne **Rechnungen** und klicke oben auf **Angebote**.
+    Lege mit **Neues Angebot** einen Entwurf an (Kontakt, Datum, Betreff, mindestens eine Position)
+    und speichere ihn. Klicke in der Liste bei diesem Entwurf auf **In Rechnung umwandeln** und
+    bestätige mit **Umwandeln**. Erwartung: Die neue Rechnung öffnet sich mit Positionen, Mengen,
+    Preisen, Texten und dem Empfänger aus dem Angebot, trägt die nächste Nummer `INV/…` und zeigt
+    oben „Angebot in Rechnung übernommen · INV/…“. Zurück in der Angebotsliste steht beim Angebot
+    das Badge „In Rechnung übernommen“ mit Verweis auf die Rechnungsnummer, und der Knopf
+    „In Rechnung umwandeln“ fehlt. Prüfe außerdem: Ein Angebot ohne Positionen zeigt im Dialog einen
+    Hinweis und keinen Umwandeln-Knopf; ein leeres Angebot lässt sich nicht umwandeln. Ändere
+    danach beim Kontakt Daten und öffne die Rechnung erneut: Der Empfänger bleibt der alte Stand
+    (Snapshot). Escape schließt zuerst ein offenes Popup, dann den Dialog. Im Browser sind diese
+    Wege mit `r171-*` belegt; die Sichtprüfung am nativen Fenster bleibt offen.
+
 Wenn etwas nicht so aussieht oder sich nicht so anfühlt, mache ein Bildschirmfoto und beschreibe
 den Schritt; ich kann es dann nachstellen.
 

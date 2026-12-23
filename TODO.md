@@ -1066,3 +1066,14 @@
 - [x] 15 neue Texte in de/en/fr/es (Katalog 3.894), vier neue bzw. erweiterte Tests (605 UI-Tests)
 - [x] Browser-Belege hell/dunkel `r170-*` und `r170-browser-proof.md`; Handprüfung Schritt 12 in `docs/fuer-strudelgame-offen.md`
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy UI/Core/CLI/App und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (605 grün), `trunk build --release`
+
+## Runde 171 — Angebot → Rechnung (2026-12-23)
+
+- [x] Angebot als eigenes Dokument mit Nummernkreis `ANG/YYYY/NNNN`, Positionen, Texten, Status und Empfänger-Snapshot (Schema v33: `offers`, `offer_lines`, `offer_recipient_snapshots`)
+- [x] „In Rechnung umwandeln“ in der Dokumentenliste legt atomar eine neue Rechnung im Nummernkreis `INV/YYYY/NNNN` mit Positionen, Mengen, Preisen, Texten und eingefrorenem Empfänger-Snapshot an; die Angebotsnummer bleibt
+- [x] Sichtbarer Status „In Rechnung übernommen“ mit Verweis auf die Rechnungsnummer in Liste und neuem Rechnungsdetail; zweites Umwandeln und Angebote ohne Positionen werden abgelehnt, Fehler beim Anlegen der Zielrechnung bleiben im Dialog sichtbar
+- [x] Leerzustände: Angebot ohne Positionen, leere Angebotsliste, bereits umgewandeltes Angebot; Editor und Umwandlungsdialog als Vordergrunddialoge mit Escape (zuerst Popup, dann Dialog) und Rückkehr zu Rechnungen
+- [x] 36 neue Texte in de/en/fr/es (Katalog 3.930), 5 neue UI-Tests (610 gesamt) und 6 neue Core-Tests
+- [x] Browser-Belege hell/dunkel `r171-*` und `r171-browser-proof.md`; Handprüfung Schritt 13 in `docs/fuer-strudelgame-offen.md`
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy UI/Core/CLI/App und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (610 grün), `trunk build --release`
+

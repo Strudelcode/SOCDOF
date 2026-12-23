@@ -17,6 +17,7 @@ pub mod fleet;
 pub mod invoice;
 pub mod label;
 pub mod mail;
+pub mod offer;
 pub mod payment;
 pub mod permission;
 pub mod pos;

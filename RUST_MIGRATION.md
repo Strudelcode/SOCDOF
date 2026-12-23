@@ -6457,3 +6457,47 @@ Rechnungsformular mit neuem Knopf, Fahrtenbuch-Picker hell/dunkel, Fahrt ohne Ko
 Fahrtenbuch, fehlender Kilometersatz und Einstellungen mit Kilometersatz. Handprüfung in
 `docs/fuer-strudelgame-offen.md` um Schritt 12 ergänzt. Offen bleibt der native Druck/PDF-Weg mit
 eingefrorenem Kilometersatz sowie die echte Tastatur am nativen Fenster.
+
+## Runde 171 — Angebot → Rechnung (2026-12-23)
+
+**Angebot.** Schema v33 führt die Tabellen `offers`, `offer_lines` und `offer_recipient_snapshots`
+ein (`SCHEMA_V33`, Migration `version < 33`). Ein Angebot trägt Nummer aus dem Nummernkreis
+`ANG/YYYY/NNNN`, Kontakt, Datum, gültig bis, Betreff, Notiz, Positionen (Beschreibung, Menge,
+Einzelpreis, Rabatt, Steuersatz), Status `Draft` oder `Converted` sowie `converted_invoice_id` und
+`converted_invoice_number`. `domain::offer::validate` prüft die Pflichtfelder, `validate_conversion`
+lehnt Angebote ohne Positionen und bereits umgewandelte Angebote ab.
+
+**Umwandlung.** `Store::convert_offer` läuft in einer Transaktion: Sie vergibt die nächste
+Rechnungsnummer über `invoices::next_number` (`INV/YYYY/NNNN`), baut die Rechnung mit Positionen,
+Mengen, Preisen, Steuersatz, Betreff und Notiz, kopiert den eingefrorenen Empfänger-Snapshot aus
+`offer_recipient_snapshots` in `invoice_recipient_snapshots` und schreibt die Rechnung. Danach wird
+das Angebot auf `Converted` gesetzt und mit Rechnungs-ID und Rechnungsnummer verknüpft. Ein zweiter
+Lauf wird abgelehnt; die Angebotsnummer bleibt am Angebot.
+
+**UI.** Die Rechnungsliste hat den Werkzeugleisten-Knopf „Angebote“; die Dokumentenliste zeigt
+Angebote mit Chips (Alle/Entwurf/Übernommen), Suche, „Neues Angebot“ und „Rechnungen“. Entwürfe
+haben „Bearbeiten“ und „In Rechnung umwandeln“, umgewandelte Zeilen zeigen das Badge „In Rechnung
+übernommen“ und „Rechnung INV/…“ ohne Umwandeln-Knopf. Zwei Vordergrunddialoge auf
+`modal_foreground`: der Angebots-Editor (Kontaktauswahl, Datum, gültig bis, Betreff, Notiz,
+Positionen hinzufügen/entfernen, Speichern/Abbrechen) und der Umwandlungsdialog (Zusammenfassung,
+Empfänger, Summe, nächste Rechnungsnummer, Hinweis bei leerem oder bereits umgewandeltem Angebot,
+Fehleranzeige). Nach der Umwandlung öffnet sich das Rechnungsdetail mit dem Badge „Angebot in
+Rechnung übernommen · INV/…“. Escape schließt zuerst ein offenes Popup, dann den Dialog; auf der
+Angebotsliste wechselt Escape zurück zu den Rechnungen.
+
+**Texte.** 36 neue Keys (`offers_*`) in de/en/fr/es, Katalog 3.930.
+
+**Tests.** Core: drei Domain-Tests und drei Store-Tests für Nummernvergabe, Snapshots, Umwandlung
+und Ablehnung. UI: fünf neue Tests (`offer_document_list_converts_a_draft_into_an_invoice_and_marks_it`,
+`offer_conversion_keeps_the_frozen_recipient_and_rejects_a_second_run`,
+`offer_without_positions_is_rejected_and_empty_list_has_a_hint`,
+`offer_editor_saves_a_draft_and_validates_input`,
+`offer_dialogs_close_on_escape_and_keep_the_list`); `cargo test -p socdof-ui --lib` läuft mit 610
+Tests grün.
+
+**Belege.** `r171-*` hell/dunkel in `docs/artifacts/gui-parity/` und `r171-browser-proof.md`:
+Werkzeugleiste mit „Angebote“, Angebotsliste, leere Liste, Editor, Umwandlungsdialog, leerer
+Umwandlungsdialog, neue Rechnung mit Erfolgs-Badge und Angebotsliste mit Status „In Rechnung
+übernommen“. Handprüfung in `docs/fuer-strudelgame-offen.md` um Schritt 13 ergänzt. Offen bleibt
+nur die Sichtprüfung am nativen Fenster.
+

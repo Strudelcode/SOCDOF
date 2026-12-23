@@ -17,6 +17,7 @@ use socdof_core::domain::contact::{Contact, ContactKind};
 use socdof_core::domain::fattura_import::{self, ImportError, ImportedFattura};
 use socdof_core::domain::fleet::{FleetTrip, FleetVehicle};
 use socdof_core::domain::invoice::{Invoice, InvoiceLine, InvoiceStatus};
+use socdof_core::domain::offer::{Offer, OfferStatus};
 use socdof_core::domain::product::Product;
 use socdof_core::money::Money;
 use socdof_core::store::Store;
@@ -48,6 +49,50 @@ const DUE_DAYS: i64 = 14;
 
 /// Draft contact index that means no recipient is selected.
 pub const NO_CONTACT: usize = usize::MAX;
+
+/// Document kind shown by the list view.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DocumentTab {
+    /// Invoices journal (default).
+    #[default]
+    Invoices,
+    /// Document list of offers.
+    Offers,
+}
+
+/// Editable values of one offer in the foreground editor dialog.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OfferEditor {
+    /// Stored offer being edited; `None` while creating a new one.
+    pub id: Option<Uuid>,
+    /// Offer number from the offer series.
+    pub number: String,
+    /// Index into the loaded contacts.
+    pub contact: usize,
+    /// Offer date in form format (`TT.MM.JJJJ`).
+    pub issued: String,
+    /// Last valid day in form format (`TT.MM.JJJJ`).
+    pub valid_until: String,
+    /// Subject line of the offer.
+    pub subject: String,
+    /// Optional note printed above the totals.
+    pub note: String,
+    /// Positions of the offer.
+    pub lines: Vec<InvoiceLineDraft>,
+    /// Dropdown state of the recipient select.
+    pub contact_popup: PopupState,
+    /// Catalogue key of the validation or storage error.
+    pub error: Option<&'static str>,
+}
+
+/// State of the conversion confirmation dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfferConvert {
+    /// Offer that is about to be converted.
+    pub offer_id: Uuid,
+    /// Catalogue key of the last conversion error.
+    pub error: Option<&'static str>,
+}
 
 /// View currently shown by the invoices screen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -648,6 +693,49 @@ fn suggest_number(invoices: &[Invoice], now: i64) -> String {
     format!("{prefix}{:04}", highest + 1)
 }
 
+/// Next free offer number of the year (`ANG/YYYY/NNNN`), taken from the loaded offers.
+fn suggest_offer_number(offers: &[Offer], now: i64) -> String {
+    let (year, _, _) = date::civil_from_millis(now);
+    let prefix = format!("ANG/{year}/");
+    let highest = offers
+        .iter()
+        .filter_map(|offer| offer.number.strip_prefix(&prefix))
+        .filter_map(|suffix| suffix.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0);
+    format!("{prefix}{:04}", highest + 1)
+}
+
+/// Catalogue key of an offer validation or storage code.
+fn offer_validation_key(code: &str) -> &'static str {
+    match code {
+        "number_required" => "offers_error_number",
+        "line_description_required" => "invoices_error_line_description",
+        "line_quantity_invalid" => "invoices_error_quantity",
+        "line_price_negative" => "invoices_error_price",
+        "line_tax_rate_out_of_range" => "invoices_error_tax",
+        "line_discount_out_of_range" => "invoices_error_discount",
+        "offer_lines_required" => "offers_error_empty",
+        "offer_already_converted" => "offers_error_already",
+        _ => "offers_error_save",
+    }
+}
+
+/// Catalogue key of an offer state badge.
+fn offer_status_key(status: OfferStatus) -> &'static str {
+    match status {
+        OfferStatus::Draft => "offers_status_draft",
+        OfferStatus::Converted => "offers_status_converted",
+    }
+}
+
+fn offer_status_tone(status: OfferStatus) -> Tone {
+    match status {
+        OfferStatus::Draft => Tone::Neutral,
+        OfferStatus::Converted => Tone::Success,
+    }
+}
+
 fn draft_totals(draft: &InvoiceDraft) -> (Money, Money, Money) {
     let mut net = Money::ZERO;
     let mut tax = Money::ZERO;
@@ -683,6 +771,20 @@ pub struct InvoicesState {
     pub currency: String,
     /// Frozen invoice recipients by invoice id, loaded with the list.
     pub invoice_recipients: std::collections::HashMap<Uuid, Contact>,
+    /// Offers loaded with the list, newest first.
+    pub offers: Vec<Offer>,
+    /// Frozen offer recipients by offer id, loaded with the list.
+    pub offer_recipients: std::collections::HashMap<Uuid, Contact>,
+    /// Document kind shown by the list view.
+    pub document_tab: DocumentTab,
+    /// Offer status filter of the document list; `None` shows every status.
+    pub offer_filter: Option<OfferStatus>,
+    /// Open foreground offer editor dialog.
+    pub offer_editor: Option<OfferEditor>,
+    /// Open foreground conversion dialog.
+    pub offer_convert: Option<OfferConvert>,
+    /// Invoice number of the last successful conversion, shown in the success badge.
+    pub converted_invoice_number: Option<String>,
     /// Customer labels by contact id, rebuilt on every refresh so the list needs no scan.
     pub contact_labels: std::collections::HashMap<Uuid, String>,
     /// Selected invoice, shown by the detail view.
@@ -748,6 +850,13 @@ impl Default for InvoicesState {
             km_rate_cents: Some(50),
             currency: "€".to_string(),
             invoice_recipients: std::collections::HashMap::new(),
+            offers: Vec::new(),
+            offer_recipients: std::collections::HashMap::new(),
+            document_tab: DocumentTab::Invoices,
+            offer_filter: None,
+            offer_editor: None,
+            offer_convert: None,
+            converted_invoice_number: None,
             contact_labels: std::collections::HashMap::new(),
             selected: None,
             view: InvoicesView::List,
@@ -816,6 +925,8 @@ impl InvoicesState {
         self.trips = store.fleet_trips()?;
         self.vehicles = store.fleet_vehicles()?;
         self.invoice_recipients = store.invoice_recipients()?;
+        self.offers = store.list_offers()?;
+        self.offer_recipients = store.offer_recipients()?;
         // Same condition as `company.complete_details_*` in the reference: a printed invoice needs
         // a street, a postal town and either a tax id or a bank account.
         let company = store.company_profile()?;
@@ -890,6 +1001,251 @@ impl InvoicesState {
         self.recipient_for(invoice)
             .map(contact_label)
             .unwrap_or_else(|| contact_name(&self.contacts, invoice.contact_id))
+    }
+
+    /// Recipient of an offer as saved: the frozen snapshot first, the live contact as fallback.
+    pub fn offer_recipient_for(&self, offer: &Offer) -> Option<&Contact> {
+        self.offer_recipients.get(&offer.id).or_else(|| {
+            self.contacts
+                .iter()
+                .find(|contact| contact.id == offer.contact_id)
+        })
+    }
+
+    /// Customer label of an offer, taken from its frozen recipient.
+    pub fn offer_recipient_label(&self, offer: &Offer) -> String {
+        self.offer_recipient_for(offer)
+            .map(contact_label)
+            .unwrap_or_else(|| contact_name(&self.contacts, offer.contact_id))
+    }
+
+    /// Number of loaded offers in the given status, printed on its chip.
+    pub fn offer_status_count(&self, status: OfferStatus) -> usize {
+        self.offers
+            .iter()
+            .filter(|offer| offer.status == status)
+            .count()
+    }
+
+    /// Loaded offers passing the status filter and the search text, in store order.
+    pub fn visible_offers(&self) -> Vec<&Offer> {
+        let query = self.query.trim().to_lowercase();
+        self.offers
+            .iter()
+            .filter(|offer| {
+                self.offer_filter
+                    .map_or(true, |status| offer.status == status)
+                    && (query.is_empty()
+                        || offer.number.to_lowercase().contains(&query)
+                        || self
+                            .offer_recipient_label(offer)
+                            .to_lowercase()
+                            .contains(&query)
+                        || offer
+                            .subject
+                            .as_deref()
+                            .unwrap_or_default()
+                            .to_lowercase()
+                            .contains(&query)
+                        || offer
+                            .note
+                            .as_deref()
+                            .unwrap_or_default()
+                            .to_lowercase()
+                            .contains(&query))
+            })
+            .collect()
+    }
+
+    /// Opens the foreground editor for a new offer with the next offer number.
+    pub fn start_new_offer(&mut self, now: i64) {
+        self.offer_editor = Some(OfferEditor {
+            id: None,
+            number: suggest_offer_number(&self.offers, now),
+            contact: 0,
+            issued: iso_day(now),
+            valid_until: iso_day(now + 30 * DAY_MS),
+            subject: String::new(),
+            note: String::new(),
+            lines: vec![InvoiceLineDraft::default()],
+            contact_popup: PopupState::default(),
+            error: None,
+        });
+        self.error = None;
+        self.status = None;
+        self.converted_invoice_number = None;
+    }
+
+    /// Opens the foreground editor for a draft offer. Converted offers are read-only.
+    pub fn start_edit_offer(&mut self, offer: &Offer) {
+        if offer.status == OfferStatus::Converted {
+            return;
+        }
+        self.offer_editor = Some(OfferEditor {
+            id: Some(offer.id),
+            number: offer.number.clone(),
+            contact: self
+                .contacts
+                .iter()
+                .position(|contact| contact.id == offer.contact_id)
+                .unwrap_or(0),
+            issued: iso_day(offer.issued_at),
+            valid_until: iso_day(offer.valid_until),
+            subject: offer.subject.clone().unwrap_or_default(),
+            note: offer.note.clone().unwrap_or_default(),
+            lines: offer
+                .lines
+                .iter()
+                .map(InvoiceLineDraft::from_line)
+                .collect(),
+            contact_popup: PopupState::default(),
+            error: None,
+        });
+        self.error = None;
+        self.status = None;
+        self.converted_invoice_number = None;
+    }
+
+    /// Validates and stores the offer in the editor dialog.
+    pub fn save_offer(&mut self, store: &Store, now: i64) -> socdof_core::CoreResult<()> {
+        let Some(editor) = self.offer_editor.clone() else {
+            return Ok(());
+        };
+        let Some(contact) = self.contacts.get(editor.contact) else {
+            self.set_offer_editor_error("offers_error_contact");
+            return Ok(());
+        };
+        if editor.number.trim().is_empty() {
+            self.set_offer_editor_error("offers_error_number");
+            return Ok(());
+        }
+        let Some(issued_at) = parse_day(&editor.issued) else {
+            self.set_offer_editor_error("offers_error_date");
+            return Ok(());
+        };
+        let Some(valid_until) = parse_day(&editor.valid_until) else {
+            self.set_offer_editor_error("offers_error_date");
+            return Ok(());
+        };
+        if valid_until < issued_at {
+            self.set_offer_editor_error("offers_error_date");
+            return Ok(());
+        }
+        let mut lines = Vec::with_capacity(editor.lines.len());
+        for line in &editor.lines {
+            match line.to_line() {
+                Ok(line) => lines.push(line),
+                Err(key) => {
+                    self.set_offer_editor_error(key);
+                    return Ok(());
+                }
+            }
+        }
+        let base = editor
+            .id
+            .and_then(|id| self.offers.iter().find(|offer| offer.id == id))
+            .cloned();
+        if base
+            .as_ref()
+            .is_some_and(|offer| offer.status == OfferStatus::Converted)
+        {
+            self.set_offer_editor_error("offers_error_already");
+            return Ok(());
+        }
+        let mut offer = base.clone().unwrap_or_else(|| Offer {
+            id: Uuid::new_v4(),
+            number: String::new(),
+            contact_id: contact.id,
+            status: OfferStatus::Draft,
+            issued_at,
+            valid_until,
+            currency_symbol: self.currency.clone(),
+            subject: None,
+            note: None,
+            converted_invoice_id: None,
+            converted_invoice_number: None,
+            lines: Vec::new(),
+        });
+        offer.number = editor.number.trim().to_string();
+        offer.contact_id = contact.id;
+        offer.issued_at = issued_at;
+        offer.valid_until = valid_until;
+        offer.subject = non_empty(&editor.subject);
+        offer.note = non_empty(&editor.note);
+        offer.lines = lines;
+        if let Err(code) = offer.validate() {
+            self.set_offer_editor_error(offer_validation_key(&code));
+            return Ok(());
+        }
+
+        if base.is_some() {
+            store.update_offer(&offer)?;
+        } else {
+            store.insert_offer(&offer)?;
+        }
+        self.offer_editor = None;
+        self.error = None;
+        self.status = Some("offers_saved");
+        self.converted_invoice_number = None;
+        self.reload = true;
+        self.refresh(store)?;
+        let _ = now;
+        Ok(())
+    }
+
+    fn set_offer_editor_error(&mut self, key: &'static str) {
+        if let Some(editor) = self.offer_editor.as_mut() {
+            editor.error = Some(key);
+        }
+    }
+
+    /// Opens the foreground conversion confirmation for an offer.
+    pub fn open_convert(&mut self, offer: &Offer) {
+        self.offer_convert = Some(OfferConvert {
+            offer_id: offer.id,
+            error: None,
+        });
+    }
+
+    /// Converts the offer of the open dialog into a new invoice.
+    ///
+    /// Errors stay inside the dialog: an empty offer, an already converted offer and a failed
+    /// invoice insert each show a clear message, and the dialog keeps its state.
+    pub fn convert_offer(&mut self, store: &Store, now: i64) -> socdof_core::CoreResult<()> {
+        let Some(dialog) = self.offer_convert.clone() else {
+            return Ok(());
+        };
+        match store.convert_offer(dialog.offer_id, now) {
+            Ok(invoice) => {
+                self.offer_convert = None;
+                self.selected = Some(invoice.id);
+                self.view = InvoicesView::Detail;
+                self.document_tab = DocumentTab::Invoices;
+                self.offer_filter = None;
+                self.query.clear();
+                self.status = Some("offers_converted");
+                self.converted_invoice_number = Some(invoice.number.clone());
+                self.error = None;
+                self.reload = true;
+                self.refresh(store)?;
+            }
+            Err(error) => {
+                let key = match &error {
+                    socdof_core::CoreError::Validation(code) => match code.as_str() {
+                        "offer_lines_required" => "offers_error_empty",
+                        "offer_already_converted" => "offers_error_already",
+                        _ => "offers_error_convert",
+                    },
+                    _ => "offers_error_convert",
+                };
+                if let Some(dialog) = self.offer_convert.as_mut() {
+                    dialog.error = Some(key);
+                }
+                self.reload = true;
+                self.refresh(store)?;
+            }
+        }
+        Ok(())
     }
 
     /// Appends a position filled from a catalogue product and keeps its link.
@@ -1402,7 +1758,15 @@ fn screen_header(
 
 fn messages(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &InvoicesState) {
     if let Some(key) = state.status {
-        badge(ui, theme, texts.get(key), Tone::Success);
+        let label = if key == "offers_converted" {
+            match &state.converted_invoice_number {
+                Some(number) => format!("{} · {number}", texts.get(key)),
+                None => texts.get(key).to_string(),
+            }
+        } else {
+            texts.get(key).to_string()
+        };
+        badge(ui, theme, &label, Tone::Success);
     }
     if let Some(key) = state.error {
         badge(ui, theme, texts.get(key), Tone::Danger);
@@ -1475,12 +1839,19 @@ pub fn invoices_window(
     store: &Store,
     now: i64,
 ) {
+    let offer_dialog_open = state.offer_editor.is_some() || state.offer_convert.is_some();
     if active
         && !state.confirm_delete
         && !state.templates.open
+        && !offer_dialog_open
         && ctx.input(|input| input.key_pressed(egui::Key::Escape))
     {
         match state.view {
+            InvoicesView::List if state.document_tab == DocumentTab::Offers => {
+                state.document_tab = DocumentTab::Invoices;
+                state.offer_filter = None;
+                state.query.clear();
+            }
             InvoicesView::List => state.back = true,
             InvoicesView::Detail => state.view = InvoicesView::List,
             InvoicesView::Form
@@ -1530,6 +1901,9 @@ pub fn invoices_window(
     }
 
     invoices_content(ui, theme, texts, focus, state, store, now);
+
+    offer_editor_dialog(ctx, theme, texts, focus, state, store, now);
+    offer_convert_dialog(ctx, theme, texts, focus, state, store, now);
 
     let mut open = state.confirm_delete;
     let mut confirm = false;
@@ -1721,6 +2095,10 @@ fn list_view(
 ) {
     messages(ui, theme, texts, state);
     company_banner(ui, theme, texts, focus, state);
+    if state.document_tab == DocumentTab::Offers {
+        offers_list_view(ui, theme, texts, focus, state, now);
+        return;
+    }
 
     let mut create = false;
     let mut templates = false;
@@ -1803,6 +2181,22 @@ fn list_view(
                     "templates",
                 ) {
                     templates = true;
+                }
+                if toolbar_button(
+                    ui,
+                    theme,
+                    focus,
+                    Icon::FileText,
+                    texts.get("offers_title"),
+                    false,
+                    "offers",
+                ) {
+                    state.document_tab = DocumentTab::Offers;
+                    state.offer_filter = None;
+                    state.query.clear();
+                    state.error = None;
+                    state.status = None;
+                    state.converted_invoice_number = None;
                 }
                 ui.allocate_ui_with_layout(
                     Vec2::new(268.0, 32.0),
@@ -2003,6 +2397,725 @@ fn list_view(
         state.select(id);
     }
 }
+/// Caption of the offer document list (`ANGEBOTE (N EINTRÄGE)`).
+fn offers_heading(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, count: usize) {
+    ui.label(
+        RichText::new(format!(
+            "{} ({count} {})",
+            texts.get("offers_title").to_uppercase(),
+            texts.get("invoices_entries").to_uppercase()
+        ))
+        .size(11.0)
+        .family(crate::theme::semibold())
+        .color(theme.palette.text_muted),
+    );
+}
+
+/// Document list of offers: drafts offer editing and the conversion into an invoice, converted
+/// offers show their status and the invoice number.
+fn offers_list_view(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut InvoicesState,
+    now: i64,
+) {
+    let mut create = false;
+    let mut back = false;
+    crate::chrome::compact_toolbar(ui, theme, |ui| {
+        ui.horizontal(|ui| {
+            egui::Frame::none()
+                .fill(theme.palette.surface_muted)
+                .rounding(Rounding::same(10.0))
+                .inner_margin(egui::Margin::same(3.0))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    let all = state.offers.len();
+                    if status_segment(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("offers_filter_all"),
+                        all,
+                        state.offer_filter.is_none(),
+                    ) {
+                        state.offer_filter = None;
+                    }
+                    for (status, label_key) in [
+                        (OfferStatus::Draft, "offers_filter_draft"),
+                        (OfferStatus::Converted, "offers_filter_converted"),
+                    ] {
+                        if status_segment(
+                            ui,
+                            theme,
+                            focus,
+                            texts.get(label_key),
+                            state.offer_status_count(status),
+                            state.offer_filter == Some(status),
+                        ) {
+                            state.offer_filter = Some(status);
+                        }
+                    }
+                });
+            ui.add_space(8.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if toolbar_button(
+                    ui,
+                    theme,
+                    focus,
+                    Icon::Plus,
+                    texts.get("offers_new"),
+                    true,
+                    "offer-new",
+                ) {
+                    create = true;
+                }
+                if toolbar_button(
+                    ui,
+                    theme,
+                    focus,
+                    Icon::Receipt,
+                    texts.get("invoices_title"),
+                    false,
+                    "offers-invoices",
+                ) {
+                    back = true;
+                }
+                ui.allocate_ui_with_layout(
+                    Vec2::new(268.0, 32.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        search_field_reserved(
+                            ui,
+                            theme,
+                            focus,
+                            &mut state.query,
+                            texts.get("invoices_search"),
+                            0.0,
+                        );
+                    },
+                );
+            });
+        });
+    });
+    if back {
+        state.document_tab = DocumentTab::Invoices;
+        state.offer_filter = None;
+        state.query.clear();
+        return;
+    }
+    if create {
+        state.start_new_offer(now);
+        return;
+    }
+
+    let visible: Vec<Offer> = state.visible_offers().into_iter().cloned().collect();
+    let searching = !state.query.trim().is_empty();
+    let filtering = state.offer_filter.is_some();
+    ui.add_space(12.0);
+    if visible.is_empty() {
+        card(ui, theme, |ui| {
+            offers_heading(ui, theme, texts, 0);
+            ui.add_space(12.0);
+            ui.separator();
+            if searching || filtering {
+                empty_state(
+                    ui,
+                    theme,
+                    texts.get("offers_no_results"),
+                    texts.get("offers_empty_hint"),
+                );
+            } else {
+                ui.add_space(20.0);
+                empty_state(
+                    ui,
+                    theme,
+                    texts.get("offers_empty_title"),
+                    texts.get("offers_empty_hint"),
+                );
+                ui.vertical_centered(|ui| {
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("offers_new"),
+                        ButtonVariant::Primary,
+                    )
+                    .activated
+                    {
+                        create = true;
+                    }
+                });
+                ui.add_space(12.0);
+            }
+        });
+        if create {
+            state.start_new_offer(now);
+        }
+        return;
+    }
+
+    let mut edit: Option<Offer> = None;
+    let mut convert: Option<Offer> = None;
+    card(ui, theme, |ui| {
+        offers_heading(ui, theme, texts, visible.len());
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(texts.get("offers_draft_hint"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+        ui.add_space(8.0);
+        ui.separator();
+        for offer in &visible {
+            let recipient = state.offer_recipient_label(offer);
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if offer.status == OfferStatus::Draft {
+                    if button(ui, theme, focus, &offer.number, ButtonVariant::Ghost).activated {
+                        edit = Some(offer.clone());
+                    }
+                } else {
+                    ui.label(RichText::new(&offer.number).strong());
+                }
+                badge(
+                    ui,
+                    theme,
+                    texts.get(offer_status_key(offer.status)),
+                    offer_status_tone(offer.status),
+                );
+                if offer.status == OfferStatus::Converted {
+                    if let Some(number) = &offer.converted_invoice_number {
+                        ui.label(
+                            RichText::new(format!("{} {number}", texts.get("offers_invoice_ref")))
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                        );
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(money(&offer.currency_symbol, offer.total_gross())).strong(),
+                    );
+                });
+            });
+            ui.label(
+                RichText::new(format!(
+                    "{} · {} · {} {}",
+                    recipient,
+                    format_date(offer.issued_at),
+                    texts.get("offers_valid_until"),
+                    format_date(offer.valid_until)
+                ))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+            );
+            if let Some(subject) = &offer.subject {
+                if !subject.trim().is_empty() {
+                    ui.label(RichText::new(subject).size(FONT_SMALL));
+                }
+            }
+            if offer.status == OfferStatus::Draft {
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    let edit_button = button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("invoices_edit"),
+                        ButtonVariant::Secondary,
+                    );
+                    crate::parity::record(
+                        "offer-action",
+                        &format!("edit-{}", offer.number),
+                        edit_button.response.rect,
+                    );
+                    if edit_button.activated {
+                        edit = Some(offer.clone());
+                    }
+                    let convert_button = button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("offers_convert"),
+                        ButtonVariant::Primary,
+                    );
+                    crate::parity::record(
+                        "offer-action",
+                        &format!("convert-{}", offer.number),
+                        convert_button.response.rect,
+                    );
+                    if convert_button.activated {
+                        convert = Some(offer.clone());
+                    }
+                });
+            }
+            ui.add_space(8.0);
+            ui.separator();
+        }
+    });
+    if let Some(offer) = edit {
+        state.start_edit_offer(&offer);
+    }
+    if let Some(offer) = convert {
+        state.open_convert(&offer);
+    }
+}
+
+/// Foreground editor dialog for a new or draft offer. Escape closes the recipient dropdown first,
+/// then the dialog.
+fn offer_editor_dialog(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut InvoicesState,
+    store: &Store,
+    now: i64,
+) {
+    if state.offer_editor.is_none() {
+        return;
+    }
+    let contacts = state.contacts.clone();
+    let popup_was_open = state
+        .offer_editor
+        .as_ref()
+        .is_some_and(|editor| editor.contact_popup.open.is_some());
+    let editing = state
+        .offer_editor
+        .as_ref()
+        .and_then(|editor| editor.id)
+        .is_some();
+    let title = if editing {
+        texts.get("offers_edit_title")
+    } else {
+        texts.get("offers_new")
+    };
+    let mut open = true;
+    let mut save = false;
+    let mut cancel = false;
+    let mut add_line = false;
+    let mut remove_line: Option<usize> = None;
+    let still_open =
+        crate::components::modal_foreground(ctx, theme, &mut open, title, 760.0, |ui| {
+            let Some(editor) = state.offer_editor.as_mut() else {
+                return true;
+            };
+            ui.label(
+                RichText::new(format!("{} · {}", texts.get("offers_title"), editor.number))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            ui.add_space(4.0);
+            if contacts.is_empty() {
+                empty_state(
+                    ui,
+                    theme,
+                    texts.get("invoices_contact_empty"),
+                    texts.get("invoices_contact_empty_hint"),
+                );
+            } else {
+                let names: Vec<String> = contacts.iter().map(contact_label).collect();
+                let labels: Vec<&str> = names.iter().map(String::as_str).collect();
+                ui.label(
+                    RichText::new(texts.get("offers_recipient"))
+                        .size(FONT_SMALL)
+                        .family(crate::theme::semibold())
+                        .color(theme.palette.text_muted),
+                );
+                let mut selection = editor.contact.min(contacts.len().saturating_sub(1));
+                if select(
+                    ui,
+                    theme,
+                    focus,
+                    &mut editor.contact_popup,
+                    "offer-contact",
+                    &mut selection,
+                    &labels,
+                ) {
+                    editor.contact = selection;
+                }
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let width = (ui.available_width() - 12.0).max(120.0) / 2.0;
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    text_field(
+                        ui,
+                        theme,
+                        focus,
+                        &mut editor.issued,
+                        texts.get("invoices_issued"),
+                        "TT.MM.JJJJ",
+                        None,
+                    );
+                });
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    text_field(
+                        ui,
+                        theme,
+                        focus,
+                        &mut editor.valid_until,
+                        texts.get("offers_valid_until"),
+                        "TT.MM.JJJJ",
+                        None,
+                    );
+                });
+            });
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut editor.subject,
+                texts.get("offers_subject"),
+                "",
+                None,
+            );
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut editor.note,
+                texts.get("offers_note"),
+                "",
+                None,
+            );
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(texts.get("offers_lines_title"))
+                    .family(crate::theme::semibold())
+                    .color(theme.palette.text),
+            );
+            ui.add_space(4.0);
+            if editor.lines.is_empty() {
+                ui.label(
+                    RichText::new(texts.get("offers_convert_empty"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                ui.add_space(4.0);
+            }
+            let row_width = ui.available_width().max(280.0);
+            let gap = ui.spacing().item_spacing.x;
+            let stacked = row_width < 600.0;
+            for (index, line) in editor.lines.iter_mut().enumerate() {
+                if stacked {
+                    ui.horizontal(|ui| {
+                        let width = (row_width - 34.0 - gap).max(100.0);
+                        form_input(
+                            ui,
+                            theme,
+                            &mut line.description,
+                            texts.get("invoices_line_description_hint"),
+                            width,
+                        );
+                        if crate::components::icon_button(
+                            ui,
+                            theme,
+                            focus,
+                            Icon::Trash,
+                            texts.get("offers_remove"),
+                        )
+                        .activated
+                        {
+                            remove_line = Some(index);
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        let width = ((row_width - 3.0 * gap) / 4.0).max(48.0);
+                        form_input(
+                            ui,
+                            theme,
+                            &mut line.quantity,
+                            texts.get("invoices_line_quantity"),
+                            width,
+                        );
+                        form_input(
+                            ui,
+                            theme,
+                            &mut line.unit_price,
+                            texts.get("invoices_line_price"),
+                            width,
+                        );
+                        form_input(
+                            ui,
+                            theme,
+                            &mut line.discount,
+                            texts.get("invoices_col_discount"),
+                            width,
+                        );
+                        form_input(
+                            ui,
+                            theme,
+                            &mut line.tax_rate,
+                            texts.get("invoices_line_tax"),
+                            width,
+                        );
+                    });
+                    ui.add_space(6.0);
+                } else {
+                    let description_width =
+                        (row_width - 72.0 - 72.0 - 64.0 - 72.0 - 34.0 - 5.0 * gap).max(100.0);
+                    ui.horizontal(|ui| {
+                        form_input(
+                            ui,
+                            theme,
+                            &mut line.description,
+                            texts.get("invoices_line_description_hint"),
+                            description_width,
+                        );
+                        form_input(
+                            ui,
+                            theme,
+                            &mut line.quantity,
+                            texts.get("invoices_line_quantity"),
+                            72.0,
+                        );
+                        form_input(
+                            ui,
+                            theme,
+                            &mut line.unit_price,
+                            texts.get("invoices_line_price"),
+                            72.0,
+                        );
+                        form_input(
+                            ui,
+                            theme,
+                            &mut line.discount,
+                            texts.get("invoices_col_discount"),
+                            64.0,
+                        );
+                        form_input(
+                            ui,
+                            theme,
+                            &mut line.tax_rate,
+                            texts.get("invoices_line_tax"),
+                            72.0,
+                        );
+                        if crate::components::icon_button(
+                            ui,
+                            theme,
+                            focus,
+                            Icon::Trash,
+                            texts.get("offers_remove"),
+                        )
+                        .activated
+                        {
+                            remove_line = Some(index);
+                        }
+                    });
+                }
+            }
+            ui.add_space(4.0);
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("offers_line_add"),
+                ButtonVariant::Secondary,
+            )
+            .activated
+            {
+                add_line = true;
+            }
+            if let Some(key) = editor.error {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(texts.get(key))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.danger),
+                );
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let save_button = button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("invoices_save"),
+                    ButtonVariant::Primary,
+                );
+                crate::parity::record("offer-action", "editor-save", save_button.response.rect);
+                if save_button.activated {
+                    save = true;
+                }
+                let cancel_button = button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("invoices_cancel"),
+                    ButtonVariant::Ghost,
+                );
+                crate::parity::record("offer-action", "editor-cancel", cancel_button.response.rect);
+                if cancel_button.activated {
+                    cancel = true;
+                }
+            });
+            cancel
+        });
+    let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+    if !still_open || cancel || (escape && !popup_was_open) {
+        state.offer_editor = None;
+        return;
+    }
+    if let Some(editor) = state.offer_editor.as_mut() {
+        if add_line {
+            editor.lines.push(InvoiceLineDraft::default());
+        }
+        if let Some(index) = remove_line {
+            if index < editor.lines.len() {
+                editor.lines.remove(index);
+            }
+        }
+    }
+    if save && state.save_offer(store, now).is_err() {
+        state.set_offer_editor_error("offers_error_save");
+    }
+}
+
+/// Foreground confirmation dialog of the offer → invoice bridge.
+///
+/// Empty offers and offers that were already converted get a clear message and no confirm
+/// button. A failed conversion keeps the dialog open and reports the error. Escape closes it.
+fn offer_convert_dialog(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut InvoicesState,
+    store: &Store,
+    now: i64,
+) {
+    let Some(dialog) = state.offer_convert.clone() else {
+        return;
+    };
+    let Some(offer) = state
+        .offers
+        .iter()
+        .find(|offer| offer.id == dialog.offer_id)
+        .cloned()
+    else {
+        state.offer_convert = None;
+        return;
+    };
+    let recipient = state.offer_recipient_label(&offer);
+    let next_number = store.next_invoice_number(now).unwrap_or_default();
+    let mut open = true;
+    let mut confirm = false;
+    let mut close = false;
+    let still_open = crate::components::modal_foreground(
+        ctx,
+        theme,
+        &mut open,
+        texts.get("offers_convert_title"),
+        560.0,
+        |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(&offer.number).strong());
+                badge(
+                    ui,
+                    theme,
+                    texts.get(offer_status_key(offer.status)),
+                    offer_status_tone(offer.status),
+                );
+            });
+            ui.label(
+                RichText::new(format!("{}: {recipient}", texts.get("offers_recipient")))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            ui.label(RichText::new(money(&offer.currency_symbol, offer.total_gross())).strong());
+            ui.add_space(6.0);
+            if offer.status == OfferStatus::Converted {
+                let mut message = texts.get("offers_convert_already").to_string();
+                if let Some(number) = &offer.converted_invoice_number {
+                    message.push_str(&format!(" {} {number}", texts.get("offers_invoice_ref")));
+                }
+                ui.label(
+                    RichText::new(message)
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+            } else if offer.lines.is_empty() {
+                empty_state(
+                    ui,
+                    theme,
+                    texts.get("offers_convert_empty"),
+                    texts.get("invoices_lines_empty"),
+                );
+            } else {
+                ui.label(
+                    RichText::new(texts.get("offers_convert_hint"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {next_number}",
+                        texts.get("offers_convert_next")
+                    ))
+                    .size(FONT_SMALL)
+                    .strong(),
+                );
+            }
+            if let Some(key) = dialog.error {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(texts.get(key))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.danger),
+                );
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if offer.status == OfferStatus::Draft && !offer.lines.is_empty() {
+                    let convert_button = button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("offers_convert_confirm"),
+                        ButtonVariant::Primary,
+                    );
+                    crate::parity::record(
+                        "offer-action",
+                        "convert-confirm",
+                        convert_button.response.rect,
+                    );
+                    if convert_button.activated {
+                        confirm = true;
+                    }
+                }
+                let close_button = button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("invoices_close"),
+                    ButtonVariant::Secondary,
+                );
+                crate::parity::record("offer-action", "convert-close", close_button.response.rect);
+                if close_button.activated {
+                    close = true;
+                }
+            });
+            close
+        },
+    );
+    let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+    if !still_open || close || escape {
+        state.offer_convert = None;
+        return;
+    }
+    if confirm && state.convert_offer(store, now).is_err() {
+        if let Some(dialog) = state.offer_convert.as_mut() {
+            dialog.error = Some("offers_error_convert");
+        }
+    }
+}
+
 fn detail_view(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -4897,6 +6010,334 @@ mod tests {
         let painted = render(&mut state, &store);
         assert!(painted.contains("22.12.2026 · Berlin – Potsdam · M-SO 2026"));
         assert!(painted.contains(texts.get("invoices_trip_no_contact_hint")));
+    }
+
+    fn offer_fixture(store: &Store, contact_id: Uuid, lines: Vec<InvoiceLine>) -> Offer {
+        let offer = Offer {
+            id: Uuid::new_v4(),
+            number: "ANG/2026/0001".to_string(),
+            contact_id,
+            status: OfferStatus::Draft,
+            issued_at: SAMPLE_NOW_MS,
+            valid_until: SAMPLE_NOW_MS + 30 * DAY_MS,
+            currency_symbol: "€".to_string(),
+            subject: Some("Beratungspaket".to_string()),
+            note: Some("Gültig 30 Tage".to_string()),
+            converted_invoice_id: None,
+            converted_invoice_number: None,
+            lines,
+        };
+        store.insert_offer(&offer).expect("offer");
+        offer
+    }
+
+    fn offer_line() -> InvoiceLine {
+        InvoiceLine {
+            description: "Beratung".to_string(),
+            quantity_milli: 2_000,
+            unit_price: Money::from_cents(10_000),
+            tax_rate_bp: 1900,
+            discount_bp: 500,
+            product_id: None,
+        }
+    }
+
+    #[test]
+    fn offer_document_list_converts_a_draft_into_an_invoice_and_marks_it() {
+        let (store, mut state, texts) = seeded();
+        let mut customer = contact(&store, "Nordlicht GmbH");
+        customer.street = Some("Hafenstraße 4".to_string());
+        store.update_contact(&customer).expect("update");
+        let offer = offer_fixture(&store, customer.id, vec![offer_line()]);
+        state.invalidate();
+        state.refresh(&store).expect("refresh");
+
+        assert_eq!(state.document_tab, DocumentTab::Invoices);
+        assert_eq!(state.offers.len(), 1);
+        assert_eq!(state.offer_status_count(OfferStatus::Draft), 1);
+        state.document_tab = DocumentTab::Offers;
+        let painted = render(&mut state, &store);
+        assert!(painted.contains("ANG/2026/0001"));
+        assert!(painted.contains(texts.get("offers_convert")));
+        assert!(painted.contains(texts.get("offers_status_draft")));
+
+        // The list opens the conversion dialog, which previews the next invoice number.
+        state.open_convert(&offer);
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("offers_convert_title")));
+        assert!(painted.contains(texts.get("offers_convert_next")));
+        assert!(painted.contains("INV/2026/0001"));
+
+        state.convert_offer(&store, SAMPLE_NOW_MS).expect("convert");
+        assert!(state.offer_convert.is_none());
+        assert_eq!(state.document_tab, DocumentTab::Invoices);
+        assert_eq!(state.view, InvoicesView::Detail);
+        assert_eq!(state.status, Some("offers_converted"));
+        assert_eq!(
+            state.converted_invoice_number.as_deref(),
+            Some("INV/2026/0001")
+        );
+
+        let invoice = state.current().cloned().expect("selected invoice");
+        assert_eq!(invoice.number, "INV/2026/0001");
+        assert_eq!(invoice.contact_id, customer.id);
+        assert_eq!(invoice.lines, offer.lines);
+        assert_eq!(invoice.subject, offer.subject);
+        assert_eq!(invoice.note, offer.note);
+        assert_eq!(invoice.total_gross(), offer.total_gross());
+        let painted = render(&mut state, &store);
+        assert!(painted.contains("INV/2026/0001"));
+        assert!(painted.contains(texts.get("offers_converted")));
+
+        // The offer keeps its own number and shows the converted state and invoice reference.
+        state.document_tab = DocumentTab::Offers;
+        state.view = InvoicesView::List;
+        let painted = render(&mut state, &store);
+        assert!(painted.contains("ANG/2026/0001"));
+        assert!(painted.contains(texts.get("offers_status_converted")));
+        assert!(painted.contains("INV/2026/0001"));
+        assert!(!painted.contains(texts.get("offers_convert")));
+        assert_eq!(state.offer_status_count(OfferStatus::Converted), 1);
+    }
+
+    #[test]
+    fn offer_conversion_keeps_the_frozen_recipient_and_rejects_a_second_run() {
+        let (store, mut state, texts) = seeded();
+        let mut customer = contact(&store, "Altname GmbH");
+        customer.street = Some("Alte Straße 1".to_string());
+        store.update_contact(&customer).expect("update");
+        let offer = offer_fixture(&store, customer.id, vec![offer_line()]);
+        state.invalidate();
+        state.refresh(&store).expect("refresh");
+
+        // The contact changes after the offer was saved; the offer snapshot stays frozen.
+        let mut changed = store.find_contact(customer.id).expect("find").unwrap();
+        changed.name = Some("Neuname AG".to_string());
+        changed.street = Some("Neue Straße 9".to_string());
+        store.update_contact(&changed).expect("update");
+        state.invalidate();
+        state.refresh(&store).expect("refresh");
+        assert!(state.offer_recipient_label(&offer).contains("Altname GmbH"));
+
+        state.open_convert(&offer);
+        state.convert_offer(&store, SAMPLE_NOW_MS).expect("convert");
+        let invoice = state.current().cloned().expect("invoice");
+        let snapshot = state.recipient_for(&invoice).cloned().expect("snapshot");
+        assert_eq!(snapshot.name.as_deref(), Some("Altname GmbH"));
+        assert_eq!(snapshot.street.as_deref(), Some("Alte Straße 1"));
+
+        // A second conversion is rejected clearly at the core and in the dialog.
+        let error = store
+            .convert_offer(offer.id, SAMPLE_NOW_MS)
+            .expect_err("second conversion");
+        assert!(matches!(
+            error,
+            socdof_core::CoreError::Validation(ref code) if code == "offer_already_converted"
+        ));
+        assert_eq!(store.list_invoices().expect("invoices").len(), 4);
+
+        state.open_convert(&offer);
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("offers_convert_already")));
+        assert!(!painted.contains(texts.get("offers_convert_confirm")));
+        state
+            .convert_offer(&store, SAMPLE_NOW_MS)
+            .expect("rejected");
+        let dialog = state.offer_convert.clone().expect("dialog stays open");
+        assert_eq!(dialog.error, Some("offers_error_already"));
+        assert_eq!(store.list_invoices().expect("invoices").len(), 4);
+    }
+
+    #[test]
+    fn offer_without_positions_is_rejected_and_empty_list_has_a_hint() {
+        let (store, mut state, texts) = seeded();
+        assert!(state.offers.is_empty());
+        state.document_tab = DocumentTab::Offers;
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("offers_empty_title")));
+        assert!(painted.contains(texts.get("offers_empty_hint")));
+        assert!(painted.contains(texts.get("offers_new")));
+
+        let customer = store.list_contacts().expect("contacts").remove(0);
+        let empty = offer_fixture(&store, customer.id, Vec::new());
+        state.invalidate();
+        state.refresh(&store).expect("refresh");
+        state.open_convert(&empty);
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("offers_convert_empty")));
+        assert!(!painted.contains(texts.get("offers_convert_confirm")));
+
+        state
+            .convert_offer(&store, SAMPLE_NOW_MS)
+            .expect("rejected");
+        let dialog = state.offer_convert.clone().expect("dialog stays open");
+        assert_eq!(dialog.error, Some("offers_error_empty"));
+        assert_eq!(store.list_invoices().expect("invoices").len(), 3);
+        assert_eq!(
+            store.find_offer(empty.id).expect("find").unwrap().status,
+            OfferStatus::Draft
+        );
+    }
+
+    #[test]
+    fn offer_editor_saves_a_draft_and_validates_input() {
+        let (store, mut state, texts) = seeded();
+        state.start_new_offer(SAMPLE_NOW_MS);
+        assert_eq!(
+            state.offer_editor.as_ref().expect("editor").number,
+            "ANG/2026/0001"
+        );
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("offers_new")));
+        assert!(painted.contains(texts.get("offers_lines_title")));
+        assert!(painted.contains(texts.get("offers_line_add")));
+
+        // A blank position row is rejected with the shared line message.
+        state.offer_editor.as_mut().expect("editor").issued = "22.12.2026".to_string();
+        state.offer_editor.as_mut().expect("editor").valid_until = "21.01.2027".to_string();
+        state.save_offer(&store, SAMPLE_NOW_MS).expect("save");
+        assert_eq!(
+            state.offer_editor.as_ref().expect("editor").error,
+            Some("invoices_error_line_description")
+        );
+        assert_eq!(store.list_offers().expect("offers").len(), 0);
+
+        let editor = state.offer_editor.as_mut().expect("editor");
+        editor.lines.clear();
+        editor.lines.push(InvoiceLineDraft {
+            description: "Beratung".to_string(),
+            quantity: "2".to_string(),
+            unit_price: "100".to_string(),
+            tax_rate: "19".to_string(),
+            discount: "0".to_string(),
+            product: None,
+        });
+        editor.subject = "Beratungspaket".to_string();
+        editor.note = "Gültig 30 Tage".to_string();
+        state.save_offer(&store, SAMPLE_NOW_MS).expect("save");
+        assert!(state.offer_editor.is_none());
+        assert_eq!(state.status, Some("offers_saved"));
+        let offers = store.list_offers().expect("offers");
+        assert_eq!(offers.len(), 1);
+        assert_eq!(offers[0].number, "ANG/2026/0001");
+        assert_eq!(offers[0].lines.len(), 1);
+        assert_eq!(offers[0].total_gross(), Money::from_cents(23_800));
+
+        // A second new offer takes the next offer number.
+        state.start_new_offer(SAMPLE_NOW_MS);
+        assert_eq!(
+            state.offer_editor.as_ref().expect("editor").number,
+            "ANG/2026/0002"
+        );
+        state.offer_editor.as_mut().expect("editor").issued = "32.12.2026".to_string();
+        state.offer_editor.as_mut().expect("editor").lines.clear();
+        state.save_offer(&store, SAMPLE_NOW_MS).expect("save");
+        assert_eq!(
+            state.offer_editor.as_ref().expect("editor").error,
+            Some("offers_error_date")
+        );
+    }
+
+    #[test]
+    fn offer_dialogs_close_on_escape_and_keep_the_list() {
+        let (store, mut state, _texts) = seeded();
+        let customer = store.list_contacts().expect("contacts").remove(0);
+        let offer = offer_fixture(&store, customer.id, vec![offer_line()]);
+        state.invalidate();
+        state.refresh(&store).expect("refresh");
+        state.document_tab = DocumentTab::Offers;
+        state.open_convert(&offer);
+
+        let ctx = crate::theme::headless_context();
+        let texts = UiTexts::embedded(Language::De).expect("catalogue");
+        let theme = Theme::new(Appearance::Light, "indigo");
+        let mut focus = FocusState::default();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1000.0, 1400.0),
+            )),
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            invoices(
+                ctx,
+                &theme,
+                &texts,
+                &mut focus,
+                &mut state,
+                &store,
+                SAMPLE_NOW_MS,
+            );
+        });
+        assert!(state.offer_convert.is_none());
+        assert_eq!(state.document_tab, DocumentTab::Offers);
+        assert!(!state.back);
+
+        state.start_new_offer(SAMPLE_NOW_MS);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1000.0, 1400.0),
+            )),
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            invoices(
+                ctx,
+                &theme,
+                &texts,
+                &mut focus,
+                &mut state,
+                &store,
+                SAMPLE_NOW_MS,
+            );
+        });
+        assert!(state.offer_editor.is_none());
+        assert_eq!(state.document_tab, DocumentTab::Offers);
+
+        // A second Escape on the offer list returns to the invoices journal.
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1000.0, 1400.0),
+            )),
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            invoices(
+                ctx,
+                &theme,
+                &texts,
+                &mut focus,
+                &mut state,
+                &store,
+                SAMPLE_NOW_MS,
+            );
+        });
+        assert_eq!(state.document_tab, DocumentTab::Invoices);
+        assert!(!state.back);
     }
 
     #[test]

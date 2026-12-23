@@ -1,4 +1,4 @@
-# Rust-Edition: was steht, was fehlt (Stand 2026-12-22)
+# Rust-Edition: was steht, was fehlt (Stand 2026-12-23)
 
 Diese Datei ist die kurze Gesamtübersicht über die Portierung von `SOCDOF - TS/` nach `crates/`.
 Sie ergänzt die Detaildokumente:
@@ -19,6 +19,17 @@ Sie ergänzt die Detaildokumente:
 | **Abweichung** | Bewusst anders, weil egui/Plattform es nicht hergeben (begründet) |
 
 ## 1. Was 1:1 fertig ist
+
+> **Runde 171 (2026-12-23).** Angebot → Rechnung: Die Rechnungsliste hat den Knopf „Angebote“ und
+> eine Dokumentenliste mit Angeboten (Nummernkreis `ANG/YYYY/NNNN`, Chips Alle/Entwurf/Übernommen,
+> Suche, Editor). Bei einem Entwurf legt „In Rechnung umwandeln“ atomar eine neue Rechnung mit
+> Positionen, Mengen, Preisen, Texten und dem eingefrorenen Empfänger-Snapshot an; die Rechnung
+> bekommt die nächste Nummer aus `INV/YYYY/NNNN`, die Angebotsnummer bleibt. Das Angebot zeigt
+> danach „In Rechnung übernommen“ mit Verweis auf die Rechnungsnummer; ein zweites Umwandeln und
+> Angebote ohne Positionen werden abgelehnt, ein Fehler beim Anlegen der Zielrechnung bleibt im
+> Dialog sichtbar. Schema v33 (`offers`, `offer_lines`, `offer_recipient_snapshots`), 36 neue Texte
+> in de/en/fr/es (Katalog 3.930), fünf neue UI-Tests (610 UI-Tests). Belege hell/dunkel: `r171-*`,
+> `r171-browser-proof.md`; Handprüfung Schritt 13 in `docs/fuer-strudelgame-offen.md`.
 
 > **Runde 170 (2026-12-22).** Flotte → Rechnung und Kilometersatz: „Aus Fahrtenbuch übernehmen“
 > öffnet einen Vordergrund-Picker mit Fahrten (Datum, Strecke, Fahrzeug, Kontaktstatus,
