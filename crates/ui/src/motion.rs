@@ -188,6 +188,120 @@ pub fn forget_dialog(ctx: &Context, title: &str) {
 }
 
 #[derive(Clone, Copy, Default)]
+struct ExitState {
+    started: f64,
+    from: f32,
+    seconds: f32,
+}
+
+/// Starts the exit clock of an element that closes under `id`.
+///
+/// The exit remembers the opacity it starts from, so a dialog closed while it is still fading in
+/// continues from that opacity instead of jumping to fully opaque. Calling this again while the
+/// exit is already running does not restart it, so held Escape keys cannot keep a card alive.
+pub fn begin_exit(ctx: &Context, id: Id, from: f32) {
+    let key = id.with("motion-exit");
+    if ctx.data(|data| data.get_temp::<ExitState>(key)).is_some() {
+        return;
+    }
+    let now = ctx.input(|input| input.time);
+    ctx.data_mut(|data| {
+        data.insert_temp(
+            key,
+            ExitState {
+                started: now,
+                from: from.clamp(0.0, 1.0),
+                seconds: DIALOG_SECONDS,
+            },
+        );
+    });
+}
+
+/// Remaining opacity (`1.0` .. `0.0`) of an element that is fading out, or `None` if it is not
+/// closing.
+///
+/// The returned value is `Some(0.0)` on the frame the exit finishes; the clock is then removed.
+/// With reduced motion the exit is skipped and `Some(0.0)` is returned at once, so callers clean
+/// up in the same frame and see the same end state as without motion.
+pub fn exit_remaining(ctx: &Context, id: Id) -> Option<f32> {
+    let key = id.with("motion-exit");
+    let state = ctx.data(|data| data.get_temp::<ExitState>(key))?;
+    if reduced(ctx) {
+        ctx.data_mut(|data| data.remove_temp::<ExitState>(key));
+        return Some(0.0);
+    }
+    let now = ctx.input(|input| input.time);
+    let elapsed = ((now - state.started) as f32).max(0.0);
+    let seconds = state.seconds.max(f32::EPSILON);
+    if elapsed >= seconds {
+        ctx.data_mut(|data| data.remove_temp::<ExitState>(key));
+        return Some(0.0);
+    }
+    ctx.request_repaint_after(Duration::from_millis(16));
+    Some(state.from * (1.0 - ease_out(elapsed / seconds)))
+}
+
+/// Drops a running exit clock.
+pub fn clear_exit(ctx: &Context, id: Id) {
+    let key = id.with("motion-exit");
+    ctx.data_mut(|data| data.remove_temp::<ExitState>(key));
+}
+
+/// Whether an exit clock is currently running under `id`.
+pub fn is_exiting(ctx: &Context, id: Id) -> bool {
+    let key = id.with("motion-exit");
+    ctx.data(|data| data.get_temp::<ExitState>(key).is_some())
+}
+
+/// Starts the shared exit clock of a foreground dialog with this title.
+///
+/// The clock key matches [`dialog_exit_remaining`], so the dialog helper and callers that close
+/// on Escape share the same fade.
+pub fn begin_dialog_close(ctx: &Context, title: &str) {
+    begin_exit(ctx, Id::new(("socdof-dialog-exit", title)), 1.0);
+}
+
+/// Remaining opacity of the shared exit clock of a foreground dialog with this title.
+pub fn dialog_exit_remaining(ctx: &Context, title: &str) -> Option<f32> {
+    exit_remaining(ctx, Id::new(("socdof-dialog-exit", title)))
+}
+
+/// Drops the shared exit and entrance clocks of a foreground dialog.
+pub fn forget_dialog_exit(ctx: &Context, title: &str) {
+    clear_exit(ctx, Id::new(("socdof-dialog-exit", title)));
+    forget_dialog(ctx, title);
+    clear_dialog_confirm(ctx, title);
+}
+
+/// Remembers that the closing dialog with this title wants to run its confirm action after the
+/// fade has finished. Call [`take_dialog_confirm`] when the dialog reports `false`.
+pub fn mark_dialog_confirm(ctx: &Context, title: &str) {
+    let key = Id::new(("socdof-dialog-confirm", title));
+    ctx.data_mut(|data| data.insert_temp(key, true));
+}
+
+/// Drops a pending confirm marker without running it.
+pub fn clear_dialog_confirm(ctx: &Context, title: &str) {
+    let key = Id::new(("socdof-dialog-confirm", title));
+    ctx.data_mut(|data| data.remove_temp::<bool>(key));
+}
+
+/// Takes and clears the pending confirm marker of a dialog that finished its fade.
+pub fn take_dialog_confirm(ctx: &Context, title: &str) -> bool {
+    let key = Id::new(("socdof-dialog-confirm", title));
+    let marked = ctx.data(|data| data.get_temp::<bool>(key)).unwrap_or(false);
+    ctx.data_mut(|data| data.remove_temp::<bool>(key));
+    marked
+}
+
+/// Cancels a close that started for a dialog whose validation failed, so the card stays open
+/// and interactive on the next frame.
+pub fn cancel_dialog_close(ctx: &Context, title: &str) {
+    clear_exit(ctx, Id::new(("socdof-dialog-exit", title)));
+    clear_dialog_confirm(ctx, title);
+}
+
+#[derive(Clone, Copy, Default)]
 struct CountState {
     target: f64,
     from: f64,
@@ -641,5 +755,62 @@ mod tests {
             count_text(&ctx, Id::new("plain"), "ohne Zahl", COUNT_SECONDS),
             "ohne Zahl"
         );
+    }
+
+    #[test]
+    fn exit_fades_out_then_finishes_and_never_restarts() {
+        let ctx = crate::theme::headless_context();
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0));
+        let id = Id::new("closing-card");
+        let mut values: Vec<Option<f32>> = Vec::new();
+        for time in [1.0, 1.09, 1.30, 1.31] {
+            let _ = ctx.run(
+                RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ctx| {
+                    set_reduced(ctx, false);
+                    if time == 1.0 {
+                        begin_exit(ctx, id, 0.8);
+                    } else if time == 1.09 {
+                        // A repeated close request must not restart or lengthen the fade.
+                        begin_exit(ctx, id, 0.2);
+                    }
+                    values.push(exit_remaining(ctx, id));
+                },
+            );
+        }
+        assert_eq!(values[0], Some(0.8));
+        let mid = values[1].expect("still fading");
+        assert!(mid > 0.0 && mid < 0.8, "mid opacity was {mid}");
+        assert_eq!(values[2], Some(0.0), "the fade finishes exactly once");
+        assert_eq!(values[3], None, "the finished clock is removed");
+        assert!(!is_exiting(&ctx, id));
+    }
+
+    #[test]
+    fn reduced_motion_closes_an_exit_in_the_same_frame() {
+        let ctx = crate::theme::headless_context();
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 300.0));
+        let id = Id::new("reduced-exit");
+        let mut remaining = None;
+        let mut exiting_after = true;
+        let _ = ctx.run(
+            RawInput {
+                screen_rect: Some(screen),
+                time: Some(1.0),
+                ..Default::default()
+            },
+            |ctx| {
+                set_reduced(ctx, true);
+                begin_exit(ctx, id, 1.0);
+                remaining = exit_remaining(ctx, id);
+                exiting_after = is_exiting(ctx, id);
+            },
+        );
+        assert_eq!(remaining, Some(0.0));
+        assert!(!exiting_after);
     }
 }

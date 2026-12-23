@@ -305,6 +305,20 @@ impl ContactsState {
 
     /// Validates and inserts every non-empty batch row atomically.
     pub fn save_batch(&mut self, store: &Store, now: i64) -> socdof_core::CoreResult<()> {
+        if self.save_batch_in_dialog(store, now)? {
+            self.batch_open = false;
+            self.batch_drafts.clear();
+        }
+        Ok(())
+    }
+
+    /// Validates and inserts the batch rows but keeps the dialog open until the fade finishes.
+    /// Returns whether rows were inserted; validation failures keep the dialog open.
+    pub fn save_batch_in_dialog(
+        &mut self,
+        store: &Store,
+        now: i64,
+    ) -> socdof_core::CoreResult<bool> {
         let contacts: Vec<Contact> = self
             .batch_drafts
             .iter()
@@ -314,22 +328,20 @@ impl ContactsState {
             .collect();
         if contacts.is_empty() {
             self.error = Some("contacts_error_name");
-            return Ok(());
+            return Ok(false);
         }
         for contact in &contacts {
             if let Err(code) = contact.validate() {
                 self.error = Some(validation_key(&code));
-                return Ok(());
+                return Ok(false);
             }
         }
         store.insert_contacts(&contacts)?;
-        self.batch_open = false;
-        self.batch_drafts.clear();
         self.error = None;
         self.status = Some("contacts_imported");
         self.reload = true;
         self.refresh(store)?;
-        Ok(())
+        Ok(true)
     }
 
     /// Opens the form with the selected contact.
@@ -616,15 +628,11 @@ pub fn contacts_window(
 
     let mut open = state.confirm_delete;
     let mut confirm = false;
+    let delete_title = texts.get("contacts_delete_title");
     {
         let focus = &mut *focus;
-        crate::components::modal_foreground(
-            ctx,
-            theme,
-            &mut open,
-            texts.get("contacts_delete_title"),
-            380.0,
-            |ui| {
+        let _ =
+            crate::components::modal_foreground(ctx, theme, &mut open, delete_title, 380.0, |ui| {
                 ui.label(texts.get("contacts_delete_body"));
                 ui.add_space(12.0);
                 let mut close = false;
@@ -654,25 +662,31 @@ pub fn contacts_window(
                     }
                 });
                 close
-            },
-        );
+            });
     }
-    state.confirm_delete = open;
+    if confirm {
+        crate::motion::mark_dialog_confirm(ctx, delete_title);
+    }
+    if !open {
+        if crate::motion::take_dialog_confirm(ctx, delete_title)
+            && state.delete_selected(store).is_err()
+        {
+            state.error = Some("contacts_error_delete");
+        }
+        state.confirm_delete = false;
+    } else {
+        state.confirm_delete = true;
+    }
 
-    let mut batch_open = state.batch_open;
     let mut save_batch = false;
     let mut cancel_batch = false;
     if state.batch_open {
         // Module windows live in `Order::Foreground`; a plain `egui::Window` painted behind them,
         // so the dialog uses the shared foreground card helper.
+        let batch_title = texts.get("contacts_batch_title");
         let mut open = true;
-        crate::components::modal_foreground(
-            ctx,
-            theme,
-            &mut open,
-            texts.get("contacts_batch_title"),
-            720.0,
-            |ui| {
+        let still_open =
+            crate::components::modal_foreground(ctx, theme, &mut open, batch_title, 720.0, |ui| {
                 ui.label(texts.get("contacts_batch_hint"));
                 ui.add_space(8.0);
                 for (index, draft) in state.batch_drafts.iter_mut().enumerate() {
@@ -763,31 +777,33 @@ pub fn contacts_window(
                         cancel_batch = true;
                     }
                 });
-                cancel_batch
-            },
-        );
-        batch_open = !cancel_batch;
-    }
-    state.batch_open = batch_open && !cancel_batch;
-    if save_batch && state.save_batch(store, now).is_err() {
-        state.error = Some("contacts_error_save");
-    }
-    if cancel_batch {
-        state.batch_open = false;
+                save_batch || cancel_batch
+            });
+        if save_batch {
+            match state.save_batch_in_dialog(store, now) {
+                Ok(true) => crate::motion::mark_dialog_confirm(ctx, batch_title),
+                Ok(false) => crate::motion::cancel_dialog_close(ctx, batch_title),
+                Err(_) => {
+                    state.error = Some("contacts_error_save");
+                    crate::motion::cancel_dialog_close(ctx, batch_title);
+                }
+            }
+        }
+        if !still_open {
+            if crate::motion::take_dialog_confirm(ctx, batch_title) {
+                state.batch_drafts.clear();
+            }
+            state.batch_open = false;
+        }
     }
 
-    let mut import_open = state.import_open;
     let mut confirm_import = false;
     let mut cancel_import = false;
     if state.import_open {
+        let import_title = texts.get("contacts_import_preview_title");
         let mut open = true;
-        crate::components::modal_foreground(
-            ctx,
-            theme,
-            &mut open,
-            texts.get("contacts_import_preview_title"),
-            640.0,
-            |ui| {
+        let still_open =
+            crate::components::modal_foreground(ctx, theme, &mut open, import_title, 640.0, |ui| {
                 ui.label(format!(
                     "{} · {}",
                     state.import_file_name,
@@ -867,34 +883,27 @@ pub fn contacts_window(
                         cancel_import = true;
                     }
                 });
-                cancel_import
-            },
-        );
-        import_open = !cancel_import;
-    }
-    state.import_open = import_open && !cancel_import;
-    if confirm_import {
-        if state.import_preview.is_empty() {
-            state.error = Some("contacts_import_empty");
-        } else if store.insert_contacts(&state.import_preview).is_ok() {
+                confirm_import || cancel_import
+            });
+        if confirm_import {
+            if state.import_preview.is_empty() {
+                state.error = Some("contacts_import_empty");
+                crate::motion::cancel_dialog_close(ctx, import_title);
+            } else if store.insert_contacts(&state.import_preview).is_ok() {
+                state.reload = true;
+                state.status = Some("contacts_imported");
+                state.error = None;
+                let _ = state.refresh(store);
+            } else {
+                state.error = Some("contacts_error_save");
+                state.status = None;
+                crate::motion::cancel_dialog_close(ctx, import_title);
+            }
+        }
+        if !still_open {
             state.import_preview.clear();
             state.import_open = false;
-            state.reload = true;
-            state.status = Some("contacts_imported");
-            state.error = None;
-            let _ = state.refresh(store);
-        } else {
-            state.error = Some("contacts_error_save");
-            state.status = None;
         }
-    }
-    if cancel_import {
-        state.import_preview.clear();
-        state.import_open = false;
-    }
-
-    if confirm && state.delete_selected(store).is_err() {
-        state.error = Some("contacts_error_delete");
     }
 }
 

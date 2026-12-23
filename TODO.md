@@ -1086,6 +1086,15 @@
 - [x] 12 neue Texte in de/en/fr/es (Katalog 3.942), drei neue UI-Tests (613 gesamt)
 - [x] Browser-Belege hell/dunkel `r172-*` inklusive Vorher/Nachher des blockierten Dialogs und `r172-browser-proof.md`; Handprüfung Schritt 14 in `docs/fuer-strudelgame-offen.md`
 
+## Runde 174 — Schließzustand für Dialoge und Picker, animierte Toasts (2026-12-23)
+
+- [x] Generischer Schließzustand in `crates/ui/src/motion.rs`: `begin_exit`/`exit_remaining`/`clear_exit`/`is_exiting`, Dialog-Helfer `begin_dialog_close`/`dialog_exit_remaining`/`forget_dialog_exit`, Pending-Bestätigung `mark_dialog_confirm`/`take_dialog_confirm`/`cancel_dialog_close`
+- [x] `modal_foreground`: Ausblenden mit Fade und leichtem Nach-unten-Gleiten; Karte währenddessen deaktiviert, Rückgabe bleibt wahr bis zum Ende, Aufräumen erst danach; Scrim-ID je Titel bleibt (Runde-172-Schutz)
+- [x] Aufrufer umgestellt: Angebots-, Kontakt-, Schnellrechnungs- und Druckdialoge, Picker (Select, Menü, Datum) mit eigenem Exit-Zustand; Validierungsfehler bleiben offen, Pending-Aktionen laufen nach dem Fade
+- [x] Toasts: Hereingleiten von links mit Fade, sauberer Stapel, Ausblenden mit Fade erst danach entfernen, Auto-Ausblenden pausiert bei Maus darüber, Klick auf Karte oder × schließt, Reduced Motion sofort ohne Animation
+- [x] Tests: Schließzustand (Dialog wirklich zu, Zustand sauber, danach bedienbar), schnelles Mehrfach-Öffnen/-Schließen, Scrim/Klick-Schutz, Toast-Stapel, automatisches Ausblenden mit Fade, Hover-Pause, Klick-Schließen, Reduced Motion (7 neue Tests, 625 gesamt)
+- [x] Belege hell/dunkel `r174-*` (Zwischenbild beim Ausblenden, Toast-Stapel, Reduce-Motion-Vergleich) und `r174-browser-proof.md`
+
 ## Runde 173 — Bewegung, Dialog-Animation, Zahlen und Diagramme (2026-12-23)
 
 - [x] Bewegungs-Set zentral in `crates/ui/src/motion.rs`: 120/180/240 ms (`DURATION_FAST/BASE/SLOW`), `ease_out`/`ease_out_cubic`, `appear`/`forget`, `appear_dialog`/`forget_dialog`, `count_up`/`count_text`

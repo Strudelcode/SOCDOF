@@ -1153,28 +1153,41 @@ impl InvoicesState {
 
     /// Validates and stores the offer in the editor dialog.
     pub fn save_offer(&mut self, store: &Store, now: i64) -> socdof_core::CoreResult<()> {
+        if self.save_offer_in_dialog(store, now)? {
+            self.offer_editor = None;
+        }
+        Ok(())
+    }
+
+    /// Validates and stores the offer but keeps the editor state until the closing fade finishes.
+    /// Returns whether the offer was stored; validation failures keep the dialog open.
+    pub fn save_offer_in_dialog(
+        &mut self,
+        store: &Store,
+        now: i64,
+    ) -> socdof_core::CoreResult<bool> {
         let Some(editor) = self.offer_editor.clone() else {
-            return Ok(());
+            return Ok(false);
         };
         let Some(contact) = self.contacts.get(editor.contact) else {
             self.set_offer_editor_error("offers_error_contact");
-            return Ok(());
+            return Ok(false);
         };
         if editor.number.trim().is_empty() {
             self.set_offer_editor_error("offers_error_number");
-            return Ok(());
+            return Ok(false);
         }
         let Some(issued_at) = parse_day(&editor.issued) else {
             self.set_offer_editor_error("offers_error_date");
-            return Ok(());
+            return Ok(false);
         };
         let Some(valid_until) = parse_day(&editor.valid_until) else {
             self.set_offer_editor_error("offers_error_date");
-            return Ok(());
+            return Ok(false);
         };
         if valid_until < issued_at {
             self.set_offer_editor_error("offers_error_date");
-            return Ok(());
+            return Ok(false);
         }
         let mut lines = Vec::with_capacity(editor.lines.len());
         for line in &editor.lines {
@@ -1182,7 +1195,7 @@ impl InvoicesState {
                 Ok(line) => lines.push(line),
                 Err(key) => {
                     self.set_offer_editor_error(key);
-                    return Ok(());
+                    return Ok(false);
                 }
             }
         }
@@ -1195,7 +1208,7 @@ impl InvoicesState {
             .is_some_and(|offer| offer.status == OfferStatus::Converted)
         {
             self.set_offer_editor_error("offers_error_already");
-            return Ok(());
+            return Ok(false);
         }
         let mut offer = base.clone().unwrap_or_else(|| Offer {
             id: Uuid::new_v4(),
@@ -1220,7 +1233,7 @@ impl InvoicesState {
         offer.lines = lines;
         if let Err(code) = offer.validate() {
             self.set_offer_editor_error(offer_validation_key(&code));
-            return Ok(());
+            return Ok(false);
         }
 
         if base.is_some() {
@@ -1228,14 +1241,13 @@ impl InvoicesState {
         } else {
             store.insert_offer(&offer)?;
         }
-        self.offer_editor = None;
         self.error = None;
         self.status = Some("offers_saved");
         self.converted_invoice_number = None;
         self.reload = true;
         self.refresh(store)?;
         let _ = now;
-        Ok(())
+        Ok(true)
     }
 
     fn set_offer_editor_error(&mut self, key: &'static str) {
@@ -1257,12 +1269,24 @@ impl InvoicesState {
     /// Errors stay inside the dialog: an empty offer, an already converted offer and a failed
     /// invoice insert each show a clear message, and the dialog keeps its state.
     pub fn convert_offer(&mut self, store: &Store, now: i64) -> socdof_core::CoreResult<()> {
+        if self.convert_offer_in_dialog(store, now)? {
+            self.offer_convert = None;
+        }
+        Ok(())
+    }
+
+    /// Converts the offer and keeps the confirmation state until the closing fade finishes.
+    /// Returns whether the conversion succeeded; errors stay in the dialog.
+    pub fn convert_offer_in_dialog(
+        &mut self,
+        store: &Store,
+        now: i64,
+    ) -> socdof_core::CoreResult<bool> {
         let Some(dialog) = self.offer_convert.clone() else {
-            return Ok(());
+            return Ok(false);
         };
         match store.convert_offer(dialog.offer_id, now) {
             Ok(invoice) => {
-                self.offer_convert = None;
                 self.selected = Some(invoice.id);
                 self.view = InvoicesView::Detail;
                 self.document_tab = DocumentTab::Invoices;
@@ -1273,6 +1297,7 @@ impl InvoicesState {
                 self.error = None;
                 self.reload = true;
                 self.refresh(store)?;
+                Ok(true)
             }
             Err(error) => {
                 let key = match &error {
@@ -1288,9 +1313,9 @@ impl InvoicesState {
                 }
                 self.reload = true;
                 self.refresh(store)?;
+                Ok(false)
             }
         }
-        Ok(())
     }
 
     /// Appends a position filled from a catalogue product and keeps its link.
@@ -2764,6 +2789,10 @@ fn offer_editor_dialog(
     let mut cancel = false;
     let mut add_line = false;
     let mut remove_line: Option<usize> = None;
+    let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+    if escape && !popup_was_open {
+        crate::motion::begin_dialog_close(ctx, title);
+    }
     let still_open =
         crate::components::modal_foreground(ctx, theme, &mut open, title, 760.0, |ui| {
             let Some(editor) = state.offer_editor.as_mut() else {
@@ -3021,10 +3050,9 @@ fn offer_editor_dialog(
                     cancel = true;
                 }
             });
-            cancel
+            save || cancel
         });
-    let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
-    if !still_open || cancel || (escape && !popup_was_open) {
+    if !still_open {
         state.offer_editor = None;
         return;
     }
@@ -3038,8 +3066,15 @@ fn offer_editor_dialog(
             }
         }
     }
-    if save && state.save_offer(store, now).is_err() {
-        state.set_offer_editor_error("offers_error_save");
+    if save {
+        match state.save_offer_in_dialog(store, now) {
+            Ok(true) => {}
+            Ok(false) => crate::motion::cancel_dialog_close(ctx, title),
+            Err(_) => {
+                state.set_offer_editor_error("offers_error_save");
+                crate::motion::cancel_dialog_close(ctx, title);
+            }
+        }
     }
 }
 
@@ -3070,16 +3105,16 @@ fn offer_convert_dialog(
     };
     let recipient = state.offer_recipient_label(&offer);
     let next_number = store.next_invoice_number(now).unwrap_or_default();
+    let title = texts.get("offers_convert_title");
     let mut open = true;
     let mut confirm = false;
     let mut close = false;
-    let still_open = crate::components::modal_foreground(
-        ctx,
-        theme,
-        &mut open,
-        texts.get("offers_convert_title"),
-        560.0,
-        |ui| {
+    let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+    if escape {
+        crate::motion::begin_dialog_close(ctx, title);
+    }
+    let still_open =
+        crate::components::modal_foreground(ctx, theme, &mut open, title, 560.0, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(&offer.number).strong());
                 badge(
@@ -3168,17 +3203,22 @@ fn offer_convert_dialog(
                     close = true;
                 }
             });
-            close
-        },
-    );
-    let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
-    if !still_open || close || escape {
+            confirm || close
+        });
+    if !still_open {
         state.offer_convert = None;
         return;
     }
-    if confirm && state.convert_offer(store, now).is_err() {
-        if let Some(dialog) = state.offer_convert.as_mut() {
-            dialog.error = Some("offers_error_convert");
+    if confirm {
+        match state.convert_offer_in_dialog(store, now) {
+            Ok(true) => {}
+            Ok(false) => crate::motion::cancel_dialog_close(ctx, title),
+            Err(_) => {
+                if let Some(dialog) = state.offer_convert.as_mut() {
+                    dialog.error = Some("offers_error_convert");
+                }
+                crate::motion::cancel_dialog_close(ctx, title);
+            }
         }
     }
 }
@@ -3210,16 +3250,16 @@ fn offer_preview_dialog(
     };
     let recipient = state.offer_recipient_for(&offer).cloned();
     let company = store.company_profile().unwrap_or_default();
+    let title = texts.get("offers_preview_title");
     let mut open = true;
     let mut save = false;
     let mut close = false;
-    let still_open = crate::components::modal_foreground(
-        ctx,
-        theme,
-        &mut open,
-        texts.get("offers_preview_title"),
-        720.0,
-        |ui| {
+    let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+    if escape {
+        crate::motion::begin_dialog_close(ctx, title);
+    }
+    let still_open =
+        crate::components::modal_foreground(ctx, theme, &mut open, title, 720.0, |ui| {
             egui::ScrollArea::vertical()
                 .max_height(360.0)
                 .auto_shrink([false, true])
@@ -3278,10 +3318,8 @@ fn offer_preview_dialog(
                 }
             });
             close
-        },
-    );
-    let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
-    if !still_open || close || escape {
+        });
+    if !still_open {
         state.offer_preview = None;
         return;
     }
@@ -4172,9 +4210,9 @@ fn form_view(
 
     if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
         if state.stock_picker_open {
-            state.stock_picker_open = false;
+            crate::motion::begin_dialog_close(&ctx, texts.get("invoices_stock_title"));
         } else if state.trip_picker_open {
-            state.trip_picker_open = false;
+            crate::motion::begin_dialog_close(&ctx, texts.get("invoices_trip_title"));
         } else if !popup_was_open {
             cancel = true;
         }

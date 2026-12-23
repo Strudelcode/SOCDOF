@@ -164,6 +164,8 @@ pub fn select(
             open = Some(*selected);
             highlight = *selected;
             focus.open_overlay(id);
+            crate::motion::clear_exit(ui.ctx(), id.with("options-exit"));
+            crate::motion::forget(ui.ctx(), id.with("options-appear"));
         }
     }
 
@@ -292,6 +294,47 @@ pub fn select(
         }
     }
 
+    if open.is_none() {
+        if was_open {
+            crate::motion::forget(ui.ctx(), id.with("options-appear"));
+            crate::motion::begin_exit(ui.ctx(), id.with("options-exit"), 1.0);
+        }
+        if let Some(remaining) = crate::motion::exit_remaining(ui.ctx(), id.with("options-exit")) {
+            if remaining > 0.0 {
+                egui::Area::new(id.with("options"))
+                    .order(egui::Order::Foreground)
+                    .fixed_pos(rect.left_bottom() + Vec2::new(0.0, 4.0 + (1.0 - remaining) * 6.0))
+                    .show(ui.ctx(), |ui| {
+                        ui.set_opacity(remaining);
+                        egui::Frame::none()
+                            .fill(theme.palette.surface)
+                            .stroke(Stroke::new(1.0_f32, theme.palette.border))
+                            .rounding(Rounding::same(RADIUS_CONTROL))
+                            .inner_margin(egui::Margin::same(4.0))
+                            .show(ui, |ui| {
+                                ui.set_min_width(width);
+                                ui.add_enabled_ui(false, |ui| {
+                                    for (index, label) in labels.iter().enumerate() {
+                                        let row_id = id.with(("option", index));
+                                        let _ = popup_row(
+                                            ui,
+                                            theme,
+                                            focus,
+                                            PopupRow {
+                                                id: row_id,
+                                                label,
+                                                width,
+                                                active: index == *selected,
+                                                suppress_activation: true,
+                                            },
+                                        );
+                                    }
+                                });
+                            });
+                    });
+            }
+        }
+    }
     popup.open = open.map(|_| highlight);
     if popup.open.is_none() {
         crate::motion::forget(ui.ctx(), id.with("options-appear"));
@@ -356,6 +399,8 @@ pub fn menu(
             open = Some(0);
             highlight = 0;
             focus.open_overlay(id);
+            crate::motion::clear_exit(ui.ctx(), id.with("items-exit"));
+            crate::motion::forget(ui.ctx(), id.with("items-appear"));
         }
     }
 
@@ -473,6 +518,48 @@ pub fn menu(
         }
     }
 
+    if open.is_none() {
+        if was_open {
+            crate::motion::forget(ui.ctx(), id.with("items-appear"));
+            crate::motion::begin_exit(ui.ctx(), id.with("items-exit"), 1.0);
+        }
+        if let Some(remaining) = crate::motion::exit_remaining(ui.ctx(), id.with("items-exit")) {
+            if remaining > 0.0 {
+                let item_width = width.max(160.0);
+                egui::Area::new(id.with("items"))
+                    .order(egui::Order::Foreground)
+                    .fixed_pos(rect.left_bottom() + Vec2::new(0.0, 4.0 + (1.0 - remaining) * 6.0))
+                    .show(ui.ctx(), |ui| {
+                        ui.set_opacity(remaining);
+                        egui::Frame::none()
+                            .fill(theme.palette.surface)
+                            .stroke(Stroke::new(1.0_f32, theme.palette.border))
+                            .rounding(Rounding::same(RADIUS_CONTROL))
+                            .inner_margin(egui::Margin::same(4.0))
+                            .show(ui, |ui| {
+                                ui.set_min_width(item_width);
+                                ui.add_enabled_ui(false, |ui| {
+                                    for (index, item) in items.iter().enumerate() {
+                                        let row_id = id.with(("item", index));
+                                        let _ = popup_row(
+                                            ui,
+                                            theme,
+                                            focus,
+                                            PopupRow {
+                                                id: row_id,
+                                                label: item,
+                                                width: item_width,
+                                                active: index == highlight,
+                                                suppress_activation: true,
+                                            },
+                                        );
+                                    }
+                                });
+                            });
+                    });
+            }
+        }
+    }
     popup.open = open.map(|_| highlight);
     if popup.open.is_none() {
         crate::motion::forget(ui.ctx(), id.with("items-appear"));
@@ -761,6 +848,7 @@ pub fn date_field(
                 .color(theme.palette.text_muted),
         );
         ui.add_space(SETTINGS_LABEL_GAP);
+        let was_open = state.open;
         let mut open = state.open;
         ui.horizontal(|ui| {
             let button_width = FIELD_HEIGHT;
@@ -796,16 +884,21 @@ pub fn date_field(
         });
         state.open = open;
         let popup_id = ui.make_persistent_id(("date-popup", label));
+        let anchor = ui.min_rect().right_bottom();
+        let ctx = ui.ctx().clone();
+        if !was_open && state.open {
+            crate::motion::clear_exit(&ctx, popup_id.with("exit"));
+            crate::motion::forget(&ctx, popup_id.with("appear"));
+        }
         if state.open {
             let id = popup_id;
-            let anchor = ui.min_rect().right_bottom();
             let mut close = false;
             let appear =
-                crate::motion::appear(ui.ctx(), id.with("appear"), crate::motion::DIALOG_SECONDS);
+                crate::motion::appear(&ctx, id.with("appear"), crate::motion::DIALOG_SECONDS);
             egui::Area::new(id)
                 .order(egui::Order::Foreground)
                 .fixed_pos(anchor + Vec2::new(0.0, 4.0 + (1.0 - appear) * 6.0))
-                .show(ui.ctx(), |ui| {
+                .show(&ctx, |ui| {
                     ui.set_opacity(appear);
                     let frame = egui::Frame::popup(ui.style())
                         .fill(theme.palette.surface)
@@ -829,9 +922,43 @@ pub fn date_field(
                 });
             if close {
                 state.open = false;
+                crate::motion::begin_exit(&ctx, popup_id.with("exit"), 1.0);
             }
         } else {
-            crate::motion::forget(&ui.ctx().clone(), popup_id.with("appear"));
+            if was_open {
+                crate::motion::begin_exit(&ctx, popup_id.with("exit"), 1.0);
+            }
+            if let Some(remaining) = crate::motion::exit_remaining(&ctx, popup_id.with("exit")) {
+                if remaining > 0.0 {
+                    egui::Area::new(popup_id)
+                        .order(egui::Order::Foreground)
+                        .fixed_pos(anchor + Vec2::new(0.0, 4.0 + (1.0 - remaining) * 6.0))
+                        .show(&ctx, |ui| {
+                            ui.set_opacity(remaining);
+                            let frame = egui::Frame::popup(ui.style())
+                                .fill(theme.palette.surface)
+                                .stroke(Stroke::new(1.0_f32, theme.palette.border));
+                            frame.show(ui, |ui| {
+                                ui.add_enabled_ui(false, |ui| {
+                                    let calendar_labels = crate::controls::CalendarLabels {
+                                        weekdays: labels.weekdays,
+                                        months: labels.months,
+                                        previous: labels.previous,
+                                        next: labels.next,
+                                    };
+                                    let _ = calendar(
+                                        ui,
+                                        theme,
+                                        focus,
+                                        &mut state.calendar,
+                                        &calendar_labels,
+                                    );
+                                });
+                            });
+                        });
+                }
+            }
+            crate::motion::forget(&ctx, popup_id.with("appear"));
         }
     });
     changed

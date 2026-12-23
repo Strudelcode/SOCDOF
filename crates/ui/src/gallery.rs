@@ -4241,7 +4241,6 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             },
         );
     }
-    state.toasts.prune(now, TOAST_TTL_MS);
     let _ = toast_stack(ctx, &theme, &mut state.toasts, now, TOAST_TTL_MS, 16.0);
     onboarding(
         ctx,

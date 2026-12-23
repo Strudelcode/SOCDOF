@@ -6536,6 +6536,18 @@ Speichern-Hinweis; Browser-Download als PDF geprüft. Handprüfung Schritt 14 in
 `docs/fuer-strudelgame-offen.md`. Offen bleibt nur die Sichtprüfung am nativen Fenster.
 
 
+## Runde 174 — Schließzustand für Dialoge und Picker, animierte Toasts (2026-12-23)
+
+**Schließzustand.** `crates/ui/src/motion.rs` führt einen kleinen Exit-Zustand (`ExitState` mit Startzeit, Start-Opazität und fester Dauer) über `begin_exit`, `exit_remaining`, `clear_exit` und `is_exiting`. `begin_exit` startet nicht neu, wenn der Exit schon läuft; `exit_remaining` liefert `Some(1.0 … 0.0)` und am Ende `Some(0.0)` mit entferntem Takt, bei Reduced Motion sofort `Some(0.0)`. Dialog-Helfer (`begin_dialog_close`, `dialog_exit_remaining`, `forget_dialog_exit`) teilen den Takt über den Titel; `mark_dialog_confirm`/`take_dialog_confirm` halten Bestätigungen bis nach dem Fade, `cancel_dialog_close` bricht ihn bei Validierungsfehlern ab.
+
+`components::modal_foreground` zeichnet die Karte beim Schließen mit sinkender Opazität, leichtem Versatz nach unten und sinkendem Scrim weiter, deaktiviert den Inhalt und gibt `true` zurück, bis der Takt bei `Some(0.0)` ankommt. Aufrufer in `invoices.rs`, `contacts.rs`, `quick_billing.rs`, `restaurant_print.rs` und `quick_billing_print.rs` halten ihren Zustand bis dahin, führen Pending-Aktionen erst danach aus und räumen erst bei `false` auf. Select-, Menü- und Datums-Picker in `controls.rs` zeichnen ihre schließende Fläche nicht-interaktiv mit eigenem Exit-Takt und starten die Einblendung bei schnellem Wiederöffnen neu.
+
+**Toasts.** `Toasts` in `components.rs` merkt sich die letzte Uhrzeit, damit Hover die Alterung um das Frame-Delta verschiebt und die Auto-Ausblendung pausiert. `toast_stack` lässt Karten von links hereingleiten, stapelt sie mit festem Abstand ohne Überdeckung, blendet abgelaufene oder geklickte Karten mit Fade und leichtem Nach-unten-Gleiten aus und entfernt sie erst nach dem Fade; die ganze Karte und das × sind klickbar. Reduced Motion zeigt sofort den Endzustand. `gallery.rs` ruft nicht mehr `prune` pro Frame auf, damit der Fade sichtbar bleibt.
+
+**Tests.** 7 neue UI-Tests: Exit-Takt (Fade, kein Neustart, Reduced sofort), `modal_foreground` (Fade, gesperrte Eingabe, Aufräumen, Wiederöffnen bedienbar), schnelle Öffnen/Schließen-Zyklen, Toast-Stapel mit Fade vor Entfernen, Hover-Pause, Klick-Schließen und Reduced Motion. 625 UI-Tests.
+
+**Belege.** `r174-*` hell/dunkel in `docs/artifacts/gui-parity/` und `r174-browser-proof.md`.
+
 ## Runde 173 — Bewegung, Dialog-Animation, Zahlen und Diagramme (2026-12-23)
 
 Ein gemeinsames Bewegungs-Set in `crates/ui/src/motion.rs` definiert die drei Dauern

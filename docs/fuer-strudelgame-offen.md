@@ -186,6 +186,18 @@ noch nicht animiert, und die Sichtprüfung am echten Fenster bleibt offen.
 Wenn etwas nicht so aussieht oder sich nicht so anfühlt, mache ein Bildschirmfoto und beschreibe
 den Schritt; ich kann es dann nachstellen.
 
+Zum Schluss prüfe Runde 174 am echten Fenster: Öffne in **Rechnungen → Angebote** die **Vorschau**
+eines Angebots und schließe sie mit dem Schließen-Knopf oder Escape — die Karte muss kurz
+ausblenden und leicht nach unten gleiten, bevor die Liste wieder Eingaben annimmt; ein Klick auf
+die verschwindende Karte darf nichts auslösen. Öffne und schließe einen Dialog schnell mehrfach
+hintereinander, öffne einen Picker (Select, Menü oder Datum) und schließe ihn per Auswahl oder
+Escape. In der Komponentengalerie zwei bis drei Meldungen auslösen: sie gleiten von links herein,
+stapeln sich ohne Überdeckung, pausieren beim Darüberfahren, schließen per Klick und blenden nach
+Ablauf mit Fade aus. Mit **Bewegung reduzieren** (Einstellungen, System oder
+`SOCDOF_REDUCE_MOTION=1`) müssen alle Endzustände sofort erscheinen. Im Browser ist das Ausblenden mit `r174-dialog-*` belegt (Zwischenbild hell/dunkel,
+Reduce-Motion-Vergleich), der Toast-Stapel mit `r174-toasts-*` aus dem Vorschau-Renderer der
+Komponentengalerie; die Sichtprüfung am echten Fenster bleibt offen.
+
 ## 5. Nach dem 1. Januar 2027: CI wieder laufen lassen
 
 Bis dahin sind die Commits mit `[skip ci]` gepusht, damit GitHub keine Actions startet.

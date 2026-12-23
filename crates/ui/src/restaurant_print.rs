@@ -371,6 +371,7 @@ pub fn dialogs(
         return;
     };
     let mut open = true;
+    let mut cancel = false;
     match kind {
         RestaurantPrintKind::Receipt(id) => {
             let Some(order) = orders.iter().find(|order| order.id == id).cloned() else {
@@ -448,10 +449,10 @@ pub fn dialogs(
                     )
                     .activated
                     {
-                        print.kind = None;
+                        cancel = true;
                     }
                 });
-                false
+                cancel
             });
         }
         RestaurantPrintKind::ZReport => {
@@ -527,10 +528,10 @@ pub fn dialogs(
                     )
                     .activated
                     {
-                        print.kind = None;
+                        cancel = true;
                     }
                 });
-                false
+                cancel
             });
         }
     }

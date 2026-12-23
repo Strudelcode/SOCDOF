@@ -865,16 +865,36 @@ pub fn modal_foreground(
     max_width: f32,
     add_contents: impl FnOnce(&mut Ui) -> bool,
 ) -> bool {
-    if !*open {
-        crate::motion::forget_dialog(ctx, title);
+    let exit_id = Id::new(("socdof-dialog-exit", title));
+    let mut closing = crate::motion::exit_remaining(ctx, exit_id);
+    if closing == Some(0.0) {
+        crate::motion::forget_dialog_exit(ctx, title);
+        *open = false;
+        return false;
+    }
+    if closing.is_none() && !*open {
+        crate::motion::forget_dialog_exit(ctx, title);
         return false;
     }
     let screen = ctx.screen_rect();
     let width = (screen.width() - 48.0).clamp(240.0, max_width.max(240.0));
     // Entrance: a short fade plus a small upward slide. Input is not delayed: scrim and card are
     // interactive on the first frame, Escape and clicks work while the fade still runs.
-    let appear = crate::motion::appear_dialog(ctx, title);
-    let scrim_alpha = (150.0 * appear).round().clamp(0.0, 255.0) as u8;
+    // Exit: the card fades out while sliding a little downward. While it closes, the card is
+    // disabled (clicks do nothing) and the caller keeps its state until the fade has finished.
+    let interactive = closing.is_none();
+    let appear = if interactive {
+        crate::motion::appear_dialog(ctx, title)
+    } else {
+        1.0
+    };
+    let progress = closing.unwrap_or(appear);
+    let slide = if interactive {
+        -((1.0 - appear) * 10.0)
+    } else {
+        (1.0 - progress) * 10.0
+    };
+    let scrim_alpha = (150.0 * progress).round().clamp(0.0, 255.0) as u8;
     // The scrim is unique per dialog and always shown and hidden together with its card.
     // A shared scrim id let egui's stable layer sort move the scrim above a reopened dialog:
     // while a dialog was hidden it lost its "on top" mark, sorted before the shared scrim, and
@@ -893,9 +913,9 @@ pub fn modal_foreground(
     let mut close_requested = false;
     egui::Area::new(Id::new(("socdof-modal-foreground", title)))
         .order(egui::Order::Foreground)
-        .anchor(Align2::CENTER_CENTER, Vec2::new(0.0, (1.0 - appear) * 10.0))
+        .anchor(Align2::CENTER_CENTER, Vec2::new(0.0, slide))
         .show(ctx, |ui| {
-            ui.set_opacity(appear);
+            ui.set_opacity(progress);
             egui::Frame::none()
                 .fill(theme.palette.surface)
                 .stroke(Stroke::new(1.0_f32, theme.palette.border))
@@ -918,16 +938,33 @@ pub fn modal_foreground(
                             // keep their fixed control height.
                             ui.spacing_mut().interact_size.y = 20.0;
                             ui.spacing_mut().item_spacing.y = 6.0;
-                            close_requested = add_contents(ui);
+                            if interactive {
+                                close_requested = add_contents(ui);
+                            } else {
+                                let _ = ui.add_enabled_ui(false, add_contents);
+                            }
                         });
                 });
         });
-    let still_open = !close_requested;
-    *open = still_open;
-    if !still_open {
-        crate::motion::forget_dialog(ctx, title);
+    if interactive {
+        if close_requested {
+            if crate::motion::reduced(ctx) {
+                crate::motion::forget_dialog_exit(ctx, title);
+                *open = false;
+                return false;
+            }
+            let from = crate::motion::appear_dialog(ctx, title);
+            crate::motion::begin_exit(ctx, exit_id, from);
+        }
+        // Keep the caller's state while the exit clock runs; the card is drawn again next frame
+        // until `exit_remaining` returns `Some(0.0)` and the caller cleans up.
+        *open = true;
+        true
+    } else {
+        *open = true;
+        let _ = &mut closing;
+        true
     }
-    still_open
 }
 
 /// Like [`modal`], but painted above the desktop window layer.
@@ -1046,6 +1083,7 @@ pub struct Toast {
 pub struct Toasts {
     items: Vec<Toast>,
     next_id: u64,
+    last_now: Option<i64>,
 }
 
 impl Toasts {
@@ -1091,6 +1129,16 @@ impl Toasts {
             .filter(move |toast| now.saturating_sub(toast.created_at) < ttl_ms)
     }
 
+    /// Shifts the expiry clock of one message so a hovered toast does not time out.
+    fn delay_expiry(&mut self, id: u64, delta_ms: i64) {
+        if delta_ms <= 0 {
+            return;
+        }
+        if let Some(toast) = self.items.iter_mut().find(|toast| toast.id == id) {
+            toast.created_at = toast.created_at.saturating_add(delta_ms);
+        }
+    }
+
     /// Number of stored messages.
     pub fn len(&self) -> usize {
         self.items.len()
@@ -1104,8 +1152,10 @@ impl Toasts {
 
 /// Draws the visible messages as the legacy glass cards in the bottom left corner.
 ///
-/// The cards stack upwards, carry the tone icon tile, an uppercase title, the body text and a close
-/// button. Returns whether a card was dismissed this frame, so the host can repaint.
+/// Cards slide in from the left while fading in and stack upwards without overlapping. Expired or
+/// clicked cards fade out and move down slightly before they are removed. While the pointer rests
+/// on a card its remaining time is paused. Reduced motion keeps the same end states with no
+/// animation. Returns whether a card was dismissed or changed this frame.
 pub fn toast_stack(
     ctx: &Context,
     theme: &Theme,
@@ -1114,17 +1164,28 @@ pub fn toast_stack(
     ttl_ms: i64,
     bottom_offset: f32,
 ) -> bool {
-    let visible: Vec<Toast> = toasts.visible(now, ttl_ms).cloned().collect();
-    if visible.is_empty() {
+    if toasts.items.is_empty() {
+        toasts.last_now = Some(now);
         return false;
     }
+    let delta = toasts
+        .last_now
+        .map(|last| now.saturating_sub(last).max(0))
+        .unwrap_or(0);
+    toasts.last_now = Some(now);
+    let snapshot = toasts.items.clone();
     let body_width = TOAST_WIDTH - 24.0 - 32.0 - 10.0;
-    let mut dismissed = None;
+    let mut remove: Vec<u64> = Vec::new();
+    let mut paused: Vec<u64> = Vec::new();
+    let mut changed = false;
     egui::Area::new(Id::new("socdof-toasts"))
         .anchor(Align2::LEFT_BOTTOM, Vec2::new(16.0, -bottom_offset))
         .show(ctx, |ui| {
             ui.vertical(|ui| {
-                for toast in &visible {
+                for toast in &snapshot {
+                    let exit_id = Id::new(("socdof-toast-exit", toast.id));
+                    let appear_id = Id::new(("socdof-toast-appear", toast.id));
+                    let mut exiting = crate::motion::is_exiting(ctx, exit_id);
                     let body = ui.painter().layout(
                         toast.text.clone(),
                         FontId::proportional(13.0),
@@ -1133,79 +1194,137 @@ pub fn toast_stack(
                     );
                     let title_height = if toast.title.is_empty() { 0.0 } else { 15.0 };
                     let height = (12.0 + title_height + body.size().y + 12.0).max(56.0);
-                    let (rect, _) =
-                        ui.allocate_exact_size(Vec2::new(TOAST_WIDTH, height), Sense::hover());
-                    let painter = ui.painter().clone();
-                    for layer in
-                        shadow_layers(rect, RADIUS_CARD, ShadowStrength::Hover, theme.accent.base)
-                    {
-                        painter.rect(
-                            layer.rect,
-                            Rounding::same(layer.rounding),
-                            layer.color,
-                            Stroke::NONE,
-                        );
-                    }
-                    painter.rect(
-                        rect,
-                        Rounding::same(RADIUS_CARD),
-                        with_alpha(theme.palette.surface, 96),
-                        Stroke::new(1.0_f32, theme.palette.border),
+                    let (rect, response) = ui.allocate_exact_size(
+                        Vec2::new(TOAST_WIDTH, height),
+                        if exiting {
+                            Sense::hover()
+                        } else {
+                            Sense::click()
+                        },
                     );
-                    let icon = Rect::from_min_size(
-                        Pos2::new(rect.min.x + 12.0, rect.min.y + 12.0),
-                        Vec2::splat(32.0),
-                    );
-                    painter.rect(
-                        icon,
-                        Rounding::same(10.0),
-                        with_alpha(toast.tone.color(theme), 18),
-                        Stroke::NONE,
-                    );
-                    painter.circle_filled(icon.center(), 5.0, toast.tone.color(theme));
-                    let text_x = icon.right() + 10.0;
-                    let mut y = rect.min.y + 12.0;
-                    if !toast.title.is_empty() {
-                        painter.text(
-                            Pos2::new(text_x, y),
-                            Align2::LEFT_TOP,
-                            toast.title.to_uppercase(),
-                            FontId::proportional(11.0),
-                            theme.palette.text_muted,
-                        );
-                        y += title_height;
-                    }
-                    painter.galley(Pos2::new(text_x, y), body, theme.palette.text);
                     let close = Rect::from_min_size(
                         Pos2::new(rect.right() - 30.0, rect.top() + 8.0),
                         Vec2::splat(22.0),
                     );
-                    let response = ui.interact(
-                        close,
-                        Id::new(("socdof-toast-close", toast.id)),
-                        Sense::click(),
-                    );
-                    painter.text(
-                        close.center(),
-                        Align2::CENTER_CENTER,
-                        "×",
-                        FontId::proportional(14.0),
-                        theme.palette.text_muted,
-                    );
-                    if response.clicked() {
-                        dismissed = Some(toast.id);
+                    let close_clicked = if exiting {
+                        false
+                    } else {
+                        ui.interact(
+                            close,
+                            Id::new(("socdof-toast-close", toast.id)),
+                            Sense::click(),
+                        )
+                        .clicked()
+                    };
+                    let appear = if exiting {
+                        1.0
+                    } else {
+                        crate::motion::appear(ctx, appear_id, 0.22)
+                    };
+                    if !exiting && response.hovered() {
+                        paused.push(toast.id);
                     }
+                    let created_at = if paused.last() == Some(&toast.id) {
+                        toast.created_at.saturating_add(delta)
+                    } else {
+                        toast.created_at
+                    };
+                    if !exiting && now.saturating_sub(created_at) >= ttl_ms {
+                        crate::motion::begin_exit(ctx, exit_id, appear);
+                        exiting = true;
+                    }
+                    let remaining = if exiting {
+                        crate::motion::exit_remaining(ctx, exit_id).unwrap_or(0.0)
+                    } else {
+                        1.0
+                    };
+                    if exiting && remaining <= 0.0 {
+                        remove.push(toast.id);
+                        changed = true;
+                        continue;
+                    }
+                    if !exiting && (response.clicked() || close_clicked) {
+                        crate::motion::begin_exit(ctx, exit_id, appear);
+                        changed = true;
+                        if crate::motion::exit_remaining(ctx, exit_id) == Some(0.0) {
+                            remove.push(toast.id);
+                            continue;
+                        }
+                    }
+                    let alpha = if exiting { remaining } else { appear };
+                    let slide_x = if exiting { 0.0 } else { -18.0 * (1.0 - appear) };
+                    let slide_y = if exiting {
+                        (1.0 - remaining) * 8.0
+                    } else {
+                        0.0
+                    };
+                    let draw_rect = rect.translate(Vec2::new(slide_x, slide_y));
+                    ui.scope(|ui| {
+                        ui.set_opacity(alpha);
+                        let painter = ui.painter().clone();
+                        for layer in shadow_layers(
+                            draw_rect,
+                            RADIUS_CARD,
+                            ShadowStrength::Hover,
+                            theme.accent.base,
+                        ) {
+                            painter.rect(
+                                layer.rect,
+                                Rounding::same(layer.rounding),
+                                layer.color,
+                                Stroke::NONE,
+                            );
+                        }
+                        painter.rect(
+                            draw_rect,
+                            Rounding::same(RADIUS_CARD),
+                            with_alpha(theme.palette.surface, 96),
+                            Stroke::new(1.0_f32, theme.palette.border),
+                        );
+                        let icon = Rect::from_min_size(
+                            Pos2::new(draw_rect.min.x + 12.0, draw_rect.min.y + 12.0),
+                            Vec2::splat(32.0),
+                        );
+                        painter.rect(
+                            icon,
+                            Rounding::same(10.0),
+                            with_alpha(toast.tone.color(theme), 18),
+                            Stroke::NONE,
+                        );
+                        painter.circle_filled(icon.center(), 5.0, toast.tone.color(theme));
+                        let text_x = icon.right() + 10.0;
+                        let mut y = draw_rect.min.y + 12.0;
+                        if !toast.title.is_empty() {
+                            painter.text(
+                                Pos2::new(text_x, y),
+                                Align2::LEFT_TOP,
+                                toast.title.to_uppercase(),
+                                FontId::proportional(11.0),
+                                theme.palette.text_muted,
+                            );
+                            y += title_height;
+                        }
+                        painter.galley(Pos2::new(text_x, y), body, theme.palette.text);
+                        let close_rect = close.translate(Vec2::new(slide_x, slide_y));
+                        painter.text(
+                            close_rect.center(),
+                            Align2::CENTER_CENTER,
+                            "×",
+                            FontId::proportional(14.0),
+                            theme.palette.text_muted,
+                        );
+                    });
                     ui.add_space(8.0);
                 }
             });
         });
-    match dismissed {
-        Some(id) => {
-            toasts.dismiss(id);
-            true
-        }
-        None => false,
+    for id in paused {
+        toasts.delay_expiry(id, delta);
     }
+    for id in remove {
+        toasts.dismiss(id);
+    }
+    changed
 }
 
 /// Focus id used by tests that need to point at a control without a response.
@@ -1427,5 +1546,436 @@ mod tests {
 
         toasts.prune(2_600, 1_000);
         assert!(toasts.is_empty());
+    }
+
+    #[test]
+    fn a_closing_dialog_fades_and_locks_input_before_cleanup_and_reopens_usable() {
+        use egui::{Event, Pos2, Rect, Vec2};
+        let ctx = crate::theme::headless_context();
+        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+        let mut open = true;
+        let mut clicks = 0usize;
+        let mut still_open = true;
+        let mut button = None;
+        let frame = |events: Vec<Event>,
+                     time: f64,
+                     open: &mut bool,
+                     clicks: &mut usize,
+                     still_open: &mut bool,
+                     button: &mut Option<Pos2>| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                time: Some(time),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                crate::motion::set_reduced(ctx, false);
+                if !*open {
+                    *still_open = false;
+                    return;
+                }
+                *still_open =
+                    modal_foreground(ctx, &theme, open, "Dialog schließen", 520.0, |ui| {
+                        let response = ui.button("Schließen");
+                        *button = Some(response.rect.center());
+                        if response.clicked() {
+                            *clicks += 1;
+                            return true;
+                        }
+                        false
+                    });
+            });
+        };
+        frame(
+            Vec::new(),
+            1.0,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        frame(
+            Vec::new(),
+            1.02,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        frame(
+            Vec::new(),
+            1.04,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        assert!(still_open && open);
+        let pos = button.expect("button drawn");
+        let press = |pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(
+            vec![Event::PointerMoved(pos)],
+            1.06,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        frame(
+            vec![Event::PointerMoved(pos), press(true)],
+            1.08,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        frame(
+            vec![Event::PointerMoved(pos), press(false)],
+            1.10,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        assert_eq!(clicks, 1);
+        assert!(
+            still_open,
+            "the fade keeps the card alive after the close request"
+        );
+        assert!(open, "the caller state is kept until the fade finishes");
+        // Mid fade: a click on the card is ignored and the state is still held.
+        frame(
+            vec![Event::PointerMoved(pos)],
+            1.12,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        frame(
+            vec![Event::PointerMoved(pos), press(true)],
+            1.14,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        frame(
+            vec![Event::PointerMoved(pos), press(false)],
+            1.16,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        assert_eq!(clicks, 1, "the closing card must not accept clicks");
+        assert!(still_open && open);
+        // After the fade the dialog really closes and clears its state.
+        frame(
+            Vec::new(),
+            1.32,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        assert!(!still_open);
+        assert!(!open);
+        // Reopening is fully usable again.
+        open = true;
+        frame(
+            Vec::new(),
+            1.34,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        frame(
+            Vec::new(),
+            1.36,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        frame(
+            Vec::new(),
+            1.38,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        assert!(still_open);
+        let pos = button.expect("reopened button drawn");
+        let press = |pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(
+            vec![Event::PointerMoved(pos)],
+            1.40,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        frame(
+            vec![Event::PointerMoved(pos), press(true)],
+            1.42,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        frame(
+            vec![Event::PointerMoved(pos), press(false)],
+            1.44,
+            &mut open,
+            &mut clicks,
+            &mut still_open,
+            &mut button,
+        );
+        assert_eq!(clicks, 2, "the reopened dialog must be usable");
+    }
+
+    #[test]
+    fn rapid_dialog_open_close_cycles_settle_without_hanging() {
+        let ctx = crate::theme::headless_context();
+        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
+        let mut still_open = false;
+        let mut time = 2.0_f64;
+        let frame = |open: &mut bool, request_close: bool, still_open: &mut bool, time: f64| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(time),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                crate::motion::set_reduced(ctx, false);
+                if *open {
+                    *still_open = modal_foreground(ctx, &theme, open, "Schnell", 420.0, |ui| {
+                        let _ = ui.button("OK");
+                        request_close
+                    });
+                } else {
+                    *still_open = false;
+                }
+            });
+        };
+        for _ in 0..4 {
+            let mut open = true;
+            time += 0.02;
+            frame(&mut open, false, &mut still_open, time);
+            assert!(still_open && open);
+            time += 0.02;
+            frame(&mut open, true, &mut still_open, time);
+            assert!(still_open && open, "close request starts the fade");
+            time += 0.30;
+            frame(&mut open, false, &mut still_open, time);
+            assert!(!still_open && !open, "each fade must finish and clean up");
+        }
+    }
+
+    #[test]
+    fn toast_stack_fades_expired_cards_before_removing_them() {
+        let ctx = crate::theme::headless_context();
+        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
+        let mut toasts = Toasts::default();
+        toasts.push(Tone::Success, "gespeichert", 1_000);
+        toasts.push_titled(Tone::Danger, "Fehler", "nicht gespeichert", 1_000);
+        assert_eq!(toasts.len(), 2);
+        let frame = |now: i64, time: f64, toasts: &mut Toasts| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(time),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                crate::motion::set_reduced(ctx, false);
+                let _ = toast_stack(ctx, &theme, toasts, now, 1_000, 16.0);
+            });
+        };
+        frame(1_000, 1.0, &mut toasts);
+        assert_eq!(toasts.len(), 2);
+        // Expiry starts the fade: the card stays in the collection during the fade.
+        frame(2_000, 1.02, &mut toasts);
+        assert_eq!(toasts.len(), 2, "expired cards fade before removal");
+        frame(2_020, 1.10, &mut toasts);
+        assert_eq!(toasts.len(), 2, "mid fade keeps both cards");
+        frame(2_040, 1.30, &mut toasts);
+        assert!(toasts.is_empty(), "cards are removed after the fade");
+    }
+
+    #[test]
+    fn hovering_a_toast_pauses_its_auto_hide() {
+        let ctx = crate::theme::headless_context();
+        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 800.0));
+        let mut toasts = Toasts::default();
+        toasts.push(Tone::Success, "gespeichert", 1_000);
+        let hover = egui::Pos2::new(100.0, 760.0);
+        let frame = |now: i64, time: f64, events: Vec<egui::Event>, toasts: &mut Toasts| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                time: Some(time),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                crate::motion::set_reduced(ctx, false);
+                let _ = toast_stack(ctx, &theme, toasts, now, 1_000, 16.0);
+            });
+        };
+        frame(1_000, 1.0, Vec::new(), &mut toasts);
+        frame(
+            1_500,
+            1.5,
+            vec![egui::Event::PointerMoved(hover)],
+            &mut toasts,
+        );
+        assert_eq!(toasts.len(), 1);
+        // Without the hover pause this frame would already be past the 1 s TTL.
+        frame(
+            2_500,
+            2.5,
+            vec![egui::Event::PointerMoved(egui::Pos2::new(600.0, 100.0))],
+            &mut toasts,
+        );
+        assert_eq!(toasts.len(), 1, "auto hide waits for the paused time");
+        frame(2_520, 2.70, Vec::new(), &mut toasts);
+        assert!(toasts.is_empty(), "the unpaused card expires normally");
+    }
+
+    #[test]
+    fn clicking_a_toast_closes_it_and_reduced_motion_closes_at_once() {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 800.0));
+        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
+        // Animated: click starts the fade and the card is gone after it.
+        let ctx = crate::theme::headless_context();
+        let mut toasts = Toasts::default();
+        toasts.push(Tone::Success, "gespeichert", 1_000);
+        let pos = egui::Pos2::new(100.0, 760.0);
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let frame =
+            |now: i64, time: f64, events: Vec<egui::Event>, reduced: bool, toasts: &mut Toasts| {
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    time: Some(time),
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |ctx| {
+                    crate::motion::set_reduced(ctx, reduced);
+                    let _ = toast_stack(ctx, &theme, toasts, now, 10_000, 16.0);
+                });
+            };
+        frame(
+            1_000,
+            1.0,
+            vec![egui::Event::PointerMoved(pos)],
+            false,
+            &mut toasts,
+        );
+        frame(
+            1_010,
+            1.01,
+            vec![egui::Event::PointerMoved(pos)],
+            false,
+            &mut toasts,
+        );
+        frame(
+            1_020,
+            1.02,
+            vec![egui::Event::PointerMoved(pos), press(true)],
+            false,
+            &mut toasts,
+        );
+        frame(
+            1_030,
+            1.03,
+            vec![egui::Event::PointerMoved(pos), press(false)],
+            false,
+            &mut toasts,
+        );
+        assert_eq!(toasts.len(), 1, "the clicked card fades before removal");
+        frame(1_060, 1.30, Vec::new(), false, &mut toasts);
+        assert!(
+            toasts.is_empty(),
+            "the clicked card is removed after the fade"
+        );
+
+        // Reduced motion: the same click removes the card in the same frame.
+        let ctx = crate::theme::headless_context();
+        let mut toasts = Toasts::default();
+        toasts.push(Tone::Success, "gespeichert", 1_000);
+        let frame = |now: i64, time: f64, events: Vec<egui::Event>, toasts: &mut Toasts| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                time: Some(time),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                crate::motion::set_reduced(ctx, true);
+                let _ = toast_stack(ctx, &theme, toasts, now, 1_000, 16.0);
+            });
+        };
+        frame(
+            1_000,
+            1.0,
+            vec![egui::Event::PointerMoved(pos)],
+            &mut toasts,
+        );
+        frame(
+            1_010,
+            1.01,
+            vec![egui::Event::PointerMoved(pos)],
+            &mut toasts,
+        );
+        frame(
+            1_020,
+            1.02,
+            vec![egui::Event::PointerMoved(pos), press(true)],
+            &mut toasts,
+        );
+        frame(
+            1_030,
+            1.03,
+            vec![egui::Event::PointerMoved(pos), press(false)],
+            &mut toasts,
+        );
+        assert!(
+            toasts.is_empty(),
+            "reduced motion closes a clicked toast at once"
+        );
+        toasts.push(Tone::Success, "gespeichert", 1_000);
+        frame(
+            2_100,
+            1.10,
+            vec![egui::Event::PointerMoved(egui::Pos2::new(600.0, 100.0))],
+            &mut toasts,
+        );
+        assert!(
+            toasts.is_empty(),
+            "reduced motion removes expired toasts at once"
+        );
     }
 }

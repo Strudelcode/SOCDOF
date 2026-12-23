@@ -20,6 +20,16 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 174 (2026-12-23).** Schließzustand und Meldungen: Vordergrund-Dialoge und Picker
+> (Select, Menü, Datum) blenden beim Schließen mit Fade und minimalem Nach-unten-Gleiten aus;
+> der Zustand bleibt über einen kleinen Exit-Takt in `motion.rs` bis zum Ende erhalten, die
+> Karte ist währenddessen deaktiviert, Aufräumen und Pending-Aktionen (Löschen, Storno,
+> Validierung) laufen erst danach bzw. bleiben bei Fehlern offen. Toasts gleiten sanft von links
+> herein, stapeln sich ohne Überdeckung, blenden mit Fade aus, pausieren die Auto-Ausblendung
+> bei Hover und schließen per Klick. Reduced Motion liefert sofort dieselben Endzustände.
+> Belege hell/dunkel `r174-*` (Ausblenden-Zwischenbild, Toast-Stapel, Reduce-Vergleich) und
+> `r174-browser-proof.md`.
+
 > **Runde 173 (2026-12-23).** Bewegung, Dialog-Animation, Zahlen und Diagramme: zentrales
 > Bewegungs-Set in `crates/ui/src/motion.rs` (120/180/240 ms, `ease_out_cubic`), Dialoge und Picker
 > blenden mit Fade und minimalem Hochschieben ein (Escape/Klicks sofort), Kennzahlen und Summen

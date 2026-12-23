@@ -489,18 +489,24 @@ impl QuickBillingState {
         self.status = None;
     }
 
-    /// Confirms the option sheet.
-    pub fn confirm_options(&mut self) {
+    /// Adds the chosen dish with its options to the cart, keeping the option sheet state until
+    /// the closing animation has finished. Returns whether the dish was found.
+    pub fn confirm_options_in_dialog(&mut self) -> bool {
         let Some(id) = self.option_dish else {
-            return;
+            return false;
         };
         let Some(dish) = self.dish(id).cloned() else {
-            self.option_dish = None;
-            return;
+            return false;
         };
         let choices = self.option_choices.clone();
         let note = self.option_note.clone();
         self.add_line(&dish, choices, &note);
+        true
+    }
+
+    /// Confirms the option sheet.
+    pub fn confirm_options(&mut self) {
+        let _ = self.confirm_options_in_dialog();
         self.option_dish = None;
     }
 
@@ -605,6 +611,21 @@ impl QuickBillingState {
 
     /// Completes the sale and stores it with its stock effect.
     pub fn complete_sale(&mut self, store: &Store, now: i64) -> socdof_core::CoreResult<()> {
+        let saved = self.complete_sale_in_dialog(store, now)?;
+        if saved {
+            self.cart.clear();
+            self.payment_open = false;
+        }
+        Ok(())
+    }
+
+    /// Stores the sale but keeps cart and payment sheet until the closing fade has finished.
+    /// Returns whether a receipt was written; validation errors keep the sheet open.
+    pub fn complete_sale_in_dialog(
+        &mut self,
+        store: &Store,
+        now: i64,
+    ) -> socdof_core::CoreResult<bool> {
         let number = match store.next_quick_receipt_number(now) {
             Ok(number) => number,
             Err(error) => {
@@ -616,19 +637,18 @@ impl QuickBillingState {
             Ok(receipt) => receipt,
             Err(key) => {
                 self.error = Some(key);
-                return Ok(());
+                return Ok(false);
             }
         };
         if let Err(error) = store.insert_quick_receipt(&receipt) {
             self.error = Some("quick_billing_error_save");
             return Err(error);
         }
-        self.cart.clear();
-        self.payment_open = false;
         self.error = None;
         self.status = Some("quick_billing_sale_saved");
         self.reload = true;
-        self.refresh(store)
+        self.refresh(store)?;
+        Ok(true)
     }
 
     /// Opens the receipt detail.
@@ -721,15 +741,29 @@ impl QuickBillingState {
 
     /// Validates and stores the dish form.
     pub fn save_dish(&mut self, store: &Store, now: i64) -> socdof_core::CoreResult<()> {
+        if self.save_dish_in_dialog(store, now)? {
+            self.dish_form = None;
+            self.editing = None;
+        }
+        Ok(())
+    }
+
+    /// Validates and stores the dish form, keeping the form open until the closing fade has
+    /// finished. Returns whether the dish was stored; validation errors keep the form open.
+    pub fn save_dish_in_dialog(
+        &mut self,
+        store: &Store,
+        now: i64,
+    ) -> socdof_core::CoreResult<bool> {
         let Some(draft) = self.dish_form.clone() else {
-            return Ok(());
+            return Ok(false);
         };
         let base = self.editing.and_then(|id| self.dish(id).cloned());
         let dish = match draft.to_dish(base.as_ref(), now) {
             Ok(dish) => dish,
             Err(key) => {
                 self.error = Some(key);
-                return Ok(());
+                return Ok(false);
             }
         };
         if base.is_some() {
@@ -737,12 +771,11 @@ impl QuickBillingState {
         } else {
             store.insert_quick_dish(&dish)?;
         }
-        self.dish_form = None;
-        self.editing = None;
         self.error = None;
         self.status = Some("quick_billing_dish_saved");
         self.reload = true;
-        self.refresh(store)
+        self.refresh(store)?;
+        Ok(true)
     }
 
     /// Deletes the dish the form edits.
@@ -1918,130 +1951,127 @@ fn option_sheet(
     let Some(dish) = state.option_dish.and_then(|id| state.dish(id)).cloned() else {
         return;
     };
+    let title = texts.get("quick_billing_options_title");
     let mut open = true;
     let mut confirm = false;
+    let mut cancel = false;
     let mut toggled: Option<DishOption> = None;
-    modal_foreground(
-        ctx,
-        theme,
-        &mut open,
-        texts.get("quick_billing_options_title"),
-        560.0,
-        |ui| {
-            fit_dialog(ui);
-            let photo = if dish.has_image() {
-                dish.image_url
-                    .as_deref()
-                    .and_then(|url| crate::products::product_image_texture(ui.ctx(), url))
-            } else {
-                None
-            };
-            ui.horizontal(|ui| {
-                if let Some(texture) = &photo {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), egui::Sense::hover());
-                    crate::products::paint_product_image(
-                        ui.painter(),
-                        rect,
-                        texture,
-                        true,
-                        10.0,
-                        theme.palette.surface_muted,
-                    );
-                }
-                ui.label(
-                    RichText::new(format!(
-                        "{} {}",
-                        tile_glyph(&dish.emoji, &dish.name),
-                        dish.name
-                    ))
-                    .strong(),
+    let still_open = modal_foreground(ctx, theme, &mut open, title, 560.0, |ui| {
+        fit_dialog(ui);
+        let photo = if dish.has_image() {
+            dish.image_url
+                .as_deref()
+                .and_then(|url| crate::products::product_image_texture(ui.ctx(), url))
+        } else {
+            None
+        };
+        ui.horizontal(|ui| {
+            if let Some(texture) = &photo {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), egui::Sense::hover());
+                crate::products::paint_product_image(
+                    ui.painter(),
+                    rect,
+                    texture,
+                    true,
+                    10.0,
+                    theme.palette.surface_muted,
                 );
-            });
-            ui.add_space(6.0);
-            let mut groups: Vec<String> = Vec::new();
-            for option in &dish.options {
-                if !groups.contains(&option.group) {
-                    groups.push(option.group.clone());
-                }
             }
-            for group in groups {
-                ui.label(
-                    RichText::new(&group)
-                        .size(FONT_SMALL)
-                        .color(theme.palette.text_muted),
-                );
-                ui.horizontal_wrapped(|ui| {
-                    for option in dish.options.iter().filter(|item| item.group == group) {
-                        let active = state.option_choices.iter().any(|chosen| {
-                            chosen.group == option.group && chosen.name == option.name
-                        });
-                        let label = if option.extra_price.cents() > 0 {
-                            format!("{} (+{})", option.name, money(option.extra_price))
+            ui.label(
+                RichText::new(format!(
+                    "{} {}",
+                    tile_glyph(&dish.emoji, &dish.name),
+                    dish.name
+                ))
+                .strong(),
+            );
+        });
+        ui.add_space(6.0);
+        let mut groups: Vec<String> = Vec::new();
+        for option in &dish.options {
+            if !groups.contains(&option.group) {
+                groups.push(option.group.clone());
+            }
+        }
+        for group in groups {
+            ui.label(
+                RichText::new(&group)
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            ui.horizontal_wrapped(|ui| {
+                for option in dish.options.iter().filter(|item| item.group == group) {
+                    let active = state
+                        .option_choices
+                        .iter()
+                        .any(|chosen| chosen.group == option.group && chosen.name == option.name);
+                    let label = if option.extra_price.cents() > 0 {
+                        format!("{} (+{})", option.name, money(option.extra_price))
+                    } else {
+                        option.name.clone()
+                    };
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        &label,
+                        if active {
+                            ButtonVariant::Primary
                         } else {
-                            option.name.clone()
-                        };
-                        if button(
-                            ui,
-                            theme,
-                            focus,
-                            &label,
-                            if active {
-                                ButtonVariant::Primary
-                            } else {
-                                ButtonVariant::Secondary
-                            },
-                        )
-                        .activated
-                        {
-                            toggled = Some(option.clone());
-                        }
+                            ButtonVariant::Secondary
+                        },
+                    )
+                    .activated
+                    {
+                        toggled = Some(option.clone());
                     }
-                });
-            }
-            ui.add_space(6.0);
-            text_field(
+                }
+            });
+        }
+        ui.add_space(6.0);
+        text_field(
+            ui,
+            theme,
+            focus,
+            &mut state.option_note,
+            texts.get("quick_billing_options_note"),
+            texts.get("quick_billing_options_note_hint"),
+            None,
+        );
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if button(
                 ui,
                 theme,
                 focus,
-                &mut state.option_note,
-                texts.get("quick_billing_options_note"),
-                texts.get("quick_billing_options_note_hint"),
-                None,
-            );
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("quick_billing_options_add"),
-                    ButtonVariant::Primary,
-                )
-                .activated
-                {
-                    confirm = true;
-                }
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("quick_billing_payment_cancel"),
-                    ButtonVariant::Ghost,
-                )
-                .activated
-                {
-                    state.option_dish = None;
-                }
-            });
-            false
-        },
-    );
+                texts.get("quick_billing_options_add"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                confirm = true;
+            }
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("quick_billing_payment_cancel"),
+                ButtonVariant::Ghost,
+            )
+            .activated
+            {
+                cancel = true;
+            }
+        });
+        confirm || cancel
+    });
     if let Some(option) = toggled {
         state.toggle_option(&option);
     }
-    if confirm {
-        state.confirm_options();
-    } else if !open {
+    if confirm && !state.confirm_options_in_dialog() {
+        crate::motion::cancel_dialog_close(ctx, title);
+    }
+    if !still_open {
         state.option_dish = None;
     }
 }
@@ -2059,93 +2089,94 @@ fn payment_sheet(
         return;
     }
     let total = state.cart_gross();
+    let title = texts.get("quick_billing_payment_title");
     let mut open = true;
     let mut complete = false;
+    let mut cancel = false;
     let mut method = state.payment;
-    modal_foreground(
-        ctx,
-        theme,
-        &mut open,
-        texts.get("quick_billing_payment_title"),
-        520.0,
-        |ui| {
-            fit_dialog(ui);
+    let still_open = modal_foreground(ctx, theme, &mut open, title, 520.0, |ui| {
+        fit_dialog(ui);
+        ui.label(
+            RichText::new(format!(
+                "{}: {}",
+                texts.get("quick_billing_cart_total"),
+                money(total)
+            ))
+            .size(FONT_TITLE)
+            .strong(),
+        );
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            for candidate in PaymentMethod::ALL {
+                let variant = if candidate == method {
+                    ButtonVariant::Primary
+                } else {
+                    ButtonVariant::Ghost
+                };
+                if button(ui, theme, focus, texts.get(payment_key(candidate)), variant).activated {
+                    method = candidate;
+                }
+            }
+        });
+        state.payment = method;
+        ui.add_space(6.0);
+        if method == PaymentMethod::Cash {
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut state.tendered,
+                texts.get("quick_billing_payment_tendered"),
+                "20,00",
+                None,
+            );
             ui.label(
                 RichText::new(format!(
                     "{}: {}",
-                    texts.get("quick_billing_cart_total"),
-                    money(total)
+                    texts.get("quick_billing_payment_change"),
+                    money(state.change_due())
                 ))
-                .size(FONT_TITLE)
                 .strong(),
             );
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                for candidate in PaymentMethod::ALL {
-                    let variant = if candidate == method {
-                        ButtonVariant::Primary
-                    } else {
-                        ButtonVariant::Ghost
-                    };
-                    if button(ui, theme, focus, texts.get(payment_key(candidate)), variant)
-                        .activated
-                    {
-                        method = candidate;
-                    }
-                }
-            });
-            state.payment = method;
-            ui.add_space(6.0);
-            if method == PaymentMethod::Cash {
-                text_field(
-                    ui,
-                    theme,
-                    focus,
-                    &mut state.tendered,
-                    texts.get("quick_billing_payment_tendered"),
-                    "20,00",
-                    None,
-                );
-                ui.label(
-                    RichText::new(format!(
-                        "{}: {}",
-                        texts.get("quick_billing_payment_change"),
-                        money(state.change_due())
-                    ))
-                    .strong(),
-                );
+        }
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("quick_billing_payment_complete"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                complete = true;
             }
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("quick_billing_payment_complete"),
-                    ButtonVariant::Primary,
-                )
-                .activated
-                {
-                    complete = true;
-                }
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("quick_billing_payment_cancel"),
-                    ButtonVariant::Ghost,
-                )
-                .activated
-                {
-                    state.payment_open = false;
-                }
-            });
-            false
-        },
-    );
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("quick_billing_payment_cancel"),
+                ButtonVariant::Ghost,
+            )
+            .activated
+            {
+                cancel = true;
+            }
+        });
+        complete || cancel
+    });
     if complete {
-        let _ = state.complete_sale(store, now);
-    } else if !open {
+        match state.complete_sale_in_dialog(store, now) {
+            Ok(true) => crate::motion::mark_dialog_confirm(ctx, title),
+            _ => crate::motion::cancel_dialog_close(ctx, title),
+        }
+    }
+    if !still_open {
+        if crate::motion::take_dialog_confirm(ctx, title) {
+            state.cart.clear();
+            state.status = Some("quick_billing_sale_saved");
+        }
         state.payment_open = false;
     }
 }
@@ -2184,7 +2215,7 @@ fn dish_form_dialog(
         })
         .unwrap_or(0);
 
-    modal_foreground(ctx, theme, &mut open, title, 700.0, |ui| {
+    let still_open = modal_foreground(ctx, theme, &mut open, title, 700.0, |ui| {
         fit_dialog(ui);
         text_field(
             ui,
@@ -2505,7 +2536,7 @@ fn dish_form_dialog(
                 delete = true;
             }
         });
-        false
+        save || cancel
     });
     if remove_image {
         draft.image_url.clear();
@@ -2545,30 +2576,29 @@ fn dish_form_dialog(
         }
     }
     if save {
-        state.dish_form = Some(draft);
-        let _ = state.save_dish(store, now);
-        return;
+        state.dish_form = Some(draft.clone());
+        match state.save_dish_in_dialog(store, now) {
+            Ok(true) => {}
+            _ => crate::motion::cancel_dialog_close(ctx, title),
+        }
     }
     if delete {
         state.confirm_delete = true;
     }
-    if cancel || !open {
+    if !still_open {
         state.dish_form = None;
         state.editing = None;
-    } else {
+    } else if !save {
         state.dish_form = Some(draft);
     }
 
     if state.confirm_delete {
+        let confirm_title = texts.get("quick_billing_menu_delete_title");
         let mut confirm_open = true;
         let mut confirmed = false;
-        modal_foreground(
-            ctx,
-            theme,
-            &mut confirm_open,
-            texts.get("quick_billing_menu_delete_title"),
-            440.0,
-            |ui| {
+        let mut cancel_confirm = false;
+        let still_confirm =
+            modal_foreground(ctx, theme, &mut confirm_open, confirm_title, 440.0, |ui| {
                 fit_dialog(ui);
                 ui.label(texts.get("quick_billing_menu_delete_body"));
                 ui.add_space(10.0);
@@ -2593,16 +2623,20 @@ fn dish_form_dialog(
                     )
                     .activated
                     {
-                        state.confirm_delete = false;
+                        cancel_confirm = true;
                     }
                 });
-                false
-            },
-        );
+                confirmed || cancel_confirm
+            });
         if confirmed {
-            let _ = state.delete_dish(store);
-        } else if !confirm_open {
-            state.confirm_delete = false;
+            crate::motion::mark_dialog_confirm(ctx, confirm_title);
+        }
+        if !still_confirm {
+            if crate::motion::take_dialog_confirm(ctx, confirm_title) {
+                let _ = state.delete_dish(store);
+            } else {
+                state.confirm_delete = false;
+            }
         }
     }
 }
@@ -2637,177 +2671,169 @@ fn receipt_dialog(
     let Some(receipt) = state.receipt_open.and_then(|id| state.receipt(id)).cloned() else {
         return;
     };
+    let title = texts.get("quick_billing_receipt_view");
     let mut open = true;
     let mut storno = false;
     let mut print_receipt = false;
     let mut mail_receipt = false;
-    modal_foreground(
-        ctx,
-        theme,
-        &mut open,
-        texts.get("quick_billing_receipt_view"),
-        620.0,
-        |ui| {
-            fit_dialog(ui);
-            ui.label(
-                RichText::new(&state.settings.store_name)
-                    .size(FONT_TITLE)
-                    .strong(),
-            );
-            ui.label(
-                RichText::new(format!(
-                    "{} · {} · {}",
-                    receipt.number,
-                    crate::reports::format_date(receipt.created_at),
-                    format_time(receipt.created_at)
-                ))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-            );
-            ui.add_space(6.0);
-            badge(
-                ui,
-                theme,
-                texts.get(status_key(receipt.status)),
-                status_tone(receipt.status),
-            );
-            ui.add_space(6.0);
-            for line in &receipt.lines {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(format!("{}× {}", line.quantity, line.name)).strong());
-                    ui.label(money(line.gross()));
-                });
-                if !line.options.is_empty() {
-                    ui.label(
-                        RichText::new(line.options.join(", "))
-                            .size(FONT_SMALL)
-                            .color(theme.palette.text_muted),
-                    );
-                }
-                if let Some(note) = &line.note {
-                    ui.label(
-                        RichText::new(note)
-                            .size(FONT_SMALL)
-                            .color(theme.palette.text_muted),
-                    );
-                }
-            }
-            ui.add_space(6.0);
-            for (key, amount) in [
-                ("quick_billing_receipt_net", receipt.net()),
-                ("quick_billing_receipt_tax", receipt.tax()),
-                ("quick_billing_receipt_gross", receipt.gross()),
-                ("quick_billing_receipt_tendered", receipt.tendered),
-                ("quick_billing_receipt_change", receipt.change),
-            ] {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(texts.get(key))
-                            .size(FONT_SMALL)
-                            .color(theme.palette.text_muted),
-                    );
-                    ui.label(money(amount));
-                });
-            }
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new(format!(
-                    "{} · {}",
-                    texts.get(payment_key(receipt.payment)),
-                    texts.get("quick_billing_receipt_tse")
-                ))
-                .size(FONT_SMALL)
-                .color(theme.palette.text_muted),
-            );
-            ui.label(
-                RichText::new(&receipt.tse_signature)
-                    .monospace()
-                    .size(FONT_SMALL),
-            );
-            if !state.settings.receipt_footer.trim().is_empty() {
-                ui.add_space(6.0);
+    let mut cancel = false;
+    let still_open = modal_foreground(ctx, theme, &mut open, title, 620.0, |ui| {
+        fit_dialog(ui);
+        ui.label(
+            RichText::new(&state.settings.store_name)
+                .size(FONT_TITLE)
+                .strong(),
+        );
+        ui.label(
+            RichText::new(format!(
+                "{} · {} · {}",
+                receipt.number,
+                crate::reports::format_date(receipt.created_at),
+                format_time(receipt.created_at)
+            ))
+            .size(FONT_SMALL)
+            .color(theme.palette.text_muted),
+        );
+        ui.add_space(6.0);
+        badge(
+            ui,
+            theme,
+            texts.get(status_key(receipt.status)),
+            status_tone(receipt.status),
+        );
+        ui.add_space(6.0);
+        for line in &receipt.lines {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(format!("{}× {}", line.quantity, line.name)).strong());
+                ui.label(money(line.gross()));
+            });
+            if !line.options.is_empty() {
                 ui.label(
-                    RichText::new(&state.settings.receipt_footer)
+                    RichText::new(line.options.join(", "))
                         .size(FONT_SMALL)
                         .color(theme.palette.text_muted),
                 );
             }
-            if receipt.status == ReceiptStatus::Completed {
-                ui.add_space(10.0);
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("quick_billing_receipt_storno"),
-                    ButtonVariant::Danger,
-                )
-                .activated
-                {
-                    storno = true;
-                    state.confirm_storno = true;
-                }
+            if let Some(note) = &line.note {
+                ui.label(
+                    RichText::new(note)
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
             }
-            ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("quick_billing_print_receipt"),
-                    ButtonVariant::Secondary,
-                )
-                .activated
-                {
-                    print_receipt = true;
-                }
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("quick_billing_mail"),
-                    ButtonVariant::Secondary,
-                )
-                .activated
-                {
-                    mail_receipt = true;
-                }
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("quick_billing_receipt_close"),
-                    ButtonVariant::Ghost,
-                )
-                .activated
-                {
-                    state.receipt_open = None;
-                }
+        }
+        ui.add_space(6.0);
+        for (key, amount) in [
+            ("quick_billing_receipt_net", receipt.net()),
+            ("quick_billing_receipt_tax", receipt.tax()),
+            ("quick_billing_receipt_gross", receipt.gross()),
+            ("quick_billing_receipt_tendered", receipt.tendered),
+            ("quick_billing_receipt_change", receipt.change),
+        ] {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(texts.get(key))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                ui.label(money(amount));
             });
-            false
-        },
-    );
+        }
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(format!(
+                "{} · {}",
+                texts.get(payment_key(receipt.payment)),
+                texts.get("quick_billing_receipt_tse")
+            ))
+            .size(FONT_SMALL)
+            .color(theme.palette.text_muted),
+        );
+        ui.label(
+            RichText::new(&receipt.tse_signature)
+                .monospace()
+                .size(FONT_SMALL),
+        );
+        if !state.settings.receipt_footer.trim().is_empty() {
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(&state.settings.receipt_footer)
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+        }
+        if receipt.status == ReceiptStatus::Completed {
+            ui.add_space(10.0);
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("quick_billing_receipt_storno"),
+                ButtonVariant::Danger,
+            )
+            .activated
+            {
+                storno = true;
+                state.confirm_storno = true;
+            }
+        }
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("quick_billing_print_receipt"),
+                ButtonVariant::Secondary,
+            )
+            .activated
+            {
+                print_receipt = true;
+            }
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("quick_billing_mail"),
+                ButtonVariant::Secondary,
+            )
+            .activated
+            {
+                mail_receipt = true;
+            }
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("quick_billing_receipt_close"),
+                ButtonVariant::Ghost,
+            )
+            .activated
+            {
+                cancel = true;
+            }
+        });
+        cancel
+    });
     if print_receipt {
         state.print.open_receipt(&receipt);
     }
     if mail_receipt {
         state.print.open_email(&receipt, &state.settings, texts);
     }
-    if !open {
+    if !still_open {
         state.receipt_open = None;
         state.confirm_storno = false;
     }
 
     if state.confirm_storno {
+        let storno_title = texts.get("quick_billing_receipt_storno_title");
         let mut confirm_open = true;
         let mut confirmed = false;
+        let mut cancel_confirm = false;
         let next = state.next_storno(now);
-        modal_foreground(
-            ctx,
-            theme,
-            &mut confirm_open,
-            texts.get("quick_billing_receipt_storno_title"),
-            440.0,
-            |ui| {
+        let still_confirm =
+            modal_foreground(ctx, theme, &mut confirm_open, storno_title, 440.0, |ui| {
                 fit_dialog(ui);
                 ui.label(texts.get("quick_billing_receipt_storno_body"));
                 ui.add_space(6.0);
@@ -2842,16 +2868,20 @@ fn receipt_dialog(
                     )
                     .activated
                     {
-                        state.confirm_storno = false;
+                        cancel_confirm = true;
                     }
                 });
-                false
-            },
-        );
+                confirmed || cancel_confirm
+            });
         if confirmed {
-            let _ = state.cancel_receipt(store, now);
-        } else if !confirm_open {
-            state.confirm_storno = false;
+            crate::motion::mark_dialog_confirm(ctx, storno_title);
+        }
+        if !still_confirm {
+            if crate::motion::take_dialog_confirm(ctx, storno_title) {
+                let _ = state.cancel_receipt(store, now);
+            } else {
+                state.confirm_storno = false;
+            }
         }
     }
     let _ = storno;

@@ -554,6 +554,7 @@ pub fn dialogs(
         return;
     };
     let mut open = true;
+    let mut cancel = false;
     match kind {
         PrintKind::Receipt(id) | PrintKind::Email(id) => {
             let Some(receipt) = receipts.iter().find(|item| item.id == id).cloned() else {
@@ -659,10 +660,10 @@ pub fn dialogs(
                         )
                         .activated
                         {
-                            print.kind = None;
+                            cancel = true;
                         }
                     });
-                    false
+                    cancel
                 });
                 if !open {
                     print.kind = None;
@@ -740,10 +741,10 @@ pub fn dialogs(
                     )
                     .activated
                     {
-                        print.kind = None;
+                        cancel = true;
                     }
                 });
-                false
+                cancel
             });
         }
         PrintKind::Journal => {
@@ -875,10 +876,10 @@ pub fn dialogs(
                     )
                     .activated
                     {
-                        print.kind = None;
+                        cancel = true;
                     }
                 });
-                false
+                cancel
             });
         }
     }
