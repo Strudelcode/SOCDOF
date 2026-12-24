@@ -1086,6 +1086,18 @@
 - [x] 12 neue Texte in de/en/fr/es (Katalog 3.942), drei neue UI-Tests (613 gesamt)
 - [x] Browser-Belege hell/dunkel `r172-*` inklusive Vorher/Nachher des blockierten Dialogs und `r172-browser-proof.md`; Handprüfung Schritt 14 in `docs/fuer-strudelgame-offen.md`
 
+## Runde 177 — Kontakt-Verlauf mit Rechnungen, Angeboten und Fahrten (2026-12-24)
+
+- [x] Core: `crates/core/src/domain/contact_history.rs` mit `ContactHistoryKind`, `ContactHistoryEntry`, `ContactHistory` und `build_contact_history`; `Store::contact_history(contact_id)`; Fahrten über `trip.contact_id` oder `vehicle.contact_id`, Betrag als km-Pauschale (0,30 €/km), Nummer als Kennzeichen, Status als Fahrtart-Key
+- [x] Summen und Sortierung: Gesamtumsatz = Brutto bezahlter Rechnungen, offene Beträge = Brutto von `Sent` und `Overdue`, Anzahl = alle Rechnungen, letzte Aktivität = neuestes Datum; Sortierung Datum absteigend, Tiebreaker Typ/Nummer/ID
+- [x] Pflichttests für Summen und Snapshot: `history_sums_paid_and_open_invoices_and_orders_entries_newest_first`, `snapshot_freezes_recipient_when_invoice_and_offer_are_created` (`crates/core/tests/contact_history.rs`); Snapshot beim Anlegen in `store/invoices.rs` und `store/offers.rs` bestätigt
+- [x] UI (`crates/ui/src/contacts.rs`): Bereich „Verlauf“ in der Detailansicht mit Zeilen Typ/Nummer/Datum/Betrag/Status, vier Kennzahlen mit `motion::count_text` (Reduced Motion sofort), leerer Zustand, Klick/Enter auf Zeile, Knopf „In Liste zeigen“ mit Suchtext; Phone-Überlauf bei 360 px behoben (`horizontal_wrapped`, volle Breite im kompakten Modus)
+- [x] Navigation: `ContactsState.history_action` (`Open`/`ShowInList`), `apply_contact_history_action` in Galerie und Web-Host; öffnet Rechnung, Angebot oder Fahrt per Palette-Record bzw. Liste mit gesetztem Suchtext
+- [x] Texte in de/en/fr/es (16 neue Keys, Katalog 3.987)
+- [x] Tests: 2 neue Core-Tests, 3 neue UI-Tests (635 UI-Tests gesamt, `phone_sweep` grün)
+- [x] Belege hell/dunkel `r177-*` (Verlauf mit Daten oben/unten, leerer Zustand, „In Liste zeigen“, geöffnete Rechnung) und `r177-browser-proof.md`
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App/Web wasm `-D warnings`, `cargo test -p socdof-ui --lib`, `trunk build --release`
+
 ## Runde 176 — Jahres-Verlaufsdiagramm in Berichten (2026-12-23)
 
 - [x] Core: `store::reports::load_year`/`YearFlow`/`MonthlyFlow` mit zwölf Monaten, Lücken als `None`, echten Nullen als `Some(0)`, Summen, Saldo und bestem Monat (höchster Saldo, früherer bei Gleichstand); `Store::year_flow`; Netto-Buchungen aus dem Buchhaltungsjournal

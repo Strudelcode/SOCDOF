@@ -6602,3 +6602,18 @@ Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fe
 **Texte.** 19 neue Keys in de/en/fr/es (Katalog 3.971): `reports_col_balance/expense/income/month`, `reports_flow_balance/empty_hint/empty_title/expense/hint/income/subtitle/table_title/title`, `reports_kpi_balance/best_month/expense/income`, `reports_year_next/prev`.
 
 **Belege.** `r176-*` hell/dunkel in `docs/artifacts/gui-parity/` und `r176-browser-proof.md`.
+
+## Runde 177 — Kontakt-Verlauf mit Rechnungen, Angeboten und Fahrten (2026-12-24)
+
+**Core.** `crates/core/src/domain/contact_history.rs` führt `ContactHistoryKind` (Rechnung, Angebot, Fahrt), `ContactHistoryEntry` (Typ, ID, Nummer, Datum, Betrag in Cent, Status-Key) und `ContactHistory` mit den vier Kennzahlen. `build_contact_history` sammelt Rechnungen und Angebote über `contact_id` und Fahrten über `trip.contact_id` oder `vehicle.contact_id`; Fahrt-Betrag ist die km-Pauschale (30 Cent/km), Nummer das Kennzeichen, Status der Fahrtart-Key. Gesamtumsatz ist der Brutto-Betrag bezahlter Rechnungen, offene Beträge der Brutto-Betrag von `Sent` und `Overdue`, Anzahl zählt alle Rechnungen, letzte Aktivität ist das neueste Entry-Datum. Die Reihenfolge ist Datum absteigend mit stabilem Tiebreaker (Typ, Nummer, ID). `Store::contact_history(contact_id)` verbindet die Domäne mit dem Store.
+
+**Snapshot.** Die Empfänger-Snapshots beim Anlegen von Rechnung und Angebot waren bereits in `store/invoices.rs` und `store/offers.rs` vorhanden (`snapshot_recipient`); zwei Pflichttests in `crates/core/tests/contact_history.rs` sichern sie jetzt zusammen mit den Summen ab (`snapshot_freezes_recipient_when_invoice_and_offer_are_created`, `history_sums_paid_and_open_invoices_and_orders_entries_newest_first`).
+
+**UI.** `crates/ui/src/contacts.rs` zeigt in der Detailansicht den Bereich „Verlauf“ mit vier Kennzahlen (Gesamtumsatz, Offene Beträge, Anzahl Rechnungen, Letzte Aktivität), die per `motion::count_text` hochzählen (Reduced Motion sofort auf dem Endwert), und darunter die Zeilen mit Typ, Nummer, Datum, Betrag, Status-Badge und Knopf „In Liste zeigen“. Ein Klick oder Enter auf die Zeile setzt `ContactHistoryAction::Open`, der Knopf `ShowInList` mit Nummer bzw. Kennzeichen als Suchtext; `ContactsState.history_action` wird in `gallery.rs` (`apply_contact_history_action`) und im Web-Host (`crates/web/src/lib.rs`) abgearbeitet. Der leere Zustand nennt „Noch keine Aktivität“ und erklärt den Bereich. Auf 360 px bricht die Zeile um (`horizontal_wrapped`, Info volle Breite, Knopf in die nächste Zeile).
+
+**Texte.** 16 neue Keys `contacts_history_*` in de/en/fr/es, Katalog 3.987.
+
+**Tests.** Zwei Core-Tests (`contact_history`), drei UI-Tests (`history_shows_entries_kpis_and_a_clean_empty_state`, `history_rows_open_by_enter_and_show_in_list_uses_the_search_text`, `contact_history_actions_open_records_and_show_them_in_their_lists`), 635 UI-Tests gesamt; `phone_sweep` grün.
+
+**Belege.** `r177-history-data-{light,dark}.png`, `r177-history-rows-{light,dark}.png`, `r177-history-empty-{light,dark}.png`, `r177-history-list-light.png`, `r177-history-open-light.png` und `r177-browser-proof.md`. Im Browser belegt: Darstellung hell/dunkel, leerer Zustand, Klick auf eine Rechnungszeile öffnet das Rechnungsdetail, „In Liste zeigen“ beim Angebot öffnet die Angebotsliste mit Suchtext `ANG/2026/0001`. Enter und die Listenwege für Rechnung und Fahrt sind nur per Test belegt; die Sichtprüfung am nativen Fenster bleibt offen.
+

@@ -1305,6 +1305,57 @@ impl GalleryState {
         }
     }
 
+    /// Applies a history row of the contact detail: opens the record or shows it in its list.
+    fn apply_contact_history_action(
+        &mut self,
+        action: crate::contacts::ContactHistoryAction,
+        now: i64,
+    ) {
+        use crate::contacts::ContactHistoryAction;
+        use socdof_core::domain::contact_history::ContactHistoryKind;
+        match action {
+            ContactHistoryAction::Open { kind, id } => {
+                let record = match kind {
+                    ContactHistoryKind::Invoice => {
+                        PaletteRecord::new(PaletteRecordKind::Invoice, id)
+                    }
+                    ContactHistoryKind::Offer => PaletteRecord::new(PaletteRecordKind::Offer, id),
+                    ContactHistoryKind::Trip => PaletteRecord::new(PaletteRecordKind::Trip, id),
+                };
+                let _ = self.open_palette_record(record, now);
+            }
+            ContactHistoryAction::ShowInList { kind, query } => match kind {
+                ContactHistoryKind::Invoice => {
+                    if self.open_desktop_app(AppId::new("invoices"), now).is_ok() {
+                        self.invoices.document_tab = crate::invoices::DocumentTab::Invoices;
+                        self.invoices.view = crate::invoices::InvoicesView::List;
+                        self.invoices.status_filter = None;
+                        self.invoices.offer_filter = None;
+                        self.invoices.query = query;
+                    }
+                }
+                ContactHistoryKind::Offer => {
+                    if self.open_desktop_app(AppId::new("invoices"), now).is_ok() {
+                        self.invoices.document_tab = crate::invoices::DocumentTab::Offers;
+                        self.invoices.view = crate::invoices::InvoicesView::List;
+                        self.invoices.offer_filter = None;
+                        self.invoices.query = query;
+                    }
+                }
+                ContactHistoryKind::Trip => {
+                    if self.open_desktop_app(AppId::new("fleet"), now).is_ok() {
+                        self.fleet.view = crate::fleet::FleetView::Logbook;
+                        self.fleet.selected_vehicle_filter = None;
+                        self.fleet.purpose_filter = "all".to_string();
+                        self.fleet.date_from.clear();
+                        self.fleet.date_to.clear();
+                        self.fleet.query = query;
+                    }
+                }
+            },
+        }
+    }
+
     /// Opens the owning module and jumps straight to a palette record.
     pub fn open_palette_record(&mut self, record: PaletteRecord, now: i64) -> CoreResult<()> {
         self.open_desktop_app(record.app(), now)?;
@@ -2457,6 +2508,9 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
             state.editor_open = true;
             state.desktop_open = false;
         }
+        if let Some(action) = state.contacts.history_action.take() {
+            state.apply_contact_history_action(action, now);
+        }
         if let Some(app) = outcome.open_app {
             if state.open_desktop_app(app, now).is_err() {
                 state.desktop_open = true;
@@ -2621,6 +2675,11 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                 state.desktop_windows.close(AppId::new("contacts"), now);
             }
             state.desktop_open = true;
+        }
+        if let Some(action) = state.contacts.history_action.take() {
+            state.apply_contact_history_action(action, now);
+            ctx.request_repaint();
+            return;
         }
         draw_module_palette(ctx, &theme, &texts, state, now);
         paint_view_transition(ctx, &theme, state.view_fade);
@@ -7427,5 +7486,209 @@ mod tests {
             .expect("persistent state");
         assert_eq!(state.menu_saved, Some(3));
         assert_eq!(state.menu_choice, Some(3));
+    }
+
+    #[test]
+    fn contact_history_actions_open_records_and_show_them_in_their_lists() {
+        use crate::contacts::ContactHistoryAction;
+        use socdof_core::domain::contact::{Contact, ContactKind};
+        use socdof_core::domain::contact_history::ContactHistoryKind;
+        use socdof_core::domain::fleet::{FleetTrip, FleetVehicle};
+        use socdof_core::domain::invoice::{Invoice, InvoiceLine, InvoiceStatus};
+        use socdof_core::domain::offer::{Offer, OfferStatus};
+        use socdof_core::domain::user::{User, UserRole};
+
+        let store = Store::open_in_memory().expect("store");
+        let admin = User {
+            id: uuid::Uuid::new_v4(),
+            username: "admin".to_string(),
+            display_name: "Admin".to_string(),
+            role: UserRole::Admin,
+            role_id: None,
+            active: true,
+            password_hash: "test-hash".to_string(),
+            must_change_password: false,
+            passwordless: false,
+            created_at: now_millis(),
+            updated_at: now_millis(),
+        };
+        store.insert_user(&admin).expect("insert admin");
+        let mut contact = Contact::new(ContactKind::Company, 1_000);
+        contact.name = Some("Verlauf GmbH".to_string());
+        store.insert_contact(&contact).expect("contact");
+        let line = InvoiceLine {
+            description: "Beratung".to_string(),
+            quantity_milli: 1_000,
+            unit_price: Money::from_cents(10_000),
+            tax_rate_bp: 1_900,
+            discount_bp: 0,
+            product_id: None,
+        };
+        let invoice_id = uuid::Uuid::new_v4();
+        store
+            .insert_invoice(&Invoice {
+                id: invoice_id,
+                number: "INV/2026/0001".to_string(),
+                contact_id: contact.id,
+                status: InvoiceStatus::Sent,
+                issued_at: 1_000,
+                due_at: 2_000,
+                currency_symbol: "€".to_string(),
+                note: None,
+                tax_total_override_cents: None,
+                subject: None,
+                sdi: Default::default(),
+                channel: Default::default(),
+                lines: vec![line.clone()],
+            })
+            .expect("invoice");
+        let offer_id = uuid::Uuid::new_v4();
+        store
+            .insert_offer(&Offer {
+                id: offer_id,
+                number: "ANG/2026/0001".to_string(),
+                contact_id: contact.id,
+                status: OfferStatus::Draft,
+                issued_at: 1_000,
+                valid_until: 2_000,
+                currency_symbol: "€".to_string(),
+                subject: None,
+                note: None,
+                converted_invoice_id: None,
+                converted_invoice_number: None,
+                lines: vec![line],
+            })
+            .expect("offer");
+        let vehicle = FleetVehicle {
+            id: uuid::Uuid::new_v4(),
+            license_plate: "BZ 101".to_string(),
+            make: "VW".to_string(),
+            model: "Bus".to_string(),
+            vehicle_type: "van".to_string(),
+            fuel_type: "diesel".to_string(),
+            vin: String::new(),
+            current_odometer: 1_000,
+            assigned_driver: "Ada".to_string(),
+            contact_id: Some(contact.id),
+            year: Some(2024),
+            next_inspection_due: String::new(),
+            notes: String::new(),
+            status: "active".to_string(),
+            created_at: 1_000,
+        };
+        store.insert_fleet_vehicle(&vehicle).expect("vehicle");
+        let trip_id = uuid::Uuid::new_v4();
+        store
+            .insert_fleet_trip(&FleetTrip {
+                id: trip_id,
+                vehicle_id: vehicle.id,
+                vehicle_plate: "BZ 101".to_string(),
+                driver: "Ada".to_string(),
+                date: "2026-12-12".to_string(),
+                start_time: "08:00".to_string(),
+                end_time: "09:00".to_string(),
+                start_location: "Büro".to_string(),
+                end_location: "Kunde".to_string(),
+                purpose: "business".to_string(),
+                reason: "Besuch".to_string(),
+                customer_name: "Verlauf GmbH".to_string(),
+                contact_id: None,
+                start_km: 1_000,
+                end_km: 1_050,
+                distance_km: 50,
+                notes: String::new(),
+                created_at: 1_000,
+            })
+            .expect("trip");
+
+        let mut state = GalleryState::from_store(Language::De, Appearance::Light, "indigo", store)
+            .expect("state");
+        state.auth.user = Some(admin);
+        let now = now_millis();
+        state
+            .open_palette_record(
+                PaletteRecord::new(PaletteRecordKind::Contact, contact.id),
+                now,
+            )
+            .expect("open contact");
+
+        state.apply_contact_history_action(
+            ContactHistoryAction::Open {
+                kind: ContactHistoryKind::Invoice,
+                id: invoice_id,
+            },
+            now,
+        );
+        assert!(state.invoices_open);
+        assert_eq!(state.invoices.selected, Some(invoice_id));
+        assert_eq!(state.invoices.view, crate::invoices::InvoicesView::Detail);
+
+        state.apply_contact_history_action(
+            ContactHistoryAction::Open {
+                kind: ContactHistoryKind::Offer,
+                id: offer_id,
+            },
+            now,
+        );
+        assert!(state.invoices_open);
+        assert_eq!(
+            state.invoices.document_tab,
+            crate::invoices::DocumentTab::Offers
+        );
+        assert!(state.invoices.offer_editor.is_some());
+
+        state.apply_contact_history_action(
+            ContactHistoryAction::Open {
+                kind: ContactHistoryKind::Trip,
+                id: trip_id,
+            },
+            now,
+        );
+        assert!(state.fleet_open);
+        assert_eq!(
+            state.fleet.trip_draft.as_ref().map(|trip| trip.id),
+            Some(trip_id)
+        );
+
+        state.apply_contact_history_action(
+            ContactHistoryAction::ShowInList {
+                kind: ContactHistoryKind::Invoice,
+                query: "INV/2026/0001".to_string(),
+            },
+            now,
+        );
+        assert!(state.invoices_open);
+        assert_eq!(
+            state.invoices.document_tab,
+            crate::invoices::DocumentTab::Invoices
+        );
+        assert_eq!(state.invoices.view, crate::invoices::InvoicesView::List);
+        assert_eq!(state.invoices.query, "INV/2026/0001");
+
+        state.apply_contact_history_action(
+            ContactHistoryAction::ShowInList {
+                kind: ContactHistoryKind::Offer,
+                query: "ANG/2026/0001".to_string(),
+            },
+            now,
+        );
+        assert!(state.invoices_open);
+        assert_eq!(
+            state.invoices.document_tab,
+            crate::invoices::DocumentTab::Offers
+        );
+        assert_eq!(state.invoices.query, "ANG/2026/0001");
+
+        state.apply_contact_history_action(
+            ContactHistoryAction::ShowInList {
+                kind: ContactHistoryKind::Trip,
+                query: "BZ 101".to_string(),
+            },
+            now,
+        );
+        assert!(state.fleet_open);
+        assert_eq!(state.fleet.view, crate::fleet::FleetView::Logbook);
+        assert_eq!(state.fleet.query, "BZ 101");
+        assert_eq!(state.fleet.filtered_trips().len(), 1);
     }
 }

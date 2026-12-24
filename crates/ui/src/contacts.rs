@@ -14,13 +14,17 @@ use egui::{Align, Context, Rect, RichText, Rounding, Sense, Stroke, Vec2, Widget
 use socdof_core::contact_import_export::{export_contacts_csv, export_contacts_vcard};
 use socdof_core::contact_import_export::{parse_contacts_csv, parse_contacts_vcard};
 use socdof_core::domain::contact::{Contact, ContactKind, ContactPerson, ContactType};
+use socdof_core::domain::contact_history::{
+    ContactHistory, ContactHistoryEntry, ContactHistoryKind,
+};
 use socdof_core::domain::countries::{search_countries, Country};
 use socdof_core::domain::settings::Language;
+use socdof_core::money::Money;
 use socdof_core::store::Store;
 use uuid::Uuid;
 
 use crate::components::{
-    badge, button, card, empty_state, search_field_reserved, ButtonVariant, Tone,
+    badge, button, button_with_id, card, empty_state, search_field_reserved, ButtonVariant, Tone,
 };
 use crate::controls::{select, text_field, PopupState};
 use crate::focus::FocusState;
@@ -151,6 +155,25 @@ impl ContactDraft {
     }
 }
 
+/// Pending navigation from a history row of the contact detail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContactHistoryAction {
+    /// Opens the invoice, offer or trip itself.
+    Open {
+        /// Document or trip kind.
+        kind: ContactHistoryKind,
+        /// Identifier of the record.
+        id: Uuid,
+    },
+    /// Opens the owning module list with this search text.
+    ShowInList {
+        /// Document or trip kind.
+        kind: ContactHistoryKind,
+        /// Search text (number or licence plate) of the record.
+        query: String,
+    },
+}
+
 /// State of the contacts screen.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ContactsState {
@@ -196,6 +219,8 @@ pub struct ContactsState {
     pub back: bool,
     /// Draft handed from the detail view to the Editor module: title and formatted body.
     pub open_editor: Option<(String, String)>,
+    /// History row chosen in the detail view, handled by the shell.
+    pub history_action: Option<ContactHistoryAction>,
     loaded_query: String,
     reload: bool,
     legacy_sanitized: bool,
@@ -1772,6 +1797,344 @@ fn detail_view(
             body,
         ));
     }
+
+    ui.add_space(12.0);
+    let history = store.contact_history(contact.id).unwrap_or_default();
+    let section = card(ui, theme, |ui| {
+        history_section(ui, theme, texts, focus, contact.id, &history)
+    });
+    if let Some(action) = section.inner {
+        state.history_action = Some(action);
+    }
+}
+
+/// Tone of the status badge of one history row.
+fn history_tone(kind: ContactHistoryKind, status_key: &str) -> Tone {
+    match (kind, status_key) {
+        (ContactHistoryKind::Invoice, "invoices_status_paid") => Tone::Success,
+        (ContactHistoryKind::Invoice, "invoices_status_sent")
+        | (ContactHistoryKind::Invoice, "invoices_status_overdue") => Tone::Warning,
+        (ContactHistoryKind::Offer, "offers_status_converted") => Tone::Success,
+        (ContactHistoryKind::Trip, _) => Tone::Accent,
+        _ => Tone::Neutral,
+    }
+}
+
+/// History card of the contact detail: four KPIs and the chronological entry list.
+fn history_section(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    contact_id: Uuid,
+    history: &ContactHistory,
+) -> Option<ContactHistoryAction> {
+    ui.set_width(ui.available_width());
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(18.0, 18.0), Sense::hover());
+        Icon::History.draw(ui.painter(), rect, theme.palette.text_muted, 1.6);
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(texts.get("contacts_history_title"))
+                .size(FONT_BODY)
+                .family(crate::theme::semibold())
+                .color(theme.palette.text),
+        );
+    });
+    ui.add_space(8.0);
+
+    let currency = crate::reports::CURRENCY;
+    let revenue_text = Money::from_cents(history.total_revenue_cents).format_localized(currency);
+    let revenue = crate::motion::count_text(
+        ui.ctx(),
+        egui::Id::new(("contacts-history-revenue", contact_id)),
+        &revenue_text,
+        crate::motion::COUNT_SECONDS,
+    );
+    let open_text = Money::from_cents(history.open_amount_cents).format_localized(currency);
+    let open = crate::motion::count_text(
+        ui.ctx(),
+        egui::Id::new(("contacts-history-open", contact_id)),
+        &open_text,
+        crate::motion::COUNT_SECONDS,
+    );
+    let count_text = history.invoice_count.to_string();
+    let count = crate::motion::count_text(
+        ui.ctx(),
+        egui::Id::new(("contacts-history-count", contact_id)),
+        &count_text,
+        crate::motion::COUNT_SECONDS,
+    );
+    let last = history
+        .last_activity_millis
+        .map(crate::reports::format_date)
+        .unwrap_or_else(|| "–".to_string());
+    let kpis = [
+        (
+            texts.get("contacts_history_kpi_revenue"),
+            revenue,
+            theme.palette.success,
+        ),
+        (
+            texts.get("contacts_history_kpi_open"),
+            open,
+            theme.palette.warning,
+        ),
+        (
+            texts.get("contacts_history_kpi_invoices"),
+            count,
+            theme.palette.text,
+        ),
+        (
+            texts.get("contacts_history_kpi_last"),
+            last,
+            theme.palette.text,
+        ),
+    ];
+    ui.columns(4, |columns| {
+        for (column, (label, value, color)) in columns.iter_mut().zip(kpis) {
+            egui::Frame::none()
+                .fill(theme.palette.surface_muted)
+                .rounding(Rounding::same(10.0))
+                .inner_margin(egui::Margin::symmetric(10.0, 8.0))
+                .show(column, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new(label)
+                            .size(11.0)
+                            .color(theme.palette.text_muted),
+                    );
+                    ui.label(
+                        RichText::new(value)
+                            .size(FONT_BODY)
+                            .strong()
+                            .family(egui::FontFamily::Monospace)
+                            .color(color),
+                    );
+                });
+        }
+    });
+
+    ui.add_space(10.0);
+    if history.entries.is_empty() {
+        empty_state(
+            ui,
+            theme,
+            texts.get("contacts_history_empty_title"),
+            texts.get("contacts_history_empty_hint"),
+        );
+        return None;
+    }
+
+    let compact = ui.available_width() < 720.0;
+    let mut chosen = None;
+    for (index, entry) in history.entries.iter().enumerate() {
+        if index > 0 {
+            ui.add_space(6.0);
+        }
+        if let Some(action) = history_row(ui, theme, texts, focus, contact_id, entry, compact) {
+            if chosen.is_none() {
+                chosen = Some(action);
+            }
+        }
+    }
+    chosen
+}
+
+/// One clickable history row with a separate "show in list" button.
+fn history_row(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    contact_id: Uuid,
+    entry: &ContactHistoryEntry,
+    compact: bool,
+) -> Option<ContactHistoryAction> {
+    let tone = history_tone(entry.kind, entry.status_key);
+    let amount = Money::from_cents(entry.amount_cents).format_localized(&entry.currency_symbol);
+    let date = crate::reports::format_date(entry.date_millis);
+    let mut action = None;
+    // On a phone panel the button wraps below the row instead of pushing it past the card.
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.spacing_mut().item_spacing.y = 6.0;
+        let show_label = texts.get("contacts_history_show_in_list");
+        let button_width = ui
+            .painter()
+            .layout_no_wrap(
+                show_label.to_string(),
+                egui::FontId::proportional(FONT_BODY),
+                theme.palette.text,
+            )
+            .size()
+            .x
+            + 28.0;
+        let info_width = if compact {
+            ui.available_width()
+        } else {
+            (ui.available_width() - button_width - 8.0).max(180.0)
+        };
+        let info = ui.allocate_ui_with_layout(
+            Vec2::new(info_width, 44.0),
+            egui::Layout::left_to_right(Align::Center),
+            |ui| {
+                egui::Frame::none()
+                    .fill(theme.palette.surface_muted)
+                    .rounding(Rounding::same(10.0))
+                    .inner_margin(egui::Margin::symmetric(10.0, 6.0))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.set_min_height(30.0);
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        if compact {
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(texts.get(entry.kind.label_key()))
+                                            .size(FONT_SMALL)
+                                            .strong()
+                                            .color(theme.palette.text_muted),
+                                    );
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(entry.number.clone())
+                                                .size(FONT_SMALL)
+                                                .strong()
+                                                .family(egui::FontFamily::Monospace)
+                                                .color(theme.palette.text),
+                                        )
+                                        .truncate(true),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(Align::Center),
+                                        |ui| {
+                                            ui.label(
+                                                RichText::new(amount.clone())
+                                                    .size(FONT_SMALL)
+                                                    .family(egui::FontFamily::Monospace)
+                                                    .color(theme.palette.text),
+                                            );
+                                        },
+                                    );
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(date.clone())
+                                            .size(FONT_SMALL)
+                                            .color(theme.palette.text_muted),
+                                    );
+                                    badge(ui, theme, texts.get(entry.status_key), tone);
+                                });
+                            });
+                        } else {
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(96.0, 20.0),
+                                egui::Layout::left_to_right(Align::Center),
+                                |ui| {
+                                    badge(
+                                        ui,
+                                        theme,
+                                        texts.get(entry.kind.label_key()),
+                                        Tone::Neutral,
+                                    );
+                                },
+                            );
+                            let fixed = 96.0 + 78.0 + 100.0 + 112.0 + 5.0 * 8.0;
+                            let number_width = (ui.available_width() - fixed).max(70.0);
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(number_width, 20.0),
+                                egui::Layout::left_to_right(Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(entry.number.clone())
+                                                .size(FONT_SMALL)
+                                                .strong()
+                                                .family(egui::FontFamily::Monospace)
+                                                .color(theme.palette.text),
+                                        )
+                                        .truncate(true),
+                                    );
+                                },
+                            );
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(78.0, 20.0),
+                                egui::Layout::left_to_right(Align::Center),
+                                |ui| {
+                                    ui.label(
+                                        RichText::new(date.clone())
+                                            .size(FONT_SMALL)
+                                            .color(theme.palette.text_muted),
+                                    );
+                                },
+                            );
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(100.0, 20.0),
+                                egui::Layout::right_to_left(Align::Center),
+                                |ui| {
+                                    ui.label(
+                                        RichText::new(amount.clone())
+                                            .size(FONT_SMALL)
+                                            .family(egui::FontFamily::Monospace)
+                                            .color(theme.palette.text),
+                                    );
+                                },
+                            );
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(112.0, 20.0),
+                                egui::Layout::left_to_right(Align::Center),
+                                |ui| {
+                                    badge(ui, theme, texts.get(entry.status_key), tone);
+                                },
+                            );
+                        }
+                    });
+            },
+        );
+        let rect = info.response.rect;
+        let id = egui::Id::new(("contacts-history-row", contact_id, entry.kind, entry.id));
+        let focused = focus.register(id);
+        let response = ui.interact(rect, id, Sense::click());
+        if response.clicked() {
+            focus.set_focus(Some(id));
+        }
+        if response.hovered() || focused {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            ui.painter().rect_stroke(
+                rect.shrink(0.5),
+                Rounding::same(10.0),
+                Stroke::new(1.0_f32, theme.accent.border),
+            );
+        }
+        if focused {
+            focus.ring(ui, theme, rect);
+        }
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, entry.number.clone()));
+        if response.clicked() || focus.activate(id) {
+            action = Some(ContactHistoryAction::Open {
+                kind: entry.kind,
+                id: entry.id,
+            });
+        }
+        let button_id = egui::Id::new(("contacts-history-list", contact_id, entry.kind, entry.id));
+        if button_with_id(
+            ui,
+            theme,
+            focus,
+            button_id,
+            show_label,
+            ButtonVariant::Secondary,
+        )
+        .activated
+        {
+            action = Some(ContactHistoryAction::ShowInList {
+                kind: entry.kind,
+                query: entry.search_text.clone(),
+            });
+        }
+    });
+    action
 }
 
 /// Writes the localized name of a suggestion into the draft, as selecting it in the legacy modal
@@ -2574,5 +2937,231 @@ mod tests {
         let (store, _state, texts) = seeded();
         seed_sample(&store, &texts).expect("second seed");
         assert_eq!(store.contact_count().expect("count"), 3);
+    }
+
+    fn history_store() -> (Store, Contact, Uuid, Uuid, Uuid) {
+        use socdof_core::domain::fleet::{FleetTrip, FleetVehicle};
+        use socdof_core::domain::invoice::{Invoice, InvoiceLine, InvoiceStatus};
+        use socdof_core::domain::offer::{Offer, OfferStatus};
+        use socdof_core::money::Money;
+
+        let store = Store::open_in_memory().expect("store");
+        let mut contact = Contact::new(ContactKind::Company, SAMPLE_NOW_MS);
+        contact.name = Some("Verlauf GmbH".to_string());
+        contact.company_name = contact.name.clone();
+        store.insert_contact(&contact).expect("contact");
+        let line = InvoiceLine {
+            description: "Beratung".to_string(),
+            quantity_milli: 1_000,
+            unit_price: Money::from_cents(10_000),
+            tax_rate_bp: 1_900,
+            discount_bp: 0,
+            product_id: None,
+        };
+        let make_invoice = |number: &str, status: InvoiceStatus, issued_at: i64| Invoice {
+            id: Uuid::new_v4(),
+            number: number.to_string(),
+            contact_id: contact.id,
+            status,
+            issued_at,
+            due_at: issued_at + 14 * 86_400_000,
+            currency_symbol: "€".to_string(),
+            note: None,
+            tax_total_override_cents: None,
+            subject: None,
+            sdi: Default::default(),
+            channel: Default::default(),
+            lines: vec![line.clone()],
+        };
+        let invoice = make_invoice("INV/2026/0001", InvoiceStatus::Paid, 1_796_000_000_000);
+        store.insert_invoice(&invoice).expect("invoice");
+        store
+            .insert_invoice(&make_invoice(
+                "INV/2026/0002",
+                InvoiceStatus::Sent,
+                1_796_100_000_000,
+            ))
+            .expect("invoice");
+        store
+            .insert_invoice(&make_invoice(
+                "INV/2026/0003",
+                InvoiceStatus::Overdue,
+                1_796_200_000_000,
+            ))
+            .expect("invoice");
+        let offer = Offer {
+            id: Uuid::new_v4(),
+            number: "ANG/2026/0001".to_string(),
+            contact_id: contact.id,
+            status: OfferStatus::Draft,
+            issued_at: 1_796_300_000_000,
+            valid_until: 1_797_000_000_000,
+            currency_symbol: "€".to_string(),
+            subject: None,
+            note: None,
+            converted_invoice_id: None,
+            converted_invoice_number: None,
+            lines: vec![line],
+        };
+        store.insert_offer(&offer).expect("offer");
+        let vehicle = FleetVehicle {
+            id: Uuid::new_v4(),
+            license_plate: "BZ 101".to_string(),
+            make: "VW".to_string(),
+            model: "Bus".to_string(),
+            vehicle_type: "van".to_string(),
+            fuel_type: "diesel".to_string(),
+            vin: String::new(),
+            current_odometer: 1_000,
+            assigned_driver: "Ada".to_string(),
+            contact_id: Some(contact.id),
+            year: Some(2020),
+            next_inspection_due: String::new(),
+            notes: String::new(),
+            status: "active".to_string(),
+            created_at: SAMPLE_NOW_MS,
+        };
+        store.insert_fleet_vehicle(&vehicle).expect("vehicle");
+        let trip = FleetTrip {
+            id: Uuid::new_v4(),
+            vehicle_id: vehicle.id,
+            vehicle_plate: "BZ 101".to_string(),
+            driver: "Ada".to_string(),
+            date: "2026-12-12".to_string(),
+            start_time: "08:00".to_string(),
+            end_time: "09:00".to_string(),
+            start_location: "Büro".to_string(),
+            end_location: "Kunde".to_string(),
+            purpose: "business".to_string(),
+            reason: "Besuch".to_string(),
+            customer_name: "Verlauf GmbH".to_string(),
+            contact_id: None,
+            start_km: 1_000,
+            end_km: 1_050,
+            distance_km: 50,
+            notes: String::new(),
+            created_at: SAMPLE_NOW_MS,
+        };
+        store.insert_fleet_trip(&trip).expect("trip");
+        (store, contact, invoice.id, offer.id, trip.id)
+    }
+
+    #[test]
+    fn history_shows_entries_kpis_and_a_clean_empty_state() {
+        let (store, contact, _invoice, _offer, _trip) = history_store();
+        let texts = UiTexts::embedded(Language::De).expect("catalogue");
+        let mut state = ContactsState::new();
+        state.refresh(&store).expect("refresh");
+        state.select(contact.id);
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("contacts_history_title")));
+        assert!(painted.contains(texts.get("contacts_history_kpi_revenue")));
+        assert!(painted.contains("119,00 €"));
+        assert!(painted.contains("238,00 €"));
+        assert!(painted.contains(texts.get("contacts_history_kpi_invoices")));
+        assert!(painted.contains(texts.get("contacts_history_kpi_last")));
+        assert!(painted.contains("INV/2026/0001"));
+        assert!(painted.contains("ANG/2026/0001"));
+        assert!(painted.contains("BZ 101"));
+        assert!(painted.contains("15,00 €"));
+        assert!(painted.contains(texts.get("fleet_purpose_business")));
+        let newest = painted.find("BZ 101").expect("trip row");
+        let older = painted.find("INV/2026/0001").expect("invoice row");
+        assert!(newest < older, "newest entry is painted first");
+        assert!(painted.contains("12.12.2026"));
+
+        // A contact without documents or trips keeps a clear empty state.
+        let store = Store::open_in_memory().expect("store");
+        let mut lonely = Contact::new(ContactKind::Person, SAMPLE_NOW_MS);
+        lonely.name = Some("Ohne Verlauf".to_string());
+        store.insert_contact(&lonely).expect("contact");
+        let mut state = ContactsState::new();
+        state.refresh(&store).expect("refresh");
+        state.select(lonely.id);
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("contacts_history_empty_title")));
+        assert!(painted.contains(texts.get("contacts_history_empty_hint")));
+    }
+
+    #[test]
+    fn history_rows_open_by_enter_and_show_in_list_uses_the_search_text() {
+        let (store, contact, invoice, offer, _trip) = history_store();
+        let mut state = ContactsState::new();
+        state.refresh(&store).expect("refresh");
+        state.select(contact.id);
+        let text = UiTexts::embedded(Language::De).expect("catalogue");
+        let theme = Theme::new(Appearance::Light, "indigo");
+        let ctx = crate::theme::headless_context();
+        let mut focus = FocusState::default();
+
+        let row_id = egui::Id::new((
+            "contacts-history-row",
+            contact.id,
+            ContactHistoryKind::Invoice,
+            invoice,
+        ));
+        focus.set_focus(Some(row_id));
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1000.0, 1800.0),
+            )),
+            events: vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            }],
+            ..Default::default()
+        };
+        let _ = ctx.run(input(), |ctx| {
+            focus.begin_frame(ctx);
+            contacts(
+                ctx,
+                &theme,
+                &text,
+                &mut focus,
+                &mut state,
+                &store,
+                SAMPLE_NOW_MS,
+            );
+        });
+        assert_eq!(
+            state.history_action,
+            Some(ContactHistoryAction::Open {
+                kind: ContactHistoryKind::Invoice,
+                id: invoice,
+            })
+        );
+
+        // The button next to the row asks the shell to filter the owning list.
+        state.history_action = None;
+        let offer_button = egui::Id::new((
+            "contacts-history-list",
+            contact.id,
+            ContactHistoryKind::Offer,
+            offer,
+        ));
+        focus.set_focus(Some(offer_button));
+        let _ = ctx.run(input(), |ctx| {
+            focus.begin_frame(ctx);
+            contacts(
+                ctx,
+                &theme,
+                &text,
+                &mut focus,
+                &mut state,
+                &store,
+                SAMPLE_NOW_MS,
+            );
+        });
+        assert_eq!(
+            state.history_action,
+            Some(ContactHistoryAction::ShowInList {
+                kind: ContactHistoryKind::Offer,
+                query: "ANG/2026/0001".to_string(),
+            })
+        );
     }
 }

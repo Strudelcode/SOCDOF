@@ -8,6 +8,7 @@ pub mod accounting_report;
 pub mod appointment;
 pub mod billing;
 pub mod contact;
+pub mod contact_history;
 pub mod countries;
 pub mod document;
 pub mod dunning;

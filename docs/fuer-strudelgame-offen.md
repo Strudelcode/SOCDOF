@@ -1,6 +1,6 @@
 # Für Strudelgame offen — was nur du tun kannst
 
-Stand: 22. Dezember 2026, Runde 170. Alles, was ohne dich machbar war, ist im Repository auf
+Stand: 24. Dezember 2026, Runde 177. Alles, was ohne dich machbar war, ist im Repository auf
 `main` erledigt und lokal geprüft. Dieses Dokument listet die Handgriffe, die deinen Account, deinen
 Rechner oder dein GitHub brauchen. Jeder Schritt ist für Einsteiger beschrieben.
 
@@ -202,6 +202,8 @@ Zum Schluss prüfe Runde 175 am echten Fenster: Drücke auf dem Desktop, in eine
 
 Zum Schluss prüfe Runde 176 am echten Fenster (Desktop und Web): Öffne **Berichte** und prüfe im Abschnitt „Einnahmen und Ausgaben“, dass für das aktuelle Jahr die Kennzahlenzeile (Summe Einnahmen, Summe Ausgaben, Saldo, bester Monat), die Legende und das Diagramm mit zwei Linien und Flächen erscheinen. Fahre mit der Maus über die Monatspunkte: Der Callout und die Zeile darunter müssen Monat, Einnahmen, Ausgaben und Saldo zeigen; Monate ohne Buchung müssen als Lücke sichtbar sein (keine Linie über die Lücke, Tabelle „–“), ein Monat mit nur einer Seite auf der anderen Seite `0,00 €`. Klicke ins Diagramm und wechsle mit den Pfeiltasten den Monat. Wechsle das Jahr über ‹/› und über das Auswahlfeld (aktuelles Jahr ± zwei Jahre): Kennzahlen, Linie und Tabelle müssen sich passend ändern, die Linie zeichnet sich neu auf; ein Jahr ohne Buchungen zeigt „Keine Daten im Jahr“ statt eines leeren Diagramms. Prüfe hell und dunkel, dass Einnahmen (durchgezogen, Kreis) und Ausgaben (gestrichelt, Raute) auch ohne Farbunterscheidung auseinanderzuhalten sind, und dass „Bewegung reduzieren“ sofort den Endzustand zeigt. Im Browser sind diese Schritte mit `r176-flow-data-*`, `r176-flow-table-*`, `r176-year-2025-*`, `r176-year-select-*` und `r176-flow-empty-*` hell und dunkel belegt; die Sichtprüfung am echten Fenster bleibt offen.
 
+
+Zum Schluss prüfe Runde 177 am echten Fenster (Desktop und Web): Öffne **Kontakte**, wähle einen Kontakt mit Rechnungen, Angeboten und Fahrten und scrolle in der Detailansicht zum Bereich „Verlauf“. Die Zeilen müssen nach Datum absteigend stehen und je Zeile Typ, Nummer, Datum, Betrag und Status zeigen; Fahrten müssen über den Kontakt an der Fahrt oder am Fahrzeug erscheinen. Prüfe die vier Kennzahlen (Gesamtumsatz, offene Beträge, Anzahl Rechnungen, letzte Aktivität) und dass sie beim Öffnen hochzählen (mit „Bewegung reduzieren“ sofort auf dem Endwert). Klicke eine Zeile mit der Maus an und drücke bei einer anderen Zeile **Enter**: Beide müssen den Datensatz im richtigen Modul öffnen. Klicke bei einer Zeile auf **„In Liste zeigen“**: Die Liste des Moduls muss mit dem Suchtext der Nummer bzw. des Kennzeichens erscheinen. Öffne einen Kontakt ohne Einträge und prüfe den leeren Zustand mit `0,00 €`, `–` und „Noch keine Aktivität“, hell und dunkel. Im Browser sind Darstellung, leerer Zustand, Klick auf eine Rechnungszeile und „In Liste zeigen“ beim Angebot mit `r177-history-data-*`, `r177-history-rows-*`, `r177-history-empty-*`, `r177-history-open-light.png` und `r177-history-list-light.png` belegt (siehe `r177-browser-proof.md`); Enter und die Listenwege für Rechnung und Fahrt sind nur per Test belegt, die Sichtprüfung am echten Fenster bleibt offen.
 
 ## 5. Nach dem 1. Januar 2027: CI wieder laufen lassen
 

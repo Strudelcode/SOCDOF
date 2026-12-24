@@ -9,6 +9,7 @@ use crate::domain::accounting::JournalEntry;
 use crate::domain::appointment::Appointment;
 use crate::domain::billing::BillingItem;
 use crate::domain::contact::Contact;
+use crate::domain::contact_history::{build_contact_history, ContactHistory};
 use crate::domain::document::Document;
 use crate::domain::fleet::{FleetFuel, FleetTrip, FleetVehicle};
 use crate::domain::invoice::Invoice;
@@ -1439,6 +1440,19 @@ impl Store {
     /// Frozen recipients of all offers, keyed by offer id.
     pub fn offer_recipients(&self) -> CoreResult<std::collections::HashMap<uuid::Uuid, Contact>> {
         offers::recipients(&self.conn)
+    }
+
+    /// Invoices, offers and fleet trips of one contact, newest first, with their sums.
+    ///
+    /// A trip belongs to the contact when the trip names it or when its vehicle does.
+    pub fn contact_history(&self, contact_id: uuid::Uuid) -> CoreResult<ContactHistory> {
+        let invoices = invoices::list(&self.conn)?;
+        let offers = offers::list(&self.conn)?;
+        let trips = fleet::list_trips(&self.conn)?;
+        let vehicles = fleet::list_vehicles(&self.conn)?;
+        Ok(build_contact_history(
+            contact_id, &invoices, &offers, &trips, &vehicles,
+        ))
     }
 
     /// Converts an offer into a new invoice of the invoice number series, atomically.

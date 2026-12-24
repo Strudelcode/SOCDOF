@@ -44,7 +44,7 @@ use socdof_ui::auth::{auth, AuthState, AuthView, SetupAccountType, SetupTemplate
 use socdof_ui::auth_screens::{module_visible_for, template_apps_for};
 use socdof_ui::calculator::{calculator_window, CalculatorWindow};
 use socdof_ui::chrome::{app_chrome, app_title};
-use socdof_ui::contacts::{contacts_window, ContactsState};
+use socdof_ui::contacts::{contacts_window, ContactHistoryAction, ContactsState};
 use socdof_ui::dashboard::{
     dashboard_window, DashboardAction, DashboardData, DashboardState, StockMoveRow,
 };
@@ -1149,6 +1149,75 @@ impl WebApp {
                 );
             }
             self.windows.focus(app);
+        }
+        // A history row of the contact detail opens its record or shows it in its module list.
+        if let Some(action) = self.contacts.history_action.take() {
+            use socdof_core::domain::contact_history::ContactHistoryKind;
+            let opened = match action {
+                ContactHistoryAction::Open { kind, id } => {
+                    let record = match kind {
+                        ContactHistoryKind::Invoice => {
+                            PaletteRecord::new(PaletteRecordKind::Invoice, id)
+                        }
+                        ContactHistoryKind::Offer => {
+                            PaletteRecord::new(PaletteRecordKind::Offer, id)
+                        }
+                        ContactHistoryKind::Trip => PaletteRecord::new(PaletteRecordKind::Trip, id),
+                    };
+                    let result = self.open_screen(record.app(), now);
+                    if result.is_ok() {
+                        self.apply_palette_record(record);
+                    }
+                    Some(record.app())
+                }
+                ContactHistoryAction::ShowInList { kind, query } => match kind {
+                    ContactHistoryKind::Invoice => {
+                        if self.open_screen(AppId::new("invoices"), now).is_ok() {
+                            self.invoices.document_tab = DocumentTab::Invoices;
+                            self.invoices.view = InvoicesView::List;
+                            self.invoices.status_filter = None;
+                            self.invoices.offer_filter = None;
+                            self.invoices.query = query;
+                        }
+                        Some(AppId::new("invoices"))
+                    }
+                    ContactHistoryKind::Offer => {
+                        if self.open_screen(AppId::new("invoices"), now).is_ok() {
+                            self.invoices.document_tab = DocumentTab::Offers;
+                            self.invoices.view = InvoicesView::List;
+                            self.invoices.offer_filter = None;
+                            self.invoices.query = query;
+                        }
+                        Some(AppId::new("invoices"))
+                    }
+                    ContactHistoryKind::Trip => {
+                        if self.open_screen(AppId::new("fleet"), now).is_ok() {
+                            self.fleet.view = FleetView::Logbook;
+                            self.fleet.selected_vehicle_filter = None;
+                            self.fleet.purpose_filter = "all".to_string();
+                            self.fleet.date_from.clear();
+                            self.fleet.date_to.clear();
+                            self.fleet.query = query;
+                        }
+                        Some(AppId::new("fleet"))
+                    }
+                },
+            };
+            if let Some(app) = opened {
+                if !self.windows.is_open(app) {
+                    let area = work_area(ctx.screen_rect());
+                    let index = self.windows.windows().len();
+                    self.windows.open(
+                        Window::new(
+                            app,
+                            app_title(texts, app_chrome(app.as_str())),
+                            app_window_rect(area, app, index),
+                        ),
+                        now,
+                    );
+                }
+                self.windows.focus(app);
+            }
         }
         // The App Store's desktop pin changes the grid; the host owns the tiles, so it runs the
         // request and stores the new order in the same frame.

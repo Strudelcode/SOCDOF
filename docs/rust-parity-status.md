@@ -1,4 +1,4 @@
-# Rust-Edition: was steht, was fehlt (Stand 2026-12-23)
+# Rust-Edition: was steht, was fehlt (Stand 2026-12-24)
 
 Diese Datei ist die kurze Gesamtübersicht über die Portierung von `SOCDOF - TS/` nach `crates/`.
 Sie ergänzt die Detaildokumente:
@@ -19,6 +19,20 @@ Sie ergänzt die Detaildokumente:
 | **Abweichung** | Bewusst anders, weil egui/Plattform es nicht hergeben (begründet) |
 
 ## 1. Was 1:1 fertig ist
+
+> **Runde 177 (2026-12-24).** Die Kontakt-Detailansicht hat einen Bereich „Verlauf“: Rechnungen,
+> Angebote und Fahrten des Kontakts, chronologisch absteigend, je Zeile Typ, Nummer, Datum,
+> Betrag und Status. Fahrten zählen über `trip.contact_id` oder `vehicle.contact_id`; der
+> Fahrt-Betrag ist die km-Pauschale, die Nummer das Kennzeichen. Vier Kennzahlen (Gesamtumsatz
+> aus bezahlten Rechnungen, offene Beträge aus versendeten und überfälligen Rechnungen, Anzahl
+> Rechnungen, letzte Aktivität) zählen mit dem Bewegungs-Set hoch, Reduced Motion zeigt sofort
+> den Endzustand. Klick oder Enter öffnet den Datensatz, „In Liste zeigen“ öffnet die Liste mit
+> dem Suchtext der Nummer bzw. des Kennzeichens; ein leerer Kontakt zeigt einen klaren Hinweis.
+> Empfänger-Snapshots beim Anlegen von Rechnung und Angebot sind per Pflichttest abgesichert.
+> 16 neue Texte in de/en/fr/es (Katalog 3.987), 2 neue Core- und 3 neue UI-Tests (635 gesamt).
+> Belege hell/dunkel `r177-*` (Verlauf mit Daten, alle Zeilen, leerer Zustand, „In Liste zeigen“,
+> geöffnete Rechnung) und `r177-browser-proof.md`; Klick, „In Liste zeigen“ (Angebot) und
+> leerer Zustand sind im Browser belegt, Enter und die übrigen Listenwege per Test.
 
 > **Runde 176 (2026-12-23).** Die Berichte zeigen ein Jahres-Verlaufsdiagramm für Einnahmen und
 > Ausgaben über zwölf Monate: zwei Linien mit Fläche, Achsen mit Monatsnamen und Beträgen,
