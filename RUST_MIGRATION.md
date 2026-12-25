@@ -6648,3 +6648,13 @@ Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fe
 **Texte/Tests/Belege.** 9 neue Keys (`stock_balances_*`, `stock_journal_current_stock`, `stock_journal_no_match`) in de/en/fr/es und `UI_KEYS` (Katalog 3999). Drei neue UI-Tests: Filterung inkl. lokalisierter Orte, Fehlerfall mit offenem Dialog/Inline-Hinweis/Bestandsanzeige und anschließender Korrektur, Startmenü per Tab/Enter/Space. Browser-Belege `r180-*` hell/dunkel und `r180-browser-proof.md`, 0 JS-Ausnahmen.
 
 **Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App `-D warnings`, `cargo test -p socdof-ui --lib` (643), `trunk build --release`.
+
+## Runde 181 — Leeres Lager, Startmenü-Footer und Avatar-Upload im Browser (2026-12-25)
+
+**Browser-Lücken aus Runde 180.** Das komplett leere Lager ohne Artikel ist im Web-Build hell und dunkel belegt: „Bestände (0)“ mit „Noch keine Artikel im Lager.“ und „Lagerbewegungen“ mit „Noch keine Lagerbewegungen“ (`r181-stock-empty-*`, `r181-stock-empty-journal-*`). Die Footer-Knöpfe des Startmenüs sind per Tab und Enter belegt (Reihenfolge Power → Theme → Vollbild): Power öffnet das Energie-Flyout, Theme wechselt das Thema, Vollbild setzt `document.fullscreenElement`. Dabei fiel ein echter Fehler auf: Der globale Enter-Handler der App-Suche startete auf einem fokussierten Footer-Knopf die erste App („Einstellungen“). Er läuft jetzt nur noch, solange das Suchfeld selbst fokussiert ist; Test `start_menu_footer_buttons_work_with_tab_and_enter`.
+
+**Avatar-Upload im Web.** `crates/ui/src/file_pick.rs` hat mit `pick_image_file` und `take_picked_image`/`store_picked_image` einen Bildeingabe-Weg für wasm: Der Klick auf „Bild hochladen“ erzeugt ein verstecktes `<input type="file" data-picker="setup-avatar">`, liest die Datei per `FileReader` als `ArrayBuffer` und legt die Bytes für den nächsten Frame ab. `auth_screens::setup` übernimmt sie über `apply_avatar`; native Builds behalten `rfd`. Das Bild wird beim Anlegen des Kontos über `save_user_avatar` gespeichert und erscheint nach dem Neuladen auf dem Anmeldebildschirm und der Kontokachel (Browser-Belege `r181-avatar-setup-light.png`, `r181-avatar-signin-dark.png`, 0 JS-Ausnahmen).
+
+**Tests/Texte/Belege.** Zwei neue UI-Tests in der Galerie (`setup_avatar_from_the_browser_picker_is_saved_and_shown_after_reload`, `start_menu_footer_buttons_work_with_tab_and_enter`) und ein Dateitest (`picked_image_is_handed_over_once`), 646 UI-Tests gesamt; keine neuen i18n-Keys (Katalog bleibt 3999). Browser-Belege `r181-*` hell/dunkel und `r181-browser-proof.md`.
+
+**Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (646), `trunk build --release`, `node freebuff-status/render.mjs`.

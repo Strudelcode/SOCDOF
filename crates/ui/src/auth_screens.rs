@@ -985,6 +985,13 @@ pub fn setup(
     if state.language_choice.is_none() {
         state.language_choice = Some(texts.language());
     }
+    // The browser picker of the avatar upload hands the bytes over on the next frame.
+    if let Some(picked) = crate::file_pick::take_picked_image() {
+        match picked {
+            Ok(bytes) => apply_avatar(state, &bytes),
+            Err(()) => state.error = Some("setup_wallpaper_invalid"),
+        }
+    }
     if state.setup_step == 0 {
         language_step(ui, theme, texts, focus, state);
         return;
@@ -1449,6 +1456,7 @@ fn account_step(
                     56.0,
                 );
                 ui.vertical(|ui| {
+                    let ctx = ui.ctx().clone();
                     if kit::small_button(
                         ui,
                         theme,
@@ -1456,9 +1464,7 @@ fn account_step(
                         Icon::Upload,
                         texts.get("setup_upload_image"),
                     ) {
-                        if let Some(data) = pick_png() {
-                            apply_avatar(state, &data);
-                        }
+                        choose_avatar(&ctx, state);
                     }
                     // The legacy form offers a remove action next to the upload button while a
                     // picture is set, so an accidental upload can be undone without reopening the
@@ -2485,6 +2491,22 @@ fn apply_wallpaper(state: &mut AuthState, data: &[u8]) {
             state.wallpaper_picked = true;
         }
         Err(_) => state.error = Some("setup_wallpaper_invalid"),
+    }
+}
+
+/// Opens the avatar picker: the browser file input in the wasm build, `rfd` natively.
+fn choose_avatar(ctx: &egui::Context, state: &mut AuthState) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = &state;
+        crate::file_pick::pick_image_file(ctx, "setup-avatar", "image/png");
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = ctx;
+        if let Some(data) = pick_png() {
+            apply_avatar(state, &data);
+        }
     }
 }
 

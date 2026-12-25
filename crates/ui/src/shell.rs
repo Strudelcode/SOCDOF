@@ -1996,13 +1996,16 @@ fn start_menu_panel(
     start_rule(ui, theme);
     // Search (`py-2.5` around a thirty point field).
     ui.add_space(10.0);
-    search_field(
+    let search = search_field(
         ui,
         theme,
         focus,
         &mut state.query,
         texts.get("start_search"),
     );
+    // The selected app shortcut belongs to the search field only: Enter on a focused tile, chip
+    // or footer button must activate that control instead of launching the first result.
+    let search_focused = focus.focused() == Some(search.response.id);
     ui.add_space(10.0);
     let results = state.results(icons);
     let filtering = !state.query.trim().is_empty();
@@ -2059,7 +2062,8 @@ fn start_menu_panel(
                     }
                 }
             });
-        if ui.input(|input| input.key_pressed(Key::Enter))
+        if search_focused
+            && ui.input(|input| input.key_pressed(Key::Enter))
             && chosen.is_none()
             && !state.power_open()
             && !results.is_empty()
@@ -2133,7 +2137,8 @@ fn start_menu_panel(
             }
             let selected = state.selected().min(apps.len() - 1);
             state.select(selected);
-            if ui.input(|input| input.key_pressed(Key::Enter)) && chosen.is_none() {
+            if search_focused && ui.input(|input| input.key_pressed(Key::Enter)) && chosen.is_none()
+            {
                 *chosen = Some(StartMenuChoice::App(apps[selected].app()));
             }
         }

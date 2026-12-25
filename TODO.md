@@ -1174,3 +1174,14 @@
 - [x] Browser-Belege hell/dunkel `r180-*` und `r180-browser-proof.md`: Bestände/Tabelle, Buchung, Suche über lokalisierte Orte, leere Trefferzustände, zu wenig Bestand, Tab/Enter auf Download-Karte, Space auf Sprachchip, Enter auf Handbuch-Chip; 0 JS-Ausnahmen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App `-D warnings`, `cargo test -p socdof-ui --lib` (643), `trunk build --release`
 - [ ] Sichtprüfung am echten nativen Fenster (hell/dunkel) bleibt offen
+
+## Runde 181 — Leeres Lager, Startmenü-Footer und Avatar-Upload im Browser (2026-12-25)
+
+- [x] Leeres Lager ohne Artikel im Web-Build belegt: „Bestände (0)“ mit „Noch keine Artikel im Lager.“ und „Lagerbewegungen“ mit „Noch keine Lagerbewegungen“, hell und dunkel (`r181-stock-empty-*`, `r181-stock-empty-journal-*`)
+- [x] Startmenü-Footer im Web-Build per Tab und Enter belegt: Reihenfolge Power (14) → Theme (15) → Vollbild (16); Power öffnet das Energie-Flyout, Theme wechselt hell/dunkel, Vollbild aktiviert `document.fullscreenElement`
+- [x] Enter-Konflikt im Startmenü behoben: der globale Enter-Handler der App-Suche läuft nur noch bei fokussiertem Suchfeld, damit Enter auf Footer-/Kachel-/Chip-Fokus nicht die erste App („Einstellungen“) startet; Test `start_menu_footer_buttons_work_with_tab_and_enter`
+- [x] Avatar-Upload der Einrichtung im Web: `file_pick::pick_image_file` erzeugt ein verstecktes Datei-Eingabefeld, liest die PNG per `FileReader` als `ArrayBuffer`, `setup()` übernimmt sie über `take_picked_image` in `state.avatar`; Profilbild wird am Konto gespeichert und nach Neuladen auf dem Anmeldebildschirm samt Kontokachel angezeigt; Tests `setup_avatar_from_the_browser_picker_is_saved_and_shown_after_reload`, `picked_image_is_handed_over_once`
+- [x] Browser-Belege hell/dunkel `r181-*` und `r181-browser-proof.md`: Avatar hell/dunkel, leeres Lager hell/dunkel, Footer Power/Theme/Vollbild; 0 JS-Ausnahmen
+- [x] Keine neuen i18n-Keys (Katalog bleibt 3999); 3 neue UI-Tests, 646 UI-Tests gesamt
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (646), `trunk build --release`, `node freebuff-status/render.mjs`
+- [ ] Sichtprüfung am echten nativen Fenster (hell/dunkel) bleibt offen

@@ -261,3 +261,4 @@ Der Desktop startet, die Taskleiste und das Startmenü funktionieren, und die Su
 - 15:33 App-Zeilen mit Beschreibung und Kategorie ergänzt, Katalog neu erzeugt
 - 19:25 Runde 167: Rechnung/Kontakt → Editor verbunden, leere Zustände in Flotte/Restaurant, Kartenradius angeglichen; 598 UI-Tests grün, Web-Belege `r167-*` hell/dunkel abgelegt
 - 20:58 Runde 169: Datenwege Lager → Rechnung und Kontakt → Rechnung mit Empfänger-Snapshot, leeren Zuständen und Browser-Belegen hell/dunkel abgeschlossen; Format, Clippy, 602 UI-Tests und Release-Web-Bau grün
+- 04:50 Runde 181: Leeres Lager und Startmenü-Footer im Browser belegt, Enter-Konflikt im Startmenü behoben, Profilbild-Upload im Browser speichert den Avatar am Konto; Belege hell/dunkel abgelegt

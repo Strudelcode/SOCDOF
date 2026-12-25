@@ -6501,6 +6501,11 @@ mod tests {
         }
 
         fn frame(&mut self, events: Vec<egui::Event>) {
+            let _ = self.frame_output(events);
+        }
+
+        /// Runs one frame and returns its output, so tests can inspect viewport commands.
+        fn frame_output(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
             self.time += 1.0 / 60.0;
             let input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(
@@ -6512,7 +6517,7 @@ mod tests {
                 ..Default::default()
             };
             let Self { ctx, state, .. } = self;
-            let _ = ctx.run(input, |ctx| gallery(ctx, state));
+            let output = ctx.run(input, |ctx| gallery(ctx, state));
             // The kit owns the keyboard, egui keeps a second focus next to it. A Tab sequence
             // moves that focus onto some widget that Enter would then click, so it is dropped
             // whenever it disagrees with the kit. A focused text field is the same id in both and
@@ -6525,6 +6530,7 @@ mod tests {
                     }
                 }
             });
+            output
         }
 
         fn viewport(&self) -> Rect {
@@ -7826,6 +7832,52 @@ mod tests {
         assert_eq!(state.accent_id, "teal");
     }
 
+    #[test]
+    fn setup_avatar_from_the_browser_picker_is_saved_and_shown_after_reload() {
+        let store = Store::open_in_memory().expect("store");
+        let mut state = GalleryState::from_store(Language::De, Appearance::Light, "indigo", store)
+            .expect("persistent state");
+        assert_eq!(state.auth.view, crate::auth::AuthView::Setup);
+        state.auth.setup_step = 2;
+        crate::file_pick::store_picked_image(Ok(
+            include_bytes!("../assets/wallpaper-dusk.png").to_vec()
+        ));
+        let ctx = crate::theme::headless_context();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+            time: Some(1.0),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| gallery(ctx, &mut state));
+        let picked = state.auth.avatar.as_ref().expect("picked avatar applied");
+        assert_eq!((picked.width, picked.height), (640, 400));
+        assert!(crate::file_pick::take_picked_image().is_none());
+
+        state.auth.display_name = "Ada Tester".to_string();
+        state.auth.username = "ada".to_string();
+        state.auth.password = "Testpass123!".to_string();
+        state.auth.password_confirm = "Testpass123!".to_string();
+        state.auth.recovery_choice = crate::auth::RecoveryChoice::None;
+        state
+            .auth
+            .create_first_admin(&state.store, 1_000)
+            .expect("first admin");
+        state.auth.password = "Testpass123!".to_string();
+        state.auth.login(&state.store, 1_500).expect("sign in");
+        let user_id = state.auth.user.as_ref().expect("session user").id;
+        let saved = settings_service::user_avatar(&state.store, user_id)
+            .expect("load avatar")
+            .expect("avatar saved with the account");
+        assert!(saved.starts_with("data:image/png;base64,"), "{saved}");
+
+        let mut fresh = crate::auth::AuthState::new(&state.store, 2_000).expect("fresh state");
+        assert_eq!(fresh.view, crate::auth::AuthView::Login);
+        let strip = fresh
+            .avatar_for(&state.store, user_id)
+            .expect("sign-in account strip shows the saved avatar");
+        assert_eq!((strip.width, strip.height), (640, 400));
+    }
+
     fn signed_in_admin_state() -> GalleryState {
         let mut state =
             GalleryState::new(Language::De, Appearance::Light, "indigo").expect("state");
@@ -7988,6 +8040,75 @@ mod tests {
         h.frame(Vec::new());
         h.frame(vec![GalleryInput::key(Key::Escape)]);
         assert!(!h.state.shell.start.is_open());
+    }
+
+    #[test]
+    fn start_menu_footer_buttons_work_with_tab_and_enter() {
+        fn tab_to(h: &mut GalleryInput, target: Id) {
+            for _ in 0..48 {
+                if h.state.focus.focused() == Some(target) {
+                    assert!(
+                        h.state.focus.ring_visible(),
+                        "keyboard focus must show its ring"
+                    );
+                    return;
+                }
+                h.frame(vec![GalleryInput::key(Key::Tab)]);
+            }
+            panic!("Tab never reached {target:?}");
+        }
+
+        let mut state = signed_in_admin_state();
+        state.shell.start.open();
+        let mut h = GalleryInput {
+            ctx: crate::theme::headless_context(),
+            state,
+            width: 1280.0,
+            height: 900.0,
+            time: 1.0,
+        };
+        h.frame(Vec::new());
+
+        // Fullscreen: Enter asks the host viewport to enter fullscreen.
+        tab_to(&mut h, Id::new(("socdof-start-footer", "start_fullscreen")));
+        let output = h.frame_output(vec![GalleryInput::key(Key::Enter)]);
+        assert!(
+            output.viewport_output.values().any(|viewport| viewport
+                .commands
+                .iter()
+                .any(|command| matches!(command, egui::ViewportCommand::Fullscreen(true)))),
+            "Enter on fullscreen must request fullscreen"
+        );
+
+        // Theme: Enter switches light to dark and persists the choice.
+        h.state.shell.start.open();
+        h.frame(Vec::new());
+        let before = h.state.appearance;
+        tab_to(&mut h, Id::new(("socdof-start-footer", "start_theme")));
+        h.frame(vec![GalleryInput::key(Key::Enter)]);
+        assert_ne!(h.state.appearance, before, "theme must toggle");
+        let user_id = h.state.auth.user.as_ref().expect("session user").id;
+        let preferences = settings_service::preferences(&h.state.store, user_id).expect("prefs");
+        assert_eq!(
+            preferences.theme_mode,
+            if h.state.appearance.is_dark() {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            }
+        );
+
+        // Power: Enter opens the power flyout, Escape closes the menu.
+        h.state.shell.start.open();
+        h.frame(Vec::new());
+        tab_to(&mut h, Id::new(("socdof-start-footer", "start_power")));
+        h.frame(vec![GalleryInput::key(Key::Enter)]);
+        assert!(h.state.shell.start.power_open(), "power flyout must open");
+        h.frame(vec![GalleryInput::key(Key::Escape)]);
+        assert!(
+            !h.state.shell.start.is_open(),
+            "Escape closes the start menu with its power flyout"
+        );
     }
 
     #[test]

@@ -20,6 +20,19 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 181 (2026-12-25).** Die zwei Browser-Lücken aus Runde 180 sind belegt: das komplett
+> leere Lager ohne Artikel zeigt hell und dunkel „Bestände (0)“ mit „Noch keine Artikel im
+> Lager.“ und „Lagerbewegungen“ mit „Noch keine Lagerbewegungen“ (`r181-stock-empty-*`,
+> `r181-stock-empty-journal-*`). Die Startmenü-Footer sind per Tab und Enter belegt (Power →
+> Theme → Vollbild): Energie-Flyout öffnet, Thema wechselt, Vollbild wird aktiv; der globale
+> Enter-Handler der App-Suche greift nur noch bei fokussiertem Suchfeld, vorher startete Enter
+> auf dem Footer die erste App. Test `start_menu_footer_buttons_work_with_tab_and_enter`.
+> Der Avatar-Upload der Einrichtung nutzt im Web ein echtes Datei-Eingabefeld (`file_pick::pick_image_file`,
+> `FileReader` → `ArrayBuffer`), speichert das Profilbild am Konto und zeigt es nach dem Neuladen
+> auf Anmeldebildschirm und Kontokachel; Tests `setup_avatar_from_the_browser_picker_is_saved_and_shown_after_reload`,
+> `picked_image_is_handed_over_once`. Keine neuen Texte (Katalog 3999), 646 UI-Tests gesamt,
+> Belege `r181-*` hell/dunkel und `r181-browser-proof.md`, 0 JS-Ausnahmen.
+
 > **Runde 180 (2026-12-25).** Das Lager-Modul ist vollständig: „Bestände (n)“ zeigt Artikel,
 > SKU, Bestand, Mindestbestand und Status (mobile Karten, Leerzustand ohne Artikel und bei
 > leerer Suche), die gemeinsame Suche findet Artikel, Beleg und lokalisierte Ortsnamen, das
