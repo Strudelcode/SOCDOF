@@ -3004,18 +3004,6 @@ fn pos_view(order: &PosOrder) -> PosView {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn assert_send_sync<T: Send + Sync>() {}
-
-    #[test]
-    fn desktop_state_can_be_managed_by_tauri() {
-        assert_send_sync::<DesktopState>();
-    }
-}
-
 /// Key figures of the dashboard in cents, ready for the webview.
 #[derive(Debug, Clone, Serialize)]
 pub struct DashboardSummaryView {
@@ -3191,4 +3179,16 @@ pub struct StorageInspectorView {
     pub backup_folder: PathBuf,
     /// Row counts shown in the inspector.
     pub counts: Vec<StorageCountView>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_send_sync<T: Send + Sync>() {}
+
+    #[test]
+    fn desktop_state_can_be_managed_by_tauri() {
+        assert_send_sync::<DesktopState>();
+    }
 }

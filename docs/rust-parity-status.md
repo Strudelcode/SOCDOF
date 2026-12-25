@@ -1,4 +1,4 @@
-# Rust-Edition: was steht, was fehlt (Stand 2026-12-24)
+# Rust-Edition: was steht, was fehlt (Stand 2026-12-25)
 
 Diese Datei ist die kurze Gesamtübersicht über die Portierung von `SOCDOF - TS/` nach `crates/`.
 Sie ergänzt die Detaildokumente:
@@ -19,6 +19,17 @@ Sie ergänzt die Detaildokumente:
 | **Abweichung** | Bewusst anders, weil egui/Plattform es nicht hergeben (begründet) |
 
 ## 1. Was 1:1 fertig ist
+
+> **Runde 178 (2026-12-25).** Die zwei offenen Browser-Wege des Kontakt-Verlaufs sind belegt:
+> Enter auf Rechnungs- und Fahrtzeile öffnet Rechnung bzw. Fahrt, „In Liste zeigen“ filtert
+> Rechnungen und Fahrtenbuch mit dem Suchtext; hell und dunkel (`r178-enter-*`, `r178-list-*`).
+> Dabei behoben: egui hielt parallel einen Hintergrund-Knopf fokussiert und Enter löste dessen
+> Klick aus; `FocusState::begin_frame` verwirft fremden egui-Fokus bei Tab und Enter/Space,
+> fokussierte Textfelder behalten ihn. Die Einrichtung ist mit einem frischen Konto im Browser
+> durchgespielt: Deutsch, Dunkel und Nordic Teal kommen als Konto-Vorlieben an und bleiben nach
+> Anmeldung und Neuladen (`r178-fresh-*`). Vorher fehlte der Akzent, weil die Host-Schleifen die
+> Auswahlen schon in den Vorschau-Schritten entnommen; jetzt bleiben sie bis zum Sitzungsstart.
+> 2 neue UI-Tests (637 gesamt), Belege `r178-*` und `r178-browser-proof.md`.
 
 > **Runde 177 (2026-12-24).** Die Kontakt-Detailansicht hat einen Bereich „Verlauf“: Rechnungen,
 > Angebote und Fahrten des Kontakts, chronologisch absteigend, je Zeile Typ, Nummer, Datum,

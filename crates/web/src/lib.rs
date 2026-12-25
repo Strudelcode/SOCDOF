@@ -1150,7 +1150,6 @@ impl WebApp {
             }
             self.windows.focus(app);
         }
-        // A history row of the contact detail opens its record or shows it in its module list.
         if let Some(action) = self.contacts.history_action.take() {
             use socdof_core::domain::contact_history::ContactHistoryKind;
             let opened = match action {
@@ -1906,47 +1905,75 @@ impl eframe::App for WebApp {
                 &self.store,
                 now,
             );
-            if let Some(language) = self.auth.language_choice.take() {
+            // While the wizard or the sign-in screen is on screen the choices are only previewed.
+            // They stay on the auth state until the session opens, where the account creation and
+            // `begin_session` read them back. Taking them earlier left the account without its
+            // chosen accent (and the wallpaper out of its preferences).
+            let unlocked_now = self.signed_in();
+            let language_choice = if unlocked_now {
+                self.auth.language_choice.take()
+            } else {
+                self.auth.language_choice
+            };
+            if let Some(language) = language_choice {
                 if language != self.texts.language() {
                     self.set_language(language);
                 }
             }
-            if let Some(appearance) = self.auth.appearance_choice.take() {
+            let appearance_choice = if unlocked_now {
+                self.auth.appearance_choice.take()
+            } else {
+                self.auth.appearance_choice
+            };
+            if let Some(appearance) = appearance_choice {
                 self.appearance = appearance;
             }
             let wizard_theme = self.auth.theme_mode_choice;
             if let Some(mode) = wizard_theme {
                 self.set_theme_mode(mode);
             }
-            if let Some(accent) = self.auth.accent_choice.take() {
+            let accent_choice = if unlocked_now {
+                self.auth.accent_choice.take()
+            } else {
+                self.auth.accent_choice.clone()
+            };
+            if let Some(accent) = accent_choice {
                 self.accent_id = accent;
             }
             let mut wallpaper_changed = false;
-            if let Some(wallpaper) = self.auth.wallpaper_choice.take() {
+            let wallpaper_choice = if unlocked_now {
+                self.auth.wallpaper_choice.take()
+            } else {
+                self.auth.wallpaper_choice
+            };
+            if let Some(wallpaper) = wallpaper_choice {
                 self.shell.wallpaper.wallpaper = wallpaper;
                 self.shell.wallpaper.custom = None;
                 wallpaper_changed = true;
             }
-            if let Some(mut custom) = self.auth.wallpaper_custom.take() {
+            let custom_choice = if unlocked_now {
+                self.auth.wallpaper_custom.take()
+            } else {
+                self.auth.wallpaper_custom.clone()
+            };
+            if let Some(mut custom) = custom_choice {
                 custom.revision = now.max(1) as u64;
                 self.shell.wallpaper.custom = Some(custom);
                 wallpaper_changed = true;
             }
-            let wizard_completed = self.auth.take_wizard_completed();
+            let wizard_completed = if unlocked_now {
+                self.auth.take_wizard_completed()
+            } else {
+                false
+            };
             if wizard_completed {
                 let selected = resolve_web_setup_apps(&self.auth);
                 if !selected.is_empty() {
                     let _ = app_store::apply_selection(&self.store, &selected);
                 }
             }
-            if self.signed_in() {
+            if unlocked_now {
                 self.apply_user_session(now, wizard_completed, wizard_theme, wallpaper_changed);
-            } else if wallpaper_changed {
-                let _ = settings_service::save_wallpaper(
-                    &self.store,
-                    None,
-                    &self.shell.wallpaper.to_preference(),
-                );
             }
             if let Some(key) = self.error {
                 egui::TopBottomPanel::bottom("socdof-web-error").show(ctx, |ui| {

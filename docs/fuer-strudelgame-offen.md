@@ -1,6 +1,6 @@
 # Für Strudelgame offen — was nur du tun kannst
 
-Stand: 24. Dezember 2026, Runde 177. Alles, was ohne dich machbar war, ist im Repository auf
+Stand: 25. Dezember 2026, Runde 178. Alles, was ohne dich machbar war, ist im Repository auf
 `main` erledigt und lokal geprüft. Dieses Dokument listet die Handgriffe, die deinen Account, deinen
 Rechner oder dein GitHub brauchen. Jeder Schritt ist für Einsteiger beschrieben.
 
@@ -240,3 +240,5 @@ Fehlt eines, schlägt nur der entsprechende Release-Schritt fehl; die App selbst
   Tastatureingabe (Punkt 4).
 - **Echter Browserstart des Handbuchs** und ein frisches Konto nach dem Neuladen: im Preview-Panel
   gegengeprüft, auf einem echten Arbeitsplatz noch offen.
+
+Zum Schluss prüfe Runde 178 am echten Fenster (Desktop und Web): Öffne **Kontakte**, wähle einen Kontakt mit Verlauf und scrolle zu den Zeilen. Setze den Fokus mit Tab auf eine Rechnungszeile und drücke **Enter**: Die Rechnung muss sich öffnen, nicht Einstellungen oder ein anderes Fenster. Wiederhole das mit einer Fahrtzeile (**Enter** öffnet „Fahrt erfassen“). Drücke bei einer Zeile **Tab** auf „In Liste zeigen“ und **Enter**: Rechnungen bzw. Fahrtenbuch müssen mit dem Suchtext der Nummer bzw. von `BZ 101` erscheinen. Prüfe das in hell und dunkel. Lege danach ein frisches Konto über die Einrichtung an (Sprache Deutsch, Darstellung Dunkel, Akzent Nordic Teal), melde dich an, öffne **Einstellungen → Personalisierung & Farben** und lade die Seite neu: Überall müssen Deutsch, Dunkel und Nordic Teal stehen bleiben (zusätzlich zu Schwarz- und Leerzeichen-Eingabe in Textfeldern). Im Browser sind diese Schritte mit `r178-enter-*`, `r178-list-*` und `r178-fresh-*` hell und dunkel belegt (siehe `r178-browser-proof.md`); die Sichtprüfung am echten Fenster bleibt offen.

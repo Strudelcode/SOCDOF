@@ -447,7 +447,7 @@
       `trunk build --release`
 - [x] „Abmelden“ im Energie-Menü: erledigt (Runde 151) — der echte Pfad Startmenü → Power → „Abmelden“ ist mit echten Zeigerereignissen belegt: `auth_flow.rs::the_whole_flow_setup_login_wrong_password_sign_out` endet auf `AuthView::Login` ohne Benutzer; nur der Browser-Vorschauhost bleibt bei diesem Klick Sitzungssache
 - [ ] Einstellungen Abschnitt für Abschnitt durchklicken (Anzeige-Skalierung setzen, Speichern, Neustart) — braucht deine Hand am Fenster
-- [ ] Vorlieben-Korrektur neu bauen und im Browser mit einem frischen Konto gegenprüfen — braucht ein frisches Konto und deinen Browser
+- [x] Vorlieben-Korrektur neu bauen und im Browser mit einem frischen Konto gegenprüft (Runde 178) — Deutsch, Dunkel und Nordic Teal kommen als Konto-Vorlieben an und bleiben nach Anmeldung und Neuladen (Belege `r178-fresh-*`)
 
 ## Runde 88 — Rechtsklick-Menüs (2026-12-06)
 
@@ -1141,5 +1141,13 @@
 - [x] „Bewegung reduzieren“: Systemerkennung Linux/Windows/macOS plus `SOCDOF_REDUCE_MOTION=1`, Web `prefers-reduced-motion`, Schalter in den Einstellungen (`settings_display_reduce_motion`, 4 Sprachen, Katalog 3.943), `headless_context` reduziert für Tests
 - [x] Tests ohne Zwischenbild-Warten (Motion-, Settings-, i18n- und Modultests grün); `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App/Web wasm, `cargo test -p socdof-ui --lib`, `trunk build --release`
 - [x] Browser-Belege hell/dunkel `r173-*` (Dialog-Zwischenbild, Berichte-Zwischenbild mit Zahlen und Balken, Reduce-Motion-Vergleich) und `r173-browser-proof.md`; Handprüfung in `docs/fuer-strudelgame-offen.md`
-- [ ] Offen: Ausblenden von Dialogkarte/Pickern beim Schließen (Aufrufer löschen den Zustand sofort; braucht generischen Schließzustand)
+- [x] Ausblenden von Dialogkarte/Pickern beim Schließen: erledigt in Runde 174 (generischer Schließzustand); Runde 178 hat die Zeile nur nachgetragen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy UI/Core/CLI/App und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (613 grün), `trunk build --release`
+
+## Runde 178 — Browser-Belege Verlauf und Vorlieben beim frischen Konto (2026-12-25)
+
+- [x] Enter auf der Verlaufszeile (Rechnung, Fahrt) und „In Liste zeigen“ (Rechnung, Fahrt) im Browser belegt, hell und dunkel (`r178-enter-*`, `r178-list-*`); dabei behoben: fremder egui-Fokus klaut Enter/Space, Test `foreign_egui_focus_cannot_steal_enter_or_space`
+- [x] Frisches Konto im Browser durchgespielt: Sprache Deutsch, Darstellung Dunkel und Akzent Nordic Teal landen als Konto-Vorlieben und überleben Anmeldung und Neuladen (`r178-fresh-*`); Host-Schleifen in `crates/web/src/lib.rs` und `crates/ui/src/gallery.rs` entnehmen die Auswahlen erst beim Sitzungsstart, Test `setup_choices_survive_preview_frames_and_reach_account_preferences`
+- [x] Browser-Belege hell/dunkel `r178-*` und `docs/artifacts/gui-parity/r178-browser-proof.md`; `docs/fuer-strudelgame-offen.md` fortgeschrieben
+- [ ] Sichtprüfung am echten nativen Fenster (1440 × 900) bleibt offen
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App/Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (637 grün), `trunk build --release`

@@ -1693,10 +1693,25 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
         }
         // The wizard collects language, appearance, accent and layout; apply them immediately
         // and persist the account preferences so they survive the next application start.
-        if let Some(language) = state.auth.language_choice.take() {
+        // While the wizard or the sign-in screen is on screen the choices are only previewed and
+        // stay on the auth state; the session start below consumes them. Taking them during the
+        // setup steps left the new account without its chosen accent.
+        let unlocked_now =
+            state.auth.view == crate::auth::AuthView::Unlocked && state.auth.user.is_some();
+        let language_choice = if unlocked_now {
+            state.auth.language_choice.take()
+        } else {
+            state.auth.language_choice
+        };
+        if let Some(language) = language_choice {
             let _ = state.set_language(language);
         }
-        if let Some(appearance) = state.auth.appearance_choice.take() {
+        let appearance_choice = if unlocked_now {
+            state.auth.appearance_choice.take()
+        } else {
+            state.auth.appearance_choice
+        };
+        if let Some(appearance) = appearance_choice {
             state.appearance = appearance;
         }
         let wizard_theme = state.auth.theme_mode_choice;
@@ -1708,21 +1723,40 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                 ThemeMode::System => state.appearance,
             };
         }
-        if let Some(accent) = state.auth.accent_choice.take() {
+        let accent_choice = if unlocked_now {
+            state.auth.accent_choice.take()
+        } else {
+            state.auth.accent_choice.clone()
+        };
+        if let Some(accent) = accent_choice {
             state.accent_id = accent;
         }
         let mut wallpaper_changed = false;
-        if let Some(wallpaper) = state.auth.wallpaper_choice.take() {
+        let wallpaper_choice = if unlocked_now {
+            state.auth.wallpaper_choice.take()
+        } else {
+            state.auth.wallpaper_choice
+        };
+        if let Some(wallpaper) = wallpaper_choice {
             state.shell.wallpaper.wallpaper = wallpaper;
             state.shell.wallpaper.custom = None;
             wallpaper_changed = true;
         }
-        if let Some(mut custom) = state.auth.wallpaper_custom.take() {
+        let custom_choice = if unlocked_now {
+            state.auth.wallpaper_custom.take()
+        } else {
+            state.auth.wallpaper_custom.clone()
+        };
+        if let Some(mut custom) = custom_choice {
             custom.revision = now as u64;
             state.shell.wallpaper.custom = Some(custom);
             wallpaper_changed = true;
         }
-        let wizard_completed = state.auth.take_wizard_completed();
+        let wizard_completed = if unlocked_now {
+            state.auth.take_wizard_completed()
+        } else {
+            false
+        };
         if wizard_completed {
             let selected = resolve_setup_apps(&state.auth);
             if !selected.is_empty() {
@@ -7690,5 +7724,52 @@ mod tests {
         assert_eq!(state.fleet.view, crate::fleet::FleetView::Logbook);
         assert_eq!(state.fleet.query, "BZ 101");
         assert_eq!(state.fleet.filtered_trips().len(), 1);
+    }
+
+    #[test]
+    fn setup_choices_survive_preview_frames_and_reach_account_preferences() {
+        let store = Store::open_in_memory().expect("store");
+        let mut state = GalleryState::from_store(Language::De, Appearance::Light, "indigo", store)
+            .expect("persistent state");
+        assert_eq!(state.auth.view, crate::auth::AuthView::Setup);
+        state.auth.language_choice = Some(Language::Fr);
+        state.auth.accent_choice = Some("teal".to_string());
+        state.auth.theme_mode_choice = Some(ThemeMode::Dark);
+
+        let ctx = crate::theme::headless_context();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+            time: Some(1.0),
+            ..Default::default()
+        };
+        // Rendering the wizard previews the choices without consuming them: the account step
+        // later reads them, and creating the account stores them as the first preferences.
+        let _ = ctx.run(input.clone(), |ctx| gallery(ctx, &mut state));
+        assert_eq!(state.accent_id, "teal");
+        assert_eq!(state.auth.accent_choice.as_deref(), Some("teal"));
+        assert_eq!(state.auth.language_choice, Some(Language::Fr));
+
+        state.auth.display_name = "Ada Tester".to_string();
+        state.auth.username = "ada".to_string();
+        state.auth.password = "Testpass123!".to_string();
+        state.auth.password_confirm = "Testpass123!".to_string();
+        state.auth.recovery_choice = crate::auth::RecoveryChoice::None;
+        state
+            .auth
+            .create_first_admin(&state.store, 1_000)
+            .expect("first admin");
+        // The sign-in screen still previews the choices and must leave them for the session.
+        let _ = ctx.run(input.clone(), |ctx| gallery(ctx, &mut state));
+        assert_eq!(state.auth.accent_choice.as_deref(), Some("teal"));
+
+        state.auth.password = "Testpass123!".to_string();
+        state.auth.login(&state.store, 1_500).expect("sign in");
+        let _ = ctx.run(input.clone(), |ctx| gallery(ctx, &mut state));
+        let user_id = state.auth.user.as_ref().expect("session user").id;
+        let preferences = settings_service::preferences(&state.store, user_id).expect("prefs");
+        assert_eq!(preferences.accent_color, "teal");
+        assert_eq!(preferences.theme_mode, ThemeMode::Dark);
+        assert_eq!(preferences.language, Language::Fr);
+        assert_eq!(state.accent_id, "teal");
     }
 }

@@ -6617,3 +6617,12 @@ Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fe
 
 **Belege.** `r177-history-data-{light,dark}.png`, `r177-history-rows-{light,dark}.png`, `r177-history-empty-{light,dark}.png`, `r177-history-list-light.png`, `r177-history-open-light.png` und `r177-browser-proof.md`. Im Browser belegt: Darstellung hell/dunkel, leerer Zustand, Klick auf eine Rechnungszeile öffnet das Rechnungsdetail, „In Liste zeigen“ beim Angebot öffnet die Angebotsliste mit Suchtext `ANG/2026/0001`. Enter und die Listenwege für Rechnung und Fahrt sind nur per Test belegt; die Sichtprüfung am nativen Fenster bleibt offen.
 
+## Runde 178 — Tastatur auf dem Verlauf, Vorlieben aus der Einrichtung (2026-12-25)
+
+**Fokus.** `FocusState::begin_frame` entfernt fremden egui-Fokus bei Tab und bei Enter/Space, sofern er nicht zum eigenen fokussierten Steuerelement gehört. Egui verarbeitet Tab vor der Kit-Schleife und hielt parallel einen Hintergrund-Knopf fokussiert; Enter löste dessen Klick aus, statt die Verlaufszeile zu öffnen. Textfelder behalten ihren egui-Fokus, weil beide Kennungen übereinstimmen, damit Leerzeichen und Zeilenumbrüche weiter funktionieren. Test: `focus::tests::foreign_egui_focus_cannot_steal_enter_or_space`.
+
+**Vorlieben.** Die Host-Schleifen in `crates/web/src/lib.rs` und `crates/ui/src/gallery.rs` haben Sprache, Darstellung, Akzent und Hintergrund schon während der Einrichtungs- und Anmeldebilder aus dem Einrichtungszustand entnommen; die Kontoanlage speicherte deshalb keinen Akzent. Jetzt werden die Auswahlen dort nur angezeigt und erst beim Öffnen der Sitzung entnommen. Test: `gallery::tests::setup_choices_survive_preview_frames_and_reach_account_preferences`.
+
+**Belege.** Browser hell/dunkel `r178-enter-{invoice,trip}-*`, `r178-list-{invoice,trip}-*`, `r178-fresh-*` (Einrichtung, Anmeldung, Desktop, Einstellungen mit Nordic Teal, Neuladen); `docs/artifacts/gui-parity/r178-browser-proof.md`.
+
+**Prüfung.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App/Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (637 grün), `trunk build --release`.

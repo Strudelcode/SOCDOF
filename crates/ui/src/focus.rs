@@ -94,6 +94,18 @@ impl FocusState {
                 }
             });
         });
+        // egui reads Tab in begin_pass before this code runs and may move its own focus to a
+        // different control (for example a taskbar button). On Tab, and on Enter/Space while that
+        // foreign control is still focused, drop the egui focus: otherwise the key activates the
+        // background control while the kit's ring sits somewhere else. A focused text field keeps
+        // its egui focus, because its two ids match, so typing spaces and newlines still works.
+        let foreign_focus =
+            ctx.memory(|memory| memory.focused().is_some_and(|id| Some(id) != self.focused));
+        if shift.is_some() || (self.press && foreign_focus) {
+            if let Some(id) = ctx.memory(|memory| memory.focused()) {
+                ctx.memory_mut(|memory| memory.surrender_focus(id));
+            }
+        }
         if let Some(backwards) = shift {
             self.pointer = false;
             self.move_focus(backwards);
@@ -392,6 +404,55 @@ mod tests {
         let output = ctx.run(input, |ctx| focus.begin_frame(ctx));
         assert_eq!(output.shapes.len(), 0);
         assert!(ctx.input(|input| !input.key_pressed(Key::Tab)));
+    }
+
+    #[test]
+    fn foreign_egui_focus_cannot_steal_enter_or_space() {
+        let ctx = crate::theme::headless_context();
+        let mut focus = FocusState::default();
+        let ids = [Id::new("a"), Id::new("b")];
+        let run = |focus: &mut FocusState, events: Vec<Event>| -> (Id, bool) {
+            let mut background = Id::NULL;
+            let mut clicked = false;
+            let input = RawInput {
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                focus.begin_frame(ctx);
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let response = ui.add(egui::Button::new("Hintergrund"));
+                    background = response.id;
+                    clicked = response.clicked();
+                    for id in ids {
+                        focus.register(id);
+                    }
+                });
+                focus.finish_frame();
+            });
+            (background, clicked)
+        };
+        let (background, _) = run(&mut focus, Vec::new());
+        // egui can hold its own focus on a background button after Tab, while the kit's ring is on
+        // a different control. Enter must not click that background button.
+        ctx.memory_mut(|memory| memory.request_focus(background));
+        let (_, clicked) = run(&mut focus, Vec::new());
+        assert!(!clicked);
+        assert_eq!(ctx.memory(|memory| memory.focused()), Some(background));
+
+        run(&mut focus, vec![key_event(Key::Tab, Modifiers::NONE)]);
+        assert_eq!(focus.focused(), Some(ids[0]));
+        let (_, clicked) = run(&mut focus, vec![key_event(Key::Enter, Modifiers::NONE)]);
+        assert!(!clicked, "Enter clicked the background button");
+        assert_eq!(ctx.memory(|memory| memory.focused()), None);
+        assert!(focus.activate(ids[0]));
+
+        let other = Id::new("other");
+        focus.set_focus(Some(other));
+        ctx.memory_mut(|memory| memory.request_focus(background));
+        let (_, clicked) = run(&mut focus, vec![key_event(Key::Space, Modifiers::NONE)]);
+        assert!(!clicked, "Space clicked the background button");
+        assert_eq!(ctx.memory(|memory| memory.focused()), None);
     }
 
     #[test]
