@@ -20,6 +20,16 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 182 (2026-12-25).** Kopfzeilen und Rückmeldungen zwischen den Modulen angeglichen:
+> **Projekte** trägt jetzt wie die Vorlage den Chip „Portfolio & Abrechnung“ und die Aktionen
+> „Neues Projekt“ (immer) sowie „Aufgabe hinzufügen“ (Kanban, sobald Projekte existieren) in der
+> Kopfkarte; die doppelten Knöpfe darunter sind weg, der Leerzustand nutzt `components::empty_state`
+> mit CTA. **Einkauf** nutzt denselben Leerzustand mit `purchases_empty_hint`. Projekte, Flotte und
+> App Store zeigen Erfolg und Fehler als gemeinsames Badge (vorher lose Textzeile) wie alle anderen
+> Module. Neuer Text `projects_badge` (Katalog 4000), 2 neue UI-Tests (648 gesamt), Belege
+> `r182-projects-*`, `r182-purchases-*`, `r182-appstore-badge-*` hell/dunkel und
+> `r182-browser-proof.md`, 0 JS-Ausnahmen.
+
 > **Runde 181 (2026-12-25).** Die zwei Browser-Lücken aus Runde 180 sind belegt: das komplett
 > leere Lager ohne Artikel zeigt hell und dunkel „Bestände (0)“ mit „Noch keine Artikel im
 > Lager.“ und „Lagerbewegungen“ mit „Noch keine Lagerbewegungen“ (`r181-stock-empty-*`,
@@ -446,9 +456,9 @@ der Filter ist ein Substring der Szenen-ID.
 ## 6. Zahlen
 
 - 14 Einstellungs-Sektionen, 20 Launcher-Module (vollständig, `table` ist neu)
-- 3.079 i18n-Keys je Sprache (de/en/fr/es), `catalogue-keys.json` generiert
+- 4.000 i18n-Keys je Sprache (de/en/fr/es), `catalogue-keys.json` generiert
 - `cargo test -p socdof-core --lib`: 446 Tests, 0 Fehler
-- `cargo test -p socdof-ui --lib`: 497 Tests, 0 Fehler; `cargo test -p socdof-ui --test visual`: 2/2;
+- `cargo test -p socdof-ui --lib`: 648 Tests, 0 Fehler (Runde 182); `cargo test -p socdof-ui --test visual`: 2/2;
   `--test taskbar_menu`: 6/6
 - Telefon-Sweep: 1.464 Fälle (360/390/412/432 px × Light/Dark) ohne Überlauf
 - `cargo fmt --check` und `cargo clippy --all-targets -D warnings` sauber (2026-11-28)

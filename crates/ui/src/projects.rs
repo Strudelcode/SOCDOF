@@ -577,21 +577,13 @@ fn status_label(status: &str) -> &'static str {
 }
 
 fn messages(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &ProjectsState) {
-    if let Some(error) = &state.error {
-        // Core validation stores a catalogue key; translated text passes through unchanged.
-        let text = texts.get(error);
-        ui.label(
-            RichText::new(text)
-                .size(FONT_SMALL)
-                .color(theme.palette.danger),
-        );
-    }
+    // Same feedback as the other modules: a success badge after saving, a danger badge for an
+    // error. Core validation stores a catalogue key; translated text passes through unchanged.
     if let Some(status) = &state.status {
-        ui.label(
-            RichText::new(texts.get(status))
-                .size(FONT_SMALL)
-                .color(theme.palette.success),
-        );
+        badge(ui, theme, texts.get(status), Tone::Success);
+    }
+    if let Some(error) = &state.error {
+        badge(ui, theme, texts.get(error), Tone::Danger);
     }
 }
 /// Renders the native project portfolio with project CRUD and task/Kanban actions.
@@ -692,7 +684,25 @@ pub fn projects_window(
         .cloned()
         .collect();
 
-    crate::chrome::module_header(
+    // The reference header carries the blue "Portfolio & Billing" chip and the two actions:
+    // "Neues Projekt" always, "Aufgabe hinzufügen" on the Kanban board while projects exist.
+    let mut actions = Vec::new();
+    if state.view == ProjectsView::Kanban && !state.projects.is_empty() {
+        actions.push(crate::chrome::HeaderAction {
+            id: egui::Id::new(("projects-control", "projects-new-task")),
+            key: "task",
+            label_key: "projects_new_task",
+            primary: false,
+        });
+    }
+    actions.push(crate::chrome::HeaderAction {
+        id: egui::Id::new(("projects-control", "projects-new")),
+        key: "project",
+        label_key: "projects_new",
+        primary: true,
+    });
+    let mut header_action = String::new();
+    crate::chrome::module_header_with_actions(
         ui,
         theme,
         texts,
@@ -701,10 +711,17 @@ pub fn projects_window(
             app: crate::chrome::app_chrome("projects"),
             title: texts.get("projects_title"),
             subtitle: texts.get("projects_subtitle"),
-            status: None,
+            status: Some((texts.get("projects_badge"), Tone::Accent)),
         },
         &mut state.back,
+        &actions,
+        &mut |key| header_action = key.to_string(),
     );
+    match header_action.as_str() {
+        "project" => new_project = true,
+        "task" => new_task = true,
+        _ => {}
+    }
     // The header stays outside the scroll area: the reference toolbar is fixed, and a
     // header that scrolls with the content ends up under the window title bar, out of reach.
     egui::ScrollArea::vertical().show(ui, |ui| {
@@ -1108,43 +1125,28 @@ pub fn projects_window(
                 });
             });
         } else if state.view == ProjectsView::Portfolio {
-            // The heading, the export and the right-aligned "New project" button share one row
-            // only on wide windows; at 432 px the button was pushed to x 435 and grew the panel.
+            // The heading and the export share one row; the reference puts the create action in
+            // the module header.
+            #[cfg(feature = "dialogs")]
             let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
             ui.horizontal(|ui| {
                 ui.heading(texts.get("projects_portfolio"));
                 #[cfg(feature = "dialogs")]
-                if !narrow
-                    && button(
-                        ui,
-                        theme,
-                        focus,
-                        texts.get("projects_export"),
-                        ButtonVariant::Secondary,
-                    )
-                    .activated
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("projects_export"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
                 {
                     export_csv = true;
                 }
-                if !narrow {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if button(
-                            ui,
-                            theme,
-                            focus,
-                            texts.get("projects_new"),
-                            ButtonVariant::Primary,
-                        )
-                        .activated
-                        {
-                            new_project = true;
-                        }
-                    });
-                }
             });
+            #[cfg(feature = "dialogs")]
             if narrow {
                 ui.horizontal_wrapped(|ui| {
-                    #[cfg(feature = "dialogs")]
                     if button(
                         ui,
                         theme,
@@ -1155,17 +1157,6 @@ pub fn projects_window(
                     .activated
                     {
                         export_csv = true;
-                    }
-                    if button(
-                        ui,
-                        theme,
-                        focus,
-                        texts.get("projects_new"),
-                        ButtonVariant::Primary,
-                    )
-                    .activated
-                    {
-                        new_project = true;
                     }
                 });
             }
@@ -1191,18 +1182,14 @@ pub fn projects_window(
             };
             if filtered.is_empty() {
                 card(ui, theme, |ui| {
+                    crate::components::empty_state(
+                        ui,
+                        theme,
+                        texts.get("projects_empty_title"),
+                        texts.get("projects_empty_desc"),
+                    );
                     ui.vertical_centered(|ui| {
-                        ui.add_space(28.0);
-                        ui.label(
-                            RichText::new(texts.get("projects_empty_title"))
-                                .size(16.0)
-                                .strong(),
-                        );
-                        ui.label(
-                            RichText::new(texts.get("projects_empty_desc"))
-                                .color(theme.palette.text_muted),
-                        );
-                        ui.add_space(14.0);
+                        ui.add_space(2.0);
                         if button(
                             ui,
                             theme,
@@ -1214,7 +1201,7 @@ pub fn projects_window(
                         {
                             new_project = true;
                         }
-                        ui.add_space(28.0);
+                        ui.add_space(2.0);
                     });
                 });
             } else {
@@ -1291,14 +1278,15 @@ pub fn projects_window(
                     texts.get("projects_search"),
                     0.0,
                 );
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("projects_new_task"),
-                    ButtonVariant::Primary,
-                )
-                .activated
+                if state.projects.is_empty()
+                    && button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("projects_new_task"),
+                        ButtonVariant::Primary,
+                    )
+                    .activated
                 {
                     new_task = true;
                 }
@@ -2737,6 +2725,7 @@ mod tests {
         store: Store,
         now: i64,
         time: f64,
+        height: f32,
         shapes: Vec<String>,
         task_id: Uuid,
     }
@@ -2776,6 +2765,7 @@ mod tests {
                 store,
                 now: 1_800_000_000_000,
                 time: 1.0,
+                height: 860.0,
                 shapes: Vec::new(),
                 task_id,
             };
@@ -2788,7 +2778,7 @@ mod tests {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(1280.0, 860.0),
+                    egui::vec2(1280.0, self.height),
                 )),
                 events,
                 time: Some(self.time),
@@ -2806,9 +2796,11 @@ mod tests {
                 ..
             } = self;
             let output = ctx.run(input, |ctx| {
+                focus.begin_frame(ctx);
                 egui::CentralPanel::default().show(ctx, |ui| {
                     projects_window(ctx, true, ui, theme, texts, focus, state, store, *now);
                 });
+                focus.finish_frame();
             });
             *shapes = crate::snapshot::signature(&output);
         }
@@ -2854,6 +2846,109 @@ mod tests {
         fn painted(&self) -> String {
             self.shapes.join("\n")
         }
+
+        /// Presses and releases a key through the real focus state.
+        fn tap_key(&mut self, key: egui::Key) {
+            for pressed in [true, false] {
+                self.frame(vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            self.settle();
+        }
+    }
+
+    #[test]
+    fn header_badge_and_actions_work_with_pointer_and_keyboard() {
+        for appearance in [Appearance::Light, Appearance::Dark] {
+            let mut harness = ProjectsHarness::new(appearance);
+            assert_eq!(harness.state.view, ProjectsView::Kanban);
+            let painted = harness.painted();
+            assert!(
+                painted.contains(harness.texts.get("projects_badge")),
+                "the header shows the portfolio chip"
+            );
+            assert!(painted.contains(harness.texts.get("projects_new")));
+            assert!(painted.contains(harness.texts.get("projects_new_task")));
+
+            // Pointer path: the header actions open the same forms as the old body buttons.
+            harness.click("projects-new-task");
+            assert!(harness.state.task_draft.is_some());
+            harness.state.task_draft = None;
+            harness.settle();
+            harness.click("projects-new");
+            assert!(harness.state.draft.is_some());
+            harness.state.cancel_edit();
+            harness.settle();
+
+            // Keyboard path: Tab reaches the primary header action and Enter activates it.
+            let target = egui::Id::new(("projects-control", "projects-new"));
+            let mut reached = false;
+            for _ in 0..80 {
+                harness.tap_key(egui::Key::Tab);
+                if harness.focus.focused() == Some(target) {
+                    reached = true;
+                    break;
+                }
+            }
+            assert!(reached, "Tab reaches the header action");
+            harness.tap_key(egui::Key::Enter);
+            assert!(
+                harness.state.draft.is_some(),
+                "Enter opens the project form"
+            );
+            harness.tap_key(egui::Key::Escape);
+            assert!(
+                harness.state.draft.is_none(),
+                "Escape closes the project form"
+            );
+
+            // Portfolio without projects: only the project action stays, the empty state uses the
+            // shared helper and keeps its first-project button.
+            harness.state.view = ProjectsView::Portfolio;
+            harness.state.query = "kein-treffer".to_string();
+            harness.height = 1600.0;
+            harness.settle();
+            let painted = harness.painted();
+            assert!(painted.contains(harness.texts.get("projects_badge")));
+            assert!(painted.contains(harness.texts.get("projects_empty_title")));
+            assert!(painted.contains(harness.texts.get("projects_empty_desc")));
+            assert!(painted.contains(harness.texts.get("projects_empty_action")));
+            assert!(!painted.contains(harness.texts.get("projects_new_task")));
+        }
+    }
+
+    #[test]
+    fn saved_message_is_a_success_badge_and_errors_use_a_danger_badge() {
+        let mut harness = ProjectsHarness::new(Appearance::Light);
+        harness.state.view = ProjectsView::Portfolio;
+        harness.state.status = Some("projects_saved".to_string());
+        harness.settle();
+        let text = harness.texts.get("projects_saved").to_string();
+        let success_fill = crate::tokens::with_alpha(Tone::Success.color(&harness.theme), 14);
+        assert!(harness.painted().contains(&text));
+        assert!(
+            harness.painted().contains(&format!("{success_fill:?}")),
+            "the saved message is painted as the shared success badge"
+        );
+
+        harness.state.status = None;
+        harness.state.error = Some("projects_task_transition_invalid".to_string());
+        harness.settle();
+        let error = harness
+            .texts
+            .get("projects_task_transition_invalid")
+            .to_string();
+        let danger_fill = crate::tokens::with_alpha(Tone::Danger.color(&harness.theme), 14);
+        assert!(harness.painted().contains(&error));
+        assert!(
+            harness.painted().contains(&format!("{danger_fill:?}")),
+            "errors use the shared danger badge"
+        );
     }
 
     #[test]

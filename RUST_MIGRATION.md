@@ -6658,3 +6658,13 @@ Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fe
 **Tests/Texte/Belege.** Zwei neue UI-Tests in der Galerie (`setup_avatar_from_the_browser_picker_is_saved_and_shown_after_reload`, `start_menu_footer_buttons_work_with_tab_and_enter`) und ein Dateitest (`picked_image_is_handed_over_once`), 646 UI-Tests gesamt; keine neuen i18n-Keys (Katalog bleibt 3999). Browser-Belege `r181-*` hell/dunkel und `r181-browser-proof.md`.
 
 **Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (646), `trunk build --release`, `node freebuff-status/render.mjs`.
+
+## Runde 182 — Projekte-Kopfzeile, gemeinsame Leerzustände und Speicher-Badges (2026-12-25)
+
+**Projekte-Kopfzeile.** `crates/ui/src/projects.rs` nutzt jetzt `module_header_with_actions` mit dem Chip `projects_badge` („Portfolio & Abrechnung“) und den Aktionen „Neues Projekt“ sowie „Aufgabe hinzufügen“ (nur Kanban und nur mit vorhandenen Projekten), wie `ProjectsModule.tsx` und `fleet.rs`. Die doppelten Anlegen-Knöpfe in der Portfolio- und Kanban-Zeile sind entfernt; der Tabellen-Reiter „Aufgaben“ behält seinen eigenen Knopf. Der Portfolio-Leerzustand nutzt `components::empty_state` und behält „+ Erstes Projekt anlegen“. Der neue UI-Test `header_badge_and_actions_work_with_pointer_and_keyboard` prüft Chip, beide Aktionen per Maus, Tab → Enter → Formular, Escape und den Leerzustand in hell und dunkel.
+
+**Konsistenz.** Projekte, Flotte und App Store zeichnen Status- und Fehlermeldungen als gemeinsames `badge` (Tone::Success/Tone::Danger) wie Kontakte, Rechnungen, Produkte und die übrigen Module; `saved_message_is_a_success_badge_and_errors_use_a_danger_badge` prüft die Badge-Flächen in Projekte. Einkauf ersetzt den eigenen Leerzustand durch `components::empty_state` (Titel, Hinweis) wie Flotte und die übrigen Module. Neuer Text `projects_badge` in de/en/fr/es und `UI_KEYS`, Katalog 4000 Keys.
+
+**Tests/Texte/Belege.** 2 neue UI-Tests (648 gesamt), Katalog 4000. Browser-Belege `r182-*` hell/dunkel und `docs/artifacts/gui-parity/r182-browser-proof.md`, 0 JS-Ausnahmen.
+
+**Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (648), `trunk build --release`, `node freebuff-status/render.mjs`.

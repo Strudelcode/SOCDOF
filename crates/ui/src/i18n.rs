@@ -2139,6 +2139,7 @@ pub const UI_KEYS: &[&str] = &[
     "products_web_link",
     "products_web_link_hint",
     "projects_assignee",
+    "projects_badge",
     "projects_bill_project",
     "projects_billable",
     "projects_budget",

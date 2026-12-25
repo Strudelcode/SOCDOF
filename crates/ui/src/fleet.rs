@@ -743,19 +743,12 @@ fn task_status_tone(value: &str) -> Tone {
     }
 }
 fn messages(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &FleetState) {
-    if let Some(error) = &state.error {
-        ui.label(
-            RichText::new(error)
-                .size(FONT_SMALL)
-                .color(theme.palette.danger),
-        );
-    }
+    // Same feedback as the other modules: success badge after saving, danger badge on errors.
     if let Some(status) = &state.status {
-        ui.label(
-            RichText::new(texts.get(status))
-                .size(FONT_SMALL)
-                .color(theme.palette.success),
-        );
+        badge(ui, theme, texts.get(status), Tone::Success);
+    }
+    if let Some(error) = &state.error {
+        badge(ui, theme, error, Tone::Danger);
     }
 }
 /// Renders the native fleet register, logbook, fuel ledger and analytics.

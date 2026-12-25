@@ -317,19 +317,12 @@ pub fn error_key(error: &CoreError) -> &'static str {
 }
 
 fn messages(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &AppStoreState) {
-    if let Some(key) = state.error {
-        ui.label(
-            RichText::new(texts.get(key))
-                .size(FONT_SMALL)
-                .color(theme.palette.danger),
-        );
-    }
+    // Same feedback as the other modules: success badge after an action, danger badge on errors.
     if let Some(key) = state.status {
-        ui.label(
-            RichText::new(texts.get(key))
-                .size(FONT_SMALL)
-                .color(theme.palette.success),
-        );
+        badge(ui, theme, texts.get(key), Tone::Success);
+    }
+    if let Some(key) = state.error {
+        badge(ui, theme, texts.get(key), Tone::Danger);
     }
 }
 

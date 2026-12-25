@@ -1185,3 +1185,15 @@
 - [x] Keine neuen i18n-Keys (Katalog bleibt 3999); 3 neue UI-Tests, 646 UI-Tests gesamt
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (646), `trunk build --release`, `node freebuff-status/render.mjs`
 - [ ] Sichtprüfung am echten nativen Fenster (hell/dunkel) bleibt offen
+
+## Runde 182 — Projekte-Kopfzeile, gemeinsame Leerzustände und Speicher-Badges (2026-12-25)
+
+- [x] Projekte-Kopfzeile wie Vorlage und Flotte: Chip „Portfolio & Abrechnung“ (`projects_badge`) und Header-Aktionen „Neues Projekt“ (immer) sowie „Aufgabe hinzufügen“ (Kanban, sobald Projekte existieren); doppelte Anlegen-Knöpfe in Portfolio-/Kanban-Zeile entfernt
+- [x] Projekte-Leerzustand auf `components::empty_state` umgestellt und mit dem CTA „+ Erstes Projekt anlegen“ erhalten; Einkauf nutzt denselben Leerzustand mit `purchases_empty_hint`
+- [x] Einheitliche Speicher-Rückmeldung: Projekte, Flotte und App Store zeigen Erfolg/Fehler als gemeinsames `badge` (Success/Danger) wie die übrigen Module; Test `saved_message_is_a_success_badge_and_errors_use_a_danger_badge`
+- [x] Tastaturweg Projekte: Tab erreicht die Header-Aktion, Enter öffnet das Formular, Escape schließt es; Test `header_badge_and_actions_work_with_pointer_and_keyboard`
+- [x] Neuer Text `projects_badge` in de/en/fr/es in `UI_KEYS` und allen vier Locale-Dateien; Katalog auf 4000 Keys regeneriert
+- [x] 2 neue UI-Tests, 648 UI-Tests gesamt
+- [x] Browser-Belege hell/dunkel `r182-*` und `docs/artifacts/gui-parity/r182-browser-proof.md`; 0 JS-Ausnahmen
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (648), `trunk build --release`, `node freebuff-status/render.mjs`
+- [ ] Sichtprüfung am echten nativen Fenster (hell/dunkel) bleibt offen

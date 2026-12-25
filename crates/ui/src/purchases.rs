@@ -1102,28 +1102,18 @@ fn list_view(
             ui.separator();
         }
         if state.orders.is_empty() {
-            ui.add_space(20.0);
-            ui.vertical_centered(|ui| {
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
-                Icon::Cart.draw(
-                    ui.painter(),
-                    Rect::from_center_size(rect.center(), Vec2::splat(38.0)),
-                    with_alpha(theme.palette.text_muted, 110),
-                    1.6,
-                );
-                ui.add_space(8.0);
-                let message = if state.query.trim().is_empty() && state.status_filter.is_none() {
-                    texts.get("purchases_empty_title")
-                } else {
-                    texts.get("purchases_empty_filter")
-                };
-                ui.label(
-                    RichText::new(message)
-                        .size(FONT_SMALL)
-                        .color(theme.palette.text_muted),
-                );
-                ui.add_space(20.0);
-            });
+            // Same empty state as the other modules: glyph, title and hint from the shared helper.
+            let (title, hint) = if state.query.trim().is_empty() && state.status_filter.is_none() {
+                ("purchases_empty_title", "purchases_empty_hint")
+            } else {
+                ("purchases_empty_filter", "")
+            };
+            crate::components::empty_state(
+                ui,
+                theme,
+                texts.get(title),
+                if hint.is_empty() { "" } else { texts.get(hint) },
+            );
         } else if narrow {
             for order in &state.orders {
                 egui::Frame::none()
