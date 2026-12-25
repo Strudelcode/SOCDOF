@@ -1839,7 +1839,7 @@ fn start_footer_button(
         focus.ring(ui, theme, rect);
     }
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
-    response.clicked()
+    response.clicked() || focus.activate(id)
 }
 
 /// One quick-link chip of the start menu (language, handbook, GitHub, feedback).
@@ -2183,7 +2183,7 @@ fn start_menu_panel(
                 focus.ring(ui, theme, cell);
             }
             response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, icon.label()));
-            if response.clicked() {
+            if response.clicked() || focus.activate(id) {
                 *chosen = Some(StartMenuChoice::App(icon.app()));
             }
             // A right click opens the app menu of the tile (`startMenuIconContextMenu`); the start

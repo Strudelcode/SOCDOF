@@ -7909,6 +7909,88 @@ mod tests {
     }
 
     #[test]
+    fn start_menu_download_and_quick_links_work_with_tab_and_enter() {
+        fn tab_to(h: &mut GalleryInput, target: Id) {
+            for _ in 0..48 {
+                if h.state.focus.focused() == Some(target) {
+                    assert!(
+                        h.state.focus.ring_visible(),
+                        "keyboard focus must show its ring"
+                    );
+                    return;
+                }
+                h.frame(vec![GalleryInput::key(Key::Tab)]);
+            }
+            panic!("Tab never reached {target:?}");
+        }
+
+        let mut state = signed_in_admin_state();
+        state.shell.start.open();
+        let mut h = GalleryInput {
+            ctx: crate::theme::headless_context(),
+            state,
+            width: 1280.0,
+            height: 900.0,
+            time: 1.0,
+        };
+        h.frame(Vec::new());
+
+        // Download card: Tab to it, Enter opens the link and closes the menu.
+        tab_to(&mut h, Id::new("socdof-start-download"));
+        h.frame(vec![GalleryInput::key(Key::Enter)]);
+        assert!(!h.state.shell.start.is_open());
+
+        // Language chip: Space activates the keyboard-focused chip too.
+        h.state.shell.start.open();
+        h.frame(Vec::new());
+        tab_to(&mut h, Id::new(("socdof-start-quick", "language")));
+        h.frame(vec![GalleryInput::key(Key::Space)]);
+        assert!(h.state.shell.language_modal);
+        assert!(!h.state.shell.start.is_open());
+        h.state.shell.language_modal = false;
+
+        // Manual chip opens its window with the translated title.
+        let docs_title = h.state.texts.get("app_documentation").to_string();
+        h.state.shell.start.open();
+        h.frame(Vec::new());
+        tab_to(&mut h, Id::new(("socdof-start-quick", "docs")));
+        h.frame(vec![GalleryInput::key(Key::Enter)]);
+        assert!(h.state.desktop_windows.is_open(AppId::new("documentation")));
+        let opened_title = h
+            .state
+            .desktop_windows
+            .windows()
+            .iter()
+            .find(|window| window.app() == AppId::new("documentation"))
+            .map(|window| window.title().to_owned());
+        assert_eq!(opened_title.as_deref(), Some(docs_title.as_str()));
+        assert!(!h.state.shell.start.is_open());
+        h.state
+            .desktop_windows
+            .close(AppId::new("documentation"), now_millis());
+
+        // GitHub chip closes the menu after the link attempt.
+        h.state.shell.start.open();
+        h.frame(Vec::new());
+        tab_to(&mut h, Id::new(("socdof-start-quick", "github")));
+        h.frame(vec![GalleryInput::key(Key::Enter)]);
+        assert!(!h.state.shell.start.is_open());
+
+        // Feedback chip is reachable with Tab as well.
+        h.state.shell.start.open();
+        h.frame(Vec::new());
+        tab_to(&mut h, Id::new(("socdof-start-quick", "feedback")));
+        h.frame(vec![GalleryInput::key(Key::Enter)]);
+        assert!(!h.state.shell.start.is_open());
+
+        // Escape closes the open menu without activating anything.
+        h.state.shell.start.open();
+        h.frame(Vec::new());
+        h.frame(vec![GalleryInput::key(Key::Escape)]);
+        assert!(!h.state.shell.start.is_open());
+    }
+
+    #[test]
     fn stock_module_owns_the_lager_screen_and_escape_steps_back() {
         let mut state = signed_in_admin_state();
         let now = now_millis();

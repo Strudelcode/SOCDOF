@@ -6636,3 +6636,15 @@ Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fe
 **Tests und Belege.** Drei neue UI-Tests (`start_menu_shows_download_and_quick_links`, `stock_module_owns_the_lager_screen_and_escape_steps_back`, `escape_closes_the_transfer_form_before_it_leaves_the_journal`), 640 UI-Tests gesamt. Browser-Belege `r179-*` hell/dunkel mit `r179-browser-proof.md`: echte Klicks und Tastendrücke bei 1024 × 659, Popups für Download und GitHub, Escape-Stufen im Lager, 0 JS-Ausnahmen.
 
 **Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App/Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (640), `trunk build --release`.
+
+## Runde 180 — Lager-Modul vollständig und Startmenü mit Tastatur (2026-12-25)
+
+**Lager.** `StockMovesState` lädt alle Journalzeilen und Produkte (`balances`) und filtert Suche sowie Ortsfilter in der UI; dadurch werden auch lokalisierte Ortsnamen („Physisches Lager“, „Kunden“) und Artikelfelder gefunden. Über dem Journal zeigt `balances_card` die Karte „Bestände (n)“ mit Tabelle (Artikel, SKU, Bestand, Mindestbestand, Status), mobilen Karten, Warnhinweis bei knappen Beständen sowie getrennten Leerzuständen (keine Artikel / kein Suchtreffer). Das Journal trennt „noch keine Buchungen“ von „keine Treffer“; der CSV-Export nutzt denselben Filter. Der Inhalt scrollt in einem eigenen vertikalen Bereich, damit nichts abgeschnitten wird.
+
+**Buchungsdialog.** Fehler werden inline mit `badge(..., Tone::Danger)` im offenen Dialog angezeigt (bisher nur hinter dem Scrim), Dialog und Eingaben bleiben erhalten; der gewählte Artikel zeigt „Bestand: n Einheit“. `begin_create` leert alte Fehler und wählt den ersten Artikel, Abbrechen leert den Fehler; erfolgreiche Buchung lädt Bestand und Journal neu. `stock_insufficient` bleibt die Core-Validierung.
+
+**Startmenü.** Angeheftete Kacheln und Footer-Knöpfe prüfen zusätzlich `focus.activate(id)`, damit Tab+Enter/Space durchgehend funktioniert.
+
+**Texte/Tests/Belege.** 9 neue Keys (`stock_balances_*`, `stock_journal_current_stock`, `stock_journal_no_match`) in de/en/fr/es und `UI_KEYS` (Katalog 3999). Drei neue UI-Tests: Filterung inkl. lokalisierter Orte, Fehlerfall mit offenem Dialog/Inline-Hinweis/Bestandsanzeige und anschließender Korrektur, Startmenü per Tab/Enter/Space. Browser-Belege `r180-*` hell/dunkel und `r180-browser-proof.md`, 0 JS-Ausnahmen.
+
+**Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App `-D warnings`, `cargo test -p socdof-ui --lib` (643), `trunk build --release`.

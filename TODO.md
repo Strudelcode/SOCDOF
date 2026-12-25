@@ -1162,3 +1162,15 @@
 - [x] 3 neue UI-Tests (`start_menu_shows_download_and_quick_links`, `stock_module_owns_the_lager_screen_and_escape_steps_back`, `escape_closes_the_transfer_form_before_it_leaves_the_journal`), 640 UI-Tests gesamt
 - [x] Browser-Belege hell/dunkel `r179-*` und `r179-browser-proof.md`: Download-Karte/Quick-Chips, Sprachmodal, Handbuch-Fenster mit Titel, GitHub-/Download-Popup, Lager-Fenster, Buchungsdialog, Escape-Stufen; 0 JS-Ausnahmen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App/Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (640), `trunk build --release`
+
+## Runde 180 — Lager-Modul vollständig und Startmenü mit Tastatur (2026-12-25)
+
+- [x] Lager-Bestände: `StockMovesState.balances` aus `store.list_products()`, Karte „Bestände (n)“ mit Tabelle (Artikel, SKU, Bestand, Mindestbestand, Status), mobilen Karten, Warnhinweis bei knappen Beständen sowie Leerzustand ohne Artikel und ohne Suchtreffer
+- [x] Lager-Suche: Journal und Bestände filtern in der UI über Artikelname, SKU, Barcode, Kategorie, Beschreibung, Einheit, Beleg, Notiz und lokalisierte Ortsnamen; Journal-Leerzustand „keine Treffer“ von „noch keine Buchungen“ getrennt; Export nutzt denselben Filter
+- [x] Lager-Fehlerfall: Validierungs- und Speicherfehler erscheinen inline im offenen Buchungsdialog (`badge` Danger), Dialog und Eingaben bleiben erhalten, gewählter Artikel zeigt „Bestand: n Einheit“; alter Fehler wird beim Öffnen und Abbrechen geleert; erfolgreiche Buchung aktualisiert Bestand und Journal
+- [x] Startmenü-Tastatur: angeheftete Kacheln und Footer-Knöpfe reagieren auf `focus.activate(id)`; Tab-Reihenfolge Suchfeld → Kacheln → Download-Karte → vier Chips → Footer; Enter/Space lösen aus, Escape schließt
+- [x] 9 neue Texte in de/en/fr/es (`stock_balances_*`, `stock_journal_current_stock`, `stock_journal_no_match`) in `UI_KEYS` und Katalog 3999 Keys
+- [x] 3 neue UI-Tests (`balances_and_journal_are_filtered_by_text_and_localized_locations`, `insufficient_stock_keeps_the_form_open_with_the_error_inside_and_recovers`, `start_menu_download_and_quick_links_work_with_tab_and_enter`), 643 UI-Tests gesamt
+- [x] Browser-Belege hell/dunkel `r180-*` und `r180-browser-proof.md`: Bestände/Tabelle, Buchung, Suche über lokalisierte Orte, leere Trefferzustände, zu wenig Bestand, Tab/Enter auf Download-Karte, Space auf Sprachchip, Enter auf Handbuch-Chip; 0 JS-Ausnahmen
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App `-D warnings`, `cargo test -p socdof-ui --lib` (643), `trunk build --release`
+- [ ] Sichtprüfung am echten nativen Fenster (hell/dunkel) bleibt offen

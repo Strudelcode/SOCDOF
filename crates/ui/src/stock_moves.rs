@@ -1,5 +1,6 @@
 //! Native double-entry stock journal embedded in the Products module.
 use egui::{Context, RichText, TextEdit, Ui};
+use socdof_core::domain::product::Product;
 use socdof_core::domain::stock::{StockJournalEntry, StockLocation};
 use socdof_core::store::Store;
 use uuid::Uuid;
@@ -50,12 +51,13 @@ pub struct StockMovesState {
     pub query: String,
     /// Optional location filter applied to both movement endpoints.
     pub location_filter: Option<StockLocation>,
-    /// Journal entries matching the current query.
+    /// Journal entries loaded from the store.
     pub entries: Vec<StockJournalEntry>,
+    /// Current product balances shown above the journal.
+    pub balances: Vec<Product>,
     /// Whether the create-movement dialog is open.
     pub create_open: bool,
     draft: StockMoveDraft,
-    loaded_query: String,
     loaded: bool,
     /// Translation key for the most recent validation or persistence error.
     pub error: Option<&'static str>,
@@ -87,21 +89,32 @@ impl StockMovesState {
     }
 
     fn refresh(&mut self, store: &Store) {
-        if self.loaded && self.query == self.loaded_query {
+        if self.loaded {
             return;
         }
-        match store.search_stock_journal_entries(&self.query) {
-            Ok(entries) => {
+        match (store.list_stock_journal_entries(), store.list_products()) {
+            (Ok(entries), Ok(balances)) => {
                 self.entries = entries;
-                self.loaded_query.clone_from(&self.query);
+                self.balances = balances;
                 self.loaded = true;
                 self.error = None;
             }
-            Err(_) => self.error = Some("stock_journal_error_load"),
+            _ => self.error = Some("stock_journal_error_load"),
+        }
+    }
+
+    /// Clears the previous message and opens the booking dialog with a usable product.
+    fn begin_create(&mut self) {
+        self.error = None;
+        self.status = None;
+        self.create_open = true;
+        if self.draft.product_id.is_none() {
+            self.draft.product_id = self.balances.first().map(|product| product.id);
         }
     }
 
     fn save(&mut self, store: &Store, now: i64) {
+        self.status = None;
         let Some(product_id) = self.draft.product_id else {
             self.error = Some("stock_journal_error_product");
             return;
@@ -156,16 +169,58 @@ impl StockMovesState {
         }
     }
 
-    fn visible_entries(&self) -> Vec<&StockJournalEntry> {
+    fn visible_entries(&self, texts: &UiTexts) -> Vec<&StockJournalEntry> {
+        let query = self.query.trim().to_lowercase();
         self.entries
             .iter()
             .filter(|entry| {
-                self.location_filter.map_or(true, |location| {
+                let location_ok = self.location_filter.map_or(true, |location| {
                     entry.source_location == location || entry.dest_location == location
-                })
+                });
+                location_ok
+                    && fields_match(
+                        &query,
+                        &[
+                            entry.product_name.as_deref().unwrap_or(""),
+                            entry.product_sku.as_deref().unwrap_or(""),
+                            entry.reference.as_str(),
+                            entry.notes.as_deref().unwrap_or(""),
+                            entry.source_location.as_str(),
+                            entry.dest_location.as_str(),
+                            texts.get(location_key(entry.source_location)),
+                            texts.get(location_key(entry.dest_location)),
+                        ],
+                    )
             })
             .collect()
     }
+
+    fn visible_balances(&self, _texts: &UiTexts) -> Vec<&Product> {
+        let query = self.query.trim().to_lowercase();
+        self.balances
+            .iter()
+            .filter(|product| {
+                fields_match(
+                    &query,
+                    &[
+                        product.name.as_str(),
+                        product.sku.as_str(),
+                        product.barcode.as_deref().unwrap_or(""),
+                        product.category.as_str(),
+                        product.description.as_deref().unwrap_or(""),
+                        product.unit.as_str(),
+                    ],
+                )
+            })
+            .collect()
+    }
+}
+
+fn fields_match(query: &str, fields: &[&str]) -> bool {
+    query.is_empty()
+        || fields
+            .iter()
+            .any(|field| field.to_lowercase().contains(query))
 }
 
 /// Draws the dedicated `Lager` module screen: title bar, stock journal and window frame.
@@ -221,6 +276,9 @@ pub fn stock_moves_window(
         }
     }
     state.refresh(store);
+    if state.create_open && state.draft.product_id.is_none() {
+        state.draft.product_id = state.balances.first().map(|product| product.id);
+    }
     let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
     if narrow {
         // The back button, the title and both actions shared one row; on the phone the title was
@@ -254,13 +312,7 @@ pub fn stock_moves_window(
             )
             .activated
             {
-                state.create_open = true;
-                if state.draft.product_id.is_none() {
-                    state.draft.product_id = store
-                        .list_products()
-                        .ok()
-                        .and_then(|p| p.first().map(|v| v.id));
-                }
+                state.begin_create();
             }
             if button(
                 ui,
@@ -303,13 +355,7 @@ pub fn stock_moves_window(
                 )
                 .activated
                 {
-                    state.create_open = true;
-                    if state.draft.product_id.is_none() {
-                        state.draft.product_id = store
-                            .list_products()
-                            .ok()
-                            .and_then(|p| p.first().map(|v| v.id));
-                    }
+                    state.begin_create();
                 }
                 if button(
                     ui,
@@ -325,143 +371,280 @@ pub fn stock_moves_window(
             });
         });
     }
-    ui.label(
-        RichText::new(texts.get("stock_journal_subtitle"))
-            .size(FONT_SMALL)
-            .color(theme.palette.text_muted),
-    );
-    ui.add_space(8.0);
-    if let Some(error) = state.error {
-        badge(ui, theme, texts.get(error), Tone::Danger);
-    }
-    if let Some(status) = state.status {
-        badge(ui, theme, texts.get(status), Tone::Success);
-    }
-    ui.horizontal_wrapped(|ui| {
-        search_field_reserved(
-            ui,
-            theme,
-            focus,
-            &mut state.query,
-            texts.get("stock_journal_search"),
-            180.0,
-        );
-        egui::ComboBox::from_id_source("stock-journal-location-filter")
-            .selected_text(texts.get(location_filter_key(state.location_filter)))
-            .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut state.location_filter,
-                    None,
-                    texts.get("stock_journal_location_all"),
-                );
-                for location in LOCATIONS {
-                    ui.selectable_value(
-                        &mut state.location_filter,
-                        Some(location),
-                        texts.get(location_key(location)),
-                    );
+    egui::ScrollArea::vertical()
+        .id_source("stock-module-scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(texts.get("stock_journal_subtitle"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+            );
+            ui.add_space(8.0);
+            if !state.create_open {
+                if let Some(error) = state.error {
+                    badge(ui, theme, texts.get(error), Tone::Danger);
                 }
-            });
-    });
-    state.refresh(store);
-    let visible = state.visible_entries();
-    let all_entries = store.list_stock_journal_entries().unwrap_or_default();
-    let all_refs = all_entries.iter().collect::<Vec<_>>();
-    let (total_moves, inbound, outbound, adjustments) = movement_totals(&all_refs);
-    ui.add_space(8.0);
-    let totals = [
-        ("stock_journal_total", total_moves.to_string()),
-        ("stock_journal_inbound", inbound.to_string()),
-        ("stock_journal_outbound", outbound.to_string()),
-        ("stock_journal_adjustment", adjustments.to_string()),
-    ];
-    // A card in a wrapped row is measured after placement; on the phone the third card therefore
-    // started at x 423 and grew past the panel. Narrow screens stack the four totals instead.
-    let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
-    if narrow {
-        for (label, value) in totals {
-            card(ui, theme, |ui| {
-                ui.label(
-                    RichText::new(texts.get(label))
-                        .size(FONT_SMALL)
-                        .color(theme.palette.text_muted),
-                );
-                ui.label(RichText::new(value).size(FONT_TITLE).strong());
-            });
-            ui.add_space(6.0);
-        }
-    } else {
-        ui.horizontal_wrapped(|ui| {
-            for (label, value) in totals {
-                card(ui, theme, |ui| {
-                    ui.label(
-                        RichText::new(texts.get(label))
-                            .size(FONT_SMALL)
-                            .color(theme.palette.text_muted),
-                    );
-                    ui.label(RichText::new(value).size(FONT_TITLE).strong());
-                });
             }
-        });
-    }
-    ui.add_space(8.0);
-    if visible.is_empty() {
-        card(ui, theme, |ui| {
-            empty_state(
-                ui,
-                theme,
-                texts.get("stock_journal_empty"),
-                texts.get("stock_journal_subtitle"),
-            )
-        });
-    } else {
-        card(ui, theme, |ui| {
-            if ui.available_width() < crate::components::FORM_STACK_WIDTH {
-                for entry in visible {
-                    ui.label(RichText::new(date_label(entry.created_at)).strong());
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(&entry.reference);
-                        if let Some(product) = entry.product_name.as_deref() {
-                            ui.label(product);
+            if let Some(status) = state.status {
+                badge(ui, theme, texts.get(status), Tone::Success);
+            }
+            ui.horizontal_wrapped(|ui| {
+                search_field_reserved(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.query,
+                    texts.get("stock_journal_search"),
+                    180.0,
+                );
+                egui::ComboBox::from_id_source("stock-journal-location-filter")
+                    .selected_text(texts.get(location_filter_key(state.location_filter)))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut state.location_filter,
+                            None,
+                            texts.get("stock_journal_location_all"),
+                        );
+                        for location in LOCATIONS {
+                            ui.selectable_value(
+                                &mut state.location_filter,
+                                Some(location),
+                                texts.get(location_key(location)),
+                            );
                         }
-                        ui.label(format!(
-                            "{} → {}",
-                            texts.get(location_key(entry.source_location)),
-                            texts.get(location_key(entry.dest_location))
-                        ));
-                        let prefix = if entry.stock_delta() > 0 {
-                            "+"
-                        } else if entry.stock_delta() < 0 {
-                            "−"
-                        } else {
-                            ""
-                        };
-                        ui.label(format!("{prefix}{}", entry.quantity));
                     });
-                    if let Some(notes) = entry.notes.as_deref() {
+            });
+            state.refresh(store);
+            let visible_balances = state.visible_balances(texts);
+            balances_card(ui, theme, texts, &state.balances, &visible_balances);
+            ui.add_space(8.0);
+            let visible = state.visible_entries(texts);
+            let all_refs = state.entries.iter().collect::<Vec<_>>();
+            let (total_moves, inbound, outbound, adjustments) = movement_totals(&all_refs);
+            ui.add_space(2.0);
+            let totals = [
+                ("stock_journal_total", total_moves.to_string()),
+                ("stock_journal_inbound", inbound.to_string()),
+                ("stock_journal_outbound", outbound.to_string()),
+                ("stock_journal_adjustment", adjustments.to_string()),
+            ];
+            // A card in a wrapped row is measured after placement; on the phone the third card therefore
+            // started at x 423 and grew past the panel. Narrow screens stack the four totals instead.
+            let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
+            if narrow {
+                for (label, value) in totals {
+                    card(ui, theme, |ui| {
                         ui.label(
-                            RichText::new(notes)
+                            RichText::new(texts.get(label))
                                 .size(FONT_SMALL)
                                 .color(theme.palette.text_muted),
                         );
-                    }
+                        ui.label(RichText::new(value).size(FONT_TITLE).strong());
+                    });
                     ui.add_space(6.0);
                 }
-                return;
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    for (label, value) in totals {
+                        card(ui, theme, |ui| {
+                            ui.label(
+                                RichText::new(texts.get(label))
+                                    .size(FONT_SMALL)
+                                    .color(theme.palette.text_muted),
+                            );
+                            ui.label(RichText::new(value).size(FONT_TITLE).strong());
+                        });
+                    }
+                });
             }
-            egui::ScrollArea::horizontal().show(ui, |ui| {
-                egui::Grid::new("stock-journal-table")
-                    .num_columns(7)
+            ui.add_space(8.0);
+            if visible.is_empty() {
+                let (title, body) = if state.entries.is_empty() {
+                    ("stock_journal_empty", "stock_journal_subtitle")
+                } else {
+                    ("stock_journal_no_match", "stock_journal_search")
+                };
+                card(ui, theme, |ui| {
+                    empty_state(ui, theme, texts.get(title), texts.get(body))
+                });
+            } else {
+                card(ui, theme, |ui| {
+                    if ui.available_width() < crate::components::FORM_STACK_WIDTH {
+                        for entry in visible {
+                            ui.label(RichText::new(date_label(entry.created_at)).strong());
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(&entry.reference);
+                                if let Some(product) = entry.product_name.as_deref() {
+                                    ui.label(product);
+                                }
+                                ui.label(format!(
+                                    "{} → {}",
+                                    texts.get(location_key(entry.source_location)),
+                                    texts.get(location_key(entry.dest_location))
+                                ));
+                                let prefix = if entry.stock_delta() > 0 {
+                                    "+"
+                                } else if entry.stock_delta() < 0 {
+                                    "−"
+                                } else {
+                                    ""
+                                };
+                                ui.label(format!("{prefix}{}", entry.quantity));
+                            });
+                            if let Some(notes) = entry.notes.as_deref() {
+                                ui.label(
+                                    RichText::new(notes)
+                                        .size(FONT_SMALL)
+                                        .color(theme.palette.text_muted),
+                                );
+                            }
+                            ui.add_space(6.0);
+                        }
+                        return;
+                    }
+                    egui::ScrollArea::horizontal().show(ui, |ui| {
+                        egui::Grid::new("stock-journal-table")
+                            .num_columns(7)
+                            .spacing(egui::vec2(14.0, 8.0))
+                            .show(ui, |ui| {
+                                for key in [
+                                    "stock_journal_col_date",
+                                    "stock_journal_col_reference",
+                                    "stock_journal_col_product",
+                                    "stock_journal_col_from",
+                                    "stock_journal_col_to",
+                                    "stock_journal_col_quantity",
+                                    "stock_journal_col_notes",
+                                ] {
+                                    ui.label(
+                                        RichText::new(texts.get(key))
+                                            .size(FONT_SMALL)
+                                            .strong()
+                                            .color(theme.palette.text_muted),
+                                    );
+                                }
+                                ui.end_row();
+                                for entry in visible {
+                                    ui.label(date_label(entry.created_at));
+                                    ui.label(&entry.reference);
+                                    ui.label(entry.product_name.as_deref().unwrap_or("—"));
+                                    ui.label(texts.get(location_key(entry.source_location)));
+                                    ui.label(texts.get(location_key(entry.dest_location)));
+                                    let prefix = if entry.stock_delta() > 0 {
+                                        "+"
+                                    } else if entry.stock_delta() < 0 {
+                                        "−"
+                                    } else {
+                                        ""
+                                    };
+                                    ui.label(format!("{prefix}{}", entry.quantity));
+                                    ui.label(entry.notes.as_deref().unwrap_or("—"));
+                                    ui.end_row();
+                                }
+                            });
+                    });
+                });
+            }
+        });
+    create_dialog(ctx, theme, texts, focus, state, store, now);
+    back
+}
+
+/// Current stock levels with reorder warnings, filtered by the shared search field.
+fn balances_card(
+    ui: &mut Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    all: &[Product],
+    visible: &[&Product],
+) {
+    card(ui, theme, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!(
+                    "{} ({})",
+                    texts.get("stock_balances_title"),
+                    visible.len()
+                ))
+                .strong(),
+            );
+            let low = visible
+                .iter()
+                .filter(|product| product.needs_reorder())
+                .count();
+            if low > 0 {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    badge(
+                        ui,
+                        theme,
+                        texts.get("products_filter_low_stock"),
+                        Tone::Warning,
+                    );
+                });
+            }
+        });
+        ui.add_space(6.0);
+        if all.is_empty() {
+            empty_state(
+                ui,
+                theme,
+                texts.get("stock_balances_empty"),
+                texts.get("stock_journal_subtitle"),
+            );
+            return;
+        }
+        if visible.is_empty() {
+            empty_state(
+                ui,
+                theme,
+                texts.get("stock_balances_no_match"),
+                texts.get("stock_journal_search"),
+            );
+            return;
+        }
+        if ui.available_width() < crate::components::FORM_STACK_WIDTH {
+            for product in visible {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(&product.name).strong());
+                    let (key, tone) = if product.needs_reorder() {
+                        ("products_low_stock", Tone::Warning)
+                    } else {
+                        ("products_in_stock", Tone::Success)
+                    };
+                    badge(ui, theme, texts.get(key), tone);
+                });
+                ui.label(
+                    RichText::new(format!(
+                        "{} · {}: {} {} · {}: {}",
+                        product.sku,
+                        texts.get("stock_balances_col_stock"),
+                        product.stock,
+                        product.unit,
+                        texts.get("stock_balances_col_reorder"),
+                        product.reorder_level
+                    ))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+                );
+                ui.add_space(6.0);
+            }
+            return;
+        }
+        egui::ScrollArea::vertical()
+            .id_source("stock-balances-scroll")
+            .max_height(128.0)
+            .show(ui, |ui| {
+                egui::Grid::new("stock-balances-table")
+                    .num_columns(5)
                     .spacing(egui::vec2(14.0, 8.0))
                     .show(ui, |ui| {
                         for key in [
-                            "stock_journal_col_date",
-                            "stock_journal_col_reference",
                             "stock_journal_col_product",
-                            "stock_journal_col_from",
-                            "stock_journal_col_to",
-                            "stock_journal_col_quantity",
-                            "stock_journal_col_notes",
+                            "stock_balances_col_sku",
+                            "stock_balances_col_stock",
+                            "stock_balances_col_reorder",
+                            "stock_balances_col_status",
                         ] {
                             ui.label(
                                 RichText::new(texts.get(key))
@@ -471,30 +654,28 @@ pub fn stock_moves_window(
                             );
                         }
                         ui.end_row();
-                        for entry in visible {
-                            ui.label(date_label(entry.created_at));
-                            ui.label(&entry.reference);
-                            ui.label(entry.product_name.as_deref().unwrap_or("—"));
-                            ui.label(texts.get(location_key(entry.source_location)));
-                            ui.label(texts.get(location_key(entry.dest_location)));
-                            let prefix = if entry.stock_delta() > 0 {
-                                "+"
-                            } else if entry.stock_delta() < 0 {
-                                "−"
+                        for product in visible {
+                            ui.label(RichText::new(&product.name).strong());
+                            ui.label(&product.sku);
+                            ui.label(format!("{} {}", product.stock, product.unit));
+                            ui.label(if product.reorder_level > 0 {
+                                format!("{} {}", product.reorder_level, product.unit)
                             } else {
-                                ""
+                                "—".to_string()
+                            });
+                            let (key, tone) = if product.needs_reorder() {
+                                ("products_low_stock", Tone::Warning)
+                            } else {
+                                ("products_in_stock", Tone::Success)
                             };
-                            ui.label(format!("{prefix}{}", entry.quantity));
-                            ui.label(entry.notes.as_deref().unwrap_or("—"));
+                            ui.horizontal(|ui| {
+                                badge(ui, theme, texts.get(key), tone);
+                            });
                             ui.end_row();
                         }
                     });
             });
-        });
-    }
-
-    create_dialog(ctx, theme, texts, focus, state, store, now);
-    back
+    });
 }
 
 fn create_dialog(
@@ -526,6 +707,10 @@ fn create_dialog(
                 .show(ui, |ui| {
                     ui.set_width((ctx.screen_rect().width() - 96.0).clamp(260.0, 440.0));
                     ui.label(egui::RichText::new(texts.get("stock_journal_new_title")).strong());
+                    if let Some(error) = state.error {
+                        ui.add_space(6.0);
+                        badge(ui, theme, texts.get(error), Tone::Danger);
+                    }
                     ui.add_space(8.0);
                     egui::ComboBox::from_id_source("stock-journal-product")
                         .selected_text(
@@ -544,6 +729,21 @@ fn create_dialog(
                                 );
                             }
                         });
+                    if let Some(product) = products
+                        .iter()
+                        .find(|product| Some(product.id) == state.draft.product_id)
+                    {
+                        ui.label(
+                            RichText::new(format!(
+                                "{}: {} {}",
+                                texts.get("stock_journal_current_stock"),
+                                product.stock,
+                                product.unit
+                            ))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                        );
+                    }
                     ui.horizontal(|ui| {
                         ui.label(texts.get("stock_journal_quantity"));
                         ui.add(
@@ -594,6 +794,7 @@ fn create_dialog(
                         .activated
                         {
                             state.create_open = false;
+                            state.error = None;
                         }
                     });
                 });
@@ -635,9 +836,9 @@ fn date_label(timestamp: i64) -> String {
     format!("{day:02}.{month:02}.{year:04}")
 }
 
-fn export_csv(state: &mut StockMovesState, _texts: &UiTexts, now: i64) {
+fn export_csv(state: &mut StockMovesState, texts: &UiTexts, now: i64) {
     let entries = state
-        .visible_entries()
+        .visible_entries(texts)
         .into_iter()
         .cloned()
         .collect::<Vec<_>>();
@@ -687,7 +888,7 @@ fn export_csv(state: &mut StockMovesState, _texts: &UiTexts, now: i64) {
     }
     #[cfg(not(feature = "dialogs"))]
     {
-        let _ = (entries, _texts, now);
+        let _ = (entries, texts, now);
         state.error = Some("stock_journal_error_export");
     }
 }
@@ -707,6 +908,7 @@ fn csv_escape(value: &str) -> String {
 #[cfg(all(test, feature = "dialogs"))]
 mod tests {
     use super::*;
+    use crate::i18n::load_texts;
     use socdof_core::domain::product::Product;
 
     #[test]
@@ -729,13 +931,14 @@ mod tests {
         };
         store.insert_stock_journal_entry(&entry).expect("entry");
 
+        let texts = load_texts(socdof_core::domain::settings::Language::De, &store).expect("texts");
         let mut state = StockMovesState::default();
         state.refresh(&store);
         assert_eq!(state.entries.len(), 1);
         state.location_filter = Some(StockLocation::Warehouse);
-        assert_eq!(state.visible_entries().len(), 1);
+        assert_eq!(state.visible_entries(&texts).len(), 1);
         state.location_filter = Some(StockLocation::Scrap);
-        assert!(state.visible_entries().is_empty());
+        assert!(state.visible_entries(&texts).is_empty());
     }
 
     #[test]
@@ -851,5 +1054,129 @@ mod navigation_tests {
             focus.finish_frame();
         });
         assert!(back, "second Escape must leave the journal");
+    }
+
+    #[test]
+    fn balances_and_journal_are_filtered_by_text_and_localized_locations() {
+        let store = Store::open_in_memory().expect("store");
+        let mut coffee = Product::new("Kaffee", 1);
+        coffee.sku = "KAF-01".to_string();
+        coffee.stock = 2;
+        coffee.reorder_level = 5;
+        store.insert_product(&coffee).expect("coffee");
+        let mut tea = Product::new("Tee", 1);
+        tea.sku = "TEE-01".to_string();
+        tea.stock = 10;
+        store.insert_product(&tea).expect("tea");
+        let entry = StockJournalEntry {
+            id: Uuid::new_v4(),
+            product_id: coffee.id,
+            product_name: None,
+            product_sku: None,
+            quantity: 2,
+            source_location: StockLocation::Vendors,
+            dest_location: StockLocation::Warehouse,
+            reference: "WH/IN/001".to_string(),
+            notes: Some("Lieferung".to_string()),
+            created_at: 10,
+        };
+        store.insert_stock_journal_entry(&entry).expect("entry");
+        let texts = load_texts(Language::De, &store).expect("texts");
+        let mut state = StockMovesState::default();
+        state.refresh(&store);
+        assert_eq!(state.balances.len(), 2);
+        assert_eq!(state.visible_balances(&texts).len(), 2);
+        assert_eq!(state.visible_entries(&texts).len(), 1);
+
+        state.query = "kaffee".to_string();
+        assert_eq!(state.visible_balances(&texts).len(), 1);
+        assert_eq!(state.visible_balances(&texts)[0].name, "Kaffee");
+        assert_eq!(state.visible_entries(&texts).len(), 1);
+
+        state.query = "lieferanten".to_string();
+        assert!(state.visible_balances(&texts).is_empty());
+        assert_eq!(
+            state.visible_entries(&texts).len(),
+            1,
+            "localized source location must match the search"
+        );
+
+        state.query = "physisches lager".to_string();
+        assert_eq!(state.visible_entries(&texts).len(), 1);
+
+        state.query = "gibtesnicht".to_string();
+        assert!(state.visible_balances(&texts).is_empty());
+        assert!(state.visible_entries(&texts).is_empty());
+    }
+
+    #[test]
+    fn insufficient_stock_keeps_the_form_open_with_the_error_inside_and_recovers() {
+        let store = Store::open_in_memory().expect("store");
+        let mut product = Product::new("Kaffee", 1);
+        product.sku = "KAF-01".to_string();
+        product.stock = 2;
+        product.reorder_level = 5;
+        store.insert_product(&product).expect("product");
+        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
+        let texts = load_texts(Language::De, &store).expect("texts");
+        let mut focus = FocusState::new();
+        let ctx = crate::theme::headless_context();
+        let mut state = StockMovesState::default();
+        state.refresh(&store);
+        state.begin_create();
+        state.draft.product_id = Some(product.id);
+        state.draft.quantity = "5".to_string();
+        state.draft.source = StockLocation::Warehouse;
+        state.draft.destination = StockLocation::Customers;
+        state.draft.reference = "WH/OUT/001".to_string();
+        state.save(&store, 1_000);
+        assert_eq!(state.error, Some("stock_journal_error_insufficient"));
+        assert!(state.create_open, "the form must stay open for correction");
+        assert!(state.entries.is_empty());
+        assert_eq!(
+            store.find_product(product.id).expect("find").unwrap().stock,
+            2
+        );
+
+        let mut output = None;
+        for frame in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(1280.0, 900.0),
+                )),
+                time: Some(1.0 + frame as f64 * 0.05),
+                ..Default::default()
+            };
+            output = Some(ctx.run(input, |ctx| {
+                focus.begin_frame(ctx);
+                let _ = stock_moves(ctx, &theme, &texts, &mut focus, &mut state, &store, 1_000);
+                focus.finish_frame();
+            }));
+        }
+        let painted = crate::snapshot::signature(&output.expect("frames")).join("\n");
+        assert!(
+            painted.contains(texts.get("stock_journal_error_insufficient")),
+            "the stock error must be painted inside the open dialog"
+        );
+        assert!(
+            painted.contains(&format!(
+                "{}: 2 Stk",
+                texts.get("stock_journal_current_stock")
+            )),
+            "the dialog must show the available stock"
+        );
+
+        state.draft.quantity = "1".to_string();
+        state.save(&store, 2_000);
+        assert_eq!(state.status, Some("stock_journal_saved"));
+        assert!(state.error.is_none());
+        assert!(!state.create_open);
+        assert_eq!(state.entries.len(), 1);
+        assert_eq!(state.balances[0].stock, 1);
+        assert_eq!(
+            store.find_product(product.id).expect("find").unwrap().stock,
+            1
+        );
     }
 }

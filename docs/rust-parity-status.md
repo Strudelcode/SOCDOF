@@ -20,6 +20,15 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 180 (2026-12-25).** Das Lager-Modul ist vollständig: „Bestände (n)“ zeigt Artikel,
+> SKU, Bestand, Mindestbestand und Status (mobile Karten, Leerzustand ohne Artikel und bei
+> leerer Suche), die gemeinsame Suche findet Artikel, Beleg und lokalisierte Ortsnamen, das
+> Journal trennt „keine Buchungen“ von „keine Treffer“. Zu wenig Bestand wird inline im offen
+> bleibenden Buchungsdialog mit aktuellem Bestand gemeldet; Eingaben bleiben, Korrektur klappt.
+> Im Startmenü sind angeheftete Kacheln, Download-Karte und Schnellzugriffe per Tab erreichbar
+> und lösen mit Enter/Space aus. 9 neue Texte in de/en/fr/es (Katalog 3999), 3 neue UI-Tests
+> (643 gesamt), Belege `r180-*` hell/dunkel und `r180-browser-proof.md`, 0 JS-Ausnahmen.
+
 > **Runde 179 (2026-12-25).** Das Startmenü hat jetzt die Karte „SOCDOF Desktop herunterladen“
 > (öffnet die GitHub-Releases) und die vier Schnellzugriffe `DE`, `Handbuch`, `GitHub`, `Feedback`;
 > Sprache öffnet das Sprachmodal, Handbuch das Dokumentationsfenster (Titel „Handbuch“), GitHub
