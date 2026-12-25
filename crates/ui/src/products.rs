@@ -864,7 +864,8 @@ pub fn products_window(
             ProductsView::List => state.back = true,
             ProductsView::Detail => state.view = ProductsView::List,
             ProductsView::Form => state.cancel_edit(),
-            ProductsView::Journal => state.view = ProductsView::List,
+            // The stock journal handles Escape itself: first the transfer form, then the back step.
+            ProductsView::Journal => {}
         }
     }
 
@@ -879,6 +880,7 @@ pub fn products_window(
         ProductsView::Journal => {
             if crate::stock_moves::stock_moves_window(
                 ctx,
+                active,
                 ui,
                 theme,
                 texts,
@@ -886,6 +888,7 @@ pub fn products_window(
                 &mut state.stock_moves,
                 store,
                 now,
+                true,
             ) {
                 state.view = ProductsView::List;
             }

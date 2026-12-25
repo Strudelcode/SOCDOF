@@ -201,9 +201,11 @@ fn desktop_icons(texts: &UiTexts, active: &[AppModule]) -> IconGrid {
             );
         }
     }
-    // App Store, calculator and widgets are desktop utilities rather than permission-controlled
-    // business modules, so they are always available on the desktop and in the start menu.
-    for slug in ["app-store", "calculator", "widgets"] {
+    // App Store, documentation, calculator and widgets are desktop utilities rather than
+    // permission-controlled business modules, so they are always available on the desktop and in
+    // the start menu. The manual needs its icon here so quick links and F1 open a window with the
+    // translated title instead of the raw slug.
+    for slug in ["app-store", "documentation", "calculator", "widgets"] {
         let app = crate::chrome::app_chrome(slug);
         icons.push(DesktopIcon::new(
             AppId::new(app.slug),
@@ -548,6 +550,8 @@ pub struct GalleryState {
     pub products: ProductsState,
     /// Whether the products screen is shown instead of the gallery.
     pub products_open: bool,
+    /// Whether the dedicated `Lager` stock-journal screen is shown instead of the desktop.
+    pub stock_open: bool,
     /// Project portfolio and task management state.
     pub projects: ProjectsState,
     /// Whether the project management screen is open.
@@ -857,6 +861,7 @@ impl GalleryState {
             contacts_open: false,
             products: products_state,
             products_open: false,
+            stock_open: false,
             projects: projects_state,
             projects_open: false,
             fleet: fleet_state,
@@ -940,6 +945,7 @@ impl GalleryState {
         self.dashboard_open = false;
         self.contacts_open = false;
         self.products_open = false;
+        self.stock_open = false;
         self.projects_open = false;
         self.fleet_open = false;
         self.restaurant_open = false;
@@ -997,9 +1003,8 @@ impl GalleryState {
                 self.products_open = true;
             }
             "stock" => {
-                self.products.refresh(&self.store)?;
-                self.products.view = crate::products::ProductsView::Journal;
-                self.products_open = true;
+                self.products.stock_moves.invalidate();
+                self.stock_open = true;
             }
             "projects" => {
                 self.projects.reset_for_open(&self.store)?;
@@ -1242,8 +1247,11 @@ impl GalleryState {
             PaletteQuickAction::NewContact => self.contacts.start_new(),
             PaletteQuickAction::NewProduct => self.products.start_new(),
             PaletteQuickAction::NewStockMove => {
-                self.products.view = crate::products::ProductsView::Journal;
+                self.close_module_views();
+                self.desktop_open = false;
+                self.products.stock_moves.invalidate();
                 self.products.stock_moves.create_open = true;
+                self.stock_open = true;
             }
             PaletteQuickAction::NewPurchase => self.purchases.start_new(now),
         }
@@ -1551,6 +1559,8 @@ fn active_view_key(state: &GalleryState) -> &'static str {
         "contacts"
     } else if state.products_open {
         "products"
+    } else if state.stock_open {
+        "stock"
     } else if state.projects_open {
         "projects"
     } else if state.fleet_open {
@@ -2142,6 +2152,18 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                     state.products.back = false;
                     back
                 }
+                "stock" => crate::stock_moves::stock_moves_window(
+                    ctx,
+                    active,
+                    ui,
+                    theme,
+                    texts,
+                    focus,
+                    &mut state.products.stock_moves,
+                    store,
+                    now,
+                    false,
+                ),
                 "purchases" => {
                     crate::purchases::purchases_window(
                         ctx,
@@ -2740,6 +2762,36 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                 state.desktop_windows.minimize(AppId::new("products"));
             } else {
                 state.desktop_windows.close(AppId::new("products"), now);
+            }
+            state.desktop_open = true;
+        }
+        draw_module_palette(ctx, &theme, &texts, state, now);
+        paint_view_transition(ctx, &theme, state.view_fade);
+        state.focus.finish_frame();
+        return;
+    }
+
+    if state.stock_open {
+        let mut back = false;
+        let closed = app_view(ctx, &theme, &texts, &mut state.focus, "stock", |focus| {
+            if crate::stock_moves::stock_moves(
+                ctx,
+                &theme,
+                &texts,
+                focus,
+                &mut state.products.stock_moves,
+                &state.store,
+                now,
+            ) {
+                back = true;
+            }
+        });
+        if closed.close || closed.minimize || back {
+            state.stock_open = false;
+            if closed.minimize {
+                state.desktop_windows.minimize(AppId::new("stock"));
+            } else {
+                state.desktop_windows.close(AppId::new("stock"), now);
             }
             state.desktop_open = true;
         }
@@ -4587,7 +4639,7 @@ mod tests {
         assert_eq!(state.purchases.view, crate::purchases::PurchasesView::Form);
 
         state.apply_palette_quick_action(PaletteQuickAction::NewStockMove, 1_000);
-        assert_eq!(state.products.view, crate::products::ProductsView::Journal);
+        assert!(state.stock_open);
         assert!(state.products.stock_moves.create_open);
     }
 
@@ -5215,13 +5267,14 @@ mod tests {
             pinned_desktop(state.auth.account_type).len(),
             "the desktop draws the pinned apps only"
         );
-        // `Lager` (`stock`) is an `ActiveModule` of the reference and keeps its own tile even though
-        // the journal lives inside the products module here, so it adds one entry on top of the
-        // module list plus the three utilities.
+        // `Lager` (`stock`) is an `ActiveModule` of the reference and keeps its own tile, so it
+        // adds one entry on top of the module list plus the four always-available utilities
+        // (App Store, manual, calculator, widgets).
         const STOCK_ALIAS: usize = 1;
+        const UTILITIES: usize = 4;
         assert_eq!(
             state.desktop_icons.icons().len(),
-            socdof_core::domain::permission::ALL_MODULES.len() + 3 + STOCK_ALIAS
+            socdof_core::domain::permission::ALL_MODULES.len() + UTILITIES + STOCK_ALIAS
                 - socdof_core::app_store::REFERENCE_STARTUP_DISABLED.len(),
             "the start menu lists the reference start set plus the always-available utilities"
         );
@@ -7771,5 +7824,114 @@ mod tests {
         assert_eq!(preferences.theme_mode, ThemeMode::Dark);
         assert_eq!(preferences.language, Language::Fr);
         assert_eq!(state.accent_id, "teal");
+    }
+
+    fn signed_in_admin_state() -> GalleryState {
+        let mut state =
+            GalleryState::new(Language::De, Appearance::Light, "indigo").expect("state");
+        state.auth.display_name = "Ada Tester".to_string();
+        state.auth.username = "ada".to_string();
+        state.auth.password = "Testpass123!".to_string();
+        state.auth.password_confirm = "Testpass123!".to_string();
+        state.auth.recovery_choice = crate::auth::RecoveryChoice::None;
+        state
+            .auth
+            .create_first_admin(&state.store, 1_000)
+            .expect("first admin");
+        state.auth.password = "Testpass123!".to_string();
+        state.auth.login(&state.store, 1_500).expect("sign in");
+        state.auth_open = false;
+        state.auth.view = crate::auth::AuthView::Unlocked;
+        state.shell.onboarding.finish();
+        state.desktop_open = true;
+        state
+    }
+
+    #[test]
+    fn start_menu_shows_download_and_quick_links() {
+        let mut state = signed_in_admin_state();
+        state.shell.start.open();
+        let mut h = GalleryInput {
+            ctx: crate::theme::headless_context(),
+            state,
+            width: 1280.0,
+            height: 900.0,
+            time: 1.0,
+        };
+        for _ in 0..3 {
+            h.frame(Vec::new());
+        }
+        let snapshot = crate::parity::snapshot();
+        for needle in [
+            "\"kind\":\"start-download\",\"id\":\"card\"",
+            "\"kind\":\"start-quick\",\"id\":\"language\"",
+            "\"kind\":\"start-quick\",\"id\":\"docs\"",
+            "\"kind\":\"start-quick\",\"id\":\"github\"",
+            "\"kind\":\"start-quick\",\"id\":\"feedback\"",
+        ] {
+            assert!(snapshot.contains(needle), "missing {needle} in {snapshot}");
+        }
+
+        let language = h.rect_of(Id::new(("socdof-start-quick", "language")));
+        h.click_at(language.center());
+        assert!(h.state.shell.language_modal);
+        assert!(!h.state.shell.start.is_open());
+        h.state.shell.language_modal = false;
+
+        h.state.shell.start.open();
+        for _ in 0..3 {
+            h.frame(Vec::new());
+        }
+        let docs_title = h.state.texts.get("app_documentation").to_string();
+        let docs = h.rect_of(Id::new(("socdof-start-quick", "docs")));
+        h.click_at(docs.center());
+        assert!(h.state.desktop_windows.is_open(AppId::new("documentation")));
+        let opened_title = h
+            .state
+            .desktop_windows
+            .windows()
+            .iter()
+            .find(|window| window.app() == AppId::new("documentation"))
+            .map(|window| window.title().to_owned());
+        assert_eq!(opened_title.as_deref(), Some(docs_title.as_str()));
+        assert!(!h.state.shell.start.is_open());
+        h.state
+            .desktop_windows
+            .close(AppId::new("documentation"), now_millis());
+
+        h.state.shell.start.open();
+        for _ in 0..3 {
+            h.frame(Vec::new());
+        }
+        let download = h.rect_of(Id::new("socdof-start-download"));
+        h.click_at(download.center());
+        assert!(!h.state.shell.start.is_open());
+    }
+
+    #[test]
+    fn stock_module_owns_the_lager_screen_and_escape_steps_back() {
+        let mut state = signed_in_admin_state();
+        let now = now_millis();
+        state
+            .open_desktop_app(AppId::new("stock"), now)
+            .expect("open stock module");
+        assert!(state.stock_open, "stock module did not open");
+        assert!(
+            !state.products_open,
+            "stock must not reuse the products screen"
+        );
+        assert_ne!(state.products.view, crate::products::ProductsView::Journal);
+
+        let ctx = crate::theme::headless_context();
+        let input = |events| egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 900.0))),
+            events,
+            time: Some(1.0),
+            ..Default::default()
+        };
+        let output = ctx.run(input(Vec::new()), |ctx| gallery(ctx, &mut state));
+        let painted = crate::snapshot::signature(&output).join("\n");
+        assert!(painted.contains("Lagerbewegungen"), "stock journal missing");
+        assert!(state.stock_open);
     }
 }

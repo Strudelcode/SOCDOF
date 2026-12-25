@@ -1151,3 +1151,14 @@
 - [x] Browser-Belege hell/dunkel `r178-*` und `docs/artifacts/gui-parity/r178-browser-proof.md`; `docs/fuer-strudelgame-offen.md` fortgeschrieben
 - [ ] Sichtprüfung am echten nativen Fenster (1440 × 900) bleibt offen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App/Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (637 grün), `trunk build --release`
+
+## Runde 179 — Startmenü-Schnellzugriffe und eigenes Lager-Modul (2026-12-25)
+
+- [x] Startmenü (`crates/ui/src/shell.rs`, `desktop.rs`): Karte „SOCDOF Desktop herunterladen“ öffnet die GitHub-Release-Seite; vier Schnellzugriffe `DE` (Sprachmodal), `Handbuch` (Dokumentationsfenster), `GitHub` (Repository) und `Feedback` (Feedback-Fenster), jeweils mit Hover/Fokus, Tooltip, Maus und Enter
+- [x] Handbuch ist als Desktop- und Startmenü-App verfügbar (`desktop_icons` in Galerie und Web); Fenstertitel kommen aus der Übersetzung statt aus dem Roh-Slug, auch wenn eine App nicht angeheftet ist (`activate_app`-Fallback)
+- [x] Lager-Kachel öffnet ein eigenes Modul `Lager` statt des Produktjournals (`GalleryState.stock_open`, eigener Web-Zweig); Kopf „Lagerbewegungen“, kein „Zurück zu Produkte“-Knopf
+- [x] Escape im Lager: schließt zuerst den Buchungsdialog, dann das Fenster; Befehlspalette „Neue Lagerbuchung“ öffnet im Web wirklich das Formular
+- [x] 3 neue Texte in de/en/fr/es (`start_download_title`, `start_download_sub`, `start_quick_feedback`) in `UI_KEYS` und Katalog 3990 Keys
+- [x] 3 neue UI-Tests (`start_menu_shows_download_and_quick_links`, `stock_module_owns_the_lager_screen_and_escape_steps_back`, `escape_closes_the_transfer_form_before_it_leaves_the_journal`), 640 UI-Tests gesamt
+- [x] Browser-Belege hell/dunkel `r179-*` und `r179-browser-proof.md`: Download-Karte/Quick-Chips, Sprachmodal, Handbuch-Fenster mit Titel, GitHub-/Download-Popup, Lager-Fenster, Buchungsdialog, Escape-Stufen; 0 JS-Ausnahmen
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App/Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (640), `trunk build --release`

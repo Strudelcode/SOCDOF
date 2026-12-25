@@ -3450,7 +3450,7 @@ fn desktop_impl(
                     if windows.is_open(icon.app()) {
                         windows.focus(icon.app());
                     } else {
-                        activate_app(icons, windows, icon.app(), area, now);
+                        activate_app(icons, windows, icon.app(), area, now, Some(texts));
                     }
                     outcome.open_app = Some(icon.app());
                 }
@@ -3517,7 +3517,14 @@ fn desktop_impl(
         {
             match action {
                 MenuAction::Widgets => {
-                    activate_app(icons, windows, AppId::new("widgets"), area, now);
+                    activate_app(
+                        icons,
+                        windows,
+                        AppId::new("widgets"),
+                        area,
+                        now,
+                        Some(texts),
+                    );
                     outcome.open_app = Some(AppId::new("widgets"));
                 }
                 MenuAction::StickyNote => shell.widgets.pin_sticky_note(),
@@ -3576,7 +3583,7 @@ fn desktop_impl(
                     outcome.folders_changed = true;
                 }
                 MenuAction::OpenApp(app) => {
-                    activate_app(icons, windows, app, area, now);
+                    activate_app(icons, windows, app, area, now, Some(texts));
                     outcome.open_app = Some(app);
                 }
                 MenuAction::Fullscreen => {
@@ -3603,7 +3610,7 @@ fn desktop_impl(
             &mut shell.storage,
             &mut outcome,
         ) {
-            activate_app(icons, windows, app, area, now);
+            activate_app(icons, windows, app, area, now, Some(texts));
             outcome.open_app = Some(app);
         }
     }
@@ -3917,7 +3924,16 @@ fn desktop_impl(
         if let Some(action) =
             command_palette(ctx, theme, texts, focus, &mut shell.palette, icons, store)
         {
-            apply_action(action, shell, icons, windows, area, now, &mut outcome);
+            apply_action(
+                action,
+                shell,
+                icons,
+                windows,
+                area,
+                now,
+                &mut outcome,
+                texts,
+            );
         }
     } else if shell.start.is_open() {
         let company = store
@@ -3959,7 +3975,7 @@ fn desktop_impl(
                     // Selecting an app closes the launcher, like the reference: the window opens on
                     // the desktop and the menu must not stay in front of it.
                     shell.start.close();
-                    activate_app(icons, windows, app, area, now);
+                    activate_app(icons, windows, app, area, now, Some(texts));
                     outcome.open_app = Some(app);
                 }
                 StartMenuChoice::Power(action) => {
@@ -3971,6 +3987,7 @@ fn desktop_impl(
                         area,
                         now,
                         &mut outcome,
+                        texts,
                     );
                 }
                 StartMenuChoice::Switch(username) => {
@@ -3983,6 +4000,14 @@ fn desktop_impl(
                 }
                 StartMenuChoice::ToggleTheme => outcome.toggle_theme = true,
                 StartMenuChoice::OpenPalette => shell.open_palette(),
+                StartMenuChoice::Language => {
+                    shell.start.close();
+                    shell.language_modal = true;
+                }
+                StartMenuChoice::OpenLink(url) => {
+                    shell.start.close();
+                    let _ = crate::link::open(url);
+                }
             }
         }
     } else if shell.tray.is_open() {
@@ -3995,6 +4020,7 @@ fn desktop_impl(
                 area,
                 now,
                 &mut outcome,
+                texts,
             );
         }
     }
@@ -4462,7 +4488,7 @@ fn desktop_impl(
             if windows.is_open(app) {
                 windows.focus(app);
             } else {
-                activate_app(icons, windows, app, area, now);
+                activate_app(icons, windows, app, area, now, Some(texts));
             }
             outcome.open_app = Some(app);
             shell.overflow.close();
@@ -4496,7 +4522,7 @@ fn desktop_impl(
             }
             match action {
                 TaskbarMenuAction::Open => {
-                    activate_app(icons, windows, app, area, now);
+                    activate_app(icons, windows, app, area, now, Some(texts));
                     outcome.open_app = Some(app);
                 }
                 TaskbarMenuAction::Restore => {
@@ -4766,6 +4792,7 @@ fn desktop_impl(
 }
 
 /// Applies a shell command to the desktop state.
+#[allow(clippy::too_many_arguments)]
 fn apply_action(
     action: ShellAction,
     shell: &mut ShellState,
@@ -4774,24 +4801,25 @@ fn apply_action(
     area: Rect,
     now: i64,
     outcome: &mut DesktopOutcome,
+    texts: &UiTexts,
 ) {
     match action {
         ShellAction::OpenApp(app) => {
             shell.close_overlays();
-            activate_app(icons, windows, app, area, now);
+            activate_app(icons, windows, app, area, now, Some(texts));
             outcome.open_app = Some(app);
         }
         ShellAction::OpenRecord(record) => {
             let app = record.app();
             shell.close_overlays();
-            activate_app(icons, windows, app, area, now);
+            activate_app(icons, windows, app, area, now, Some(texts));
             outcome.open_app = Some(app);
             outcome.open_record = Some(record);
         }
         ShellAction::QuickAction(action) => {
             let app = action.app();
             shell.close_overlays();
-            activate_app(icons, windows, app, area, now);
+            activate_app(icons, windows, app, area, now, Some(texts));
             outcome.open_app = Some(app);
             outcome.quick_action = Some(action);
         }
@@ -5826,7 +5854,7 @@ pub fn activate_pin(
     work_area: Rect,
     now: i64,
 ) -> AppId {
-    activate_app(icons, windows, app, work_area, now);
+    activate_app(icons, windows, app, work_area, now, None);
     app
 }
 
@@ -5836,6 +5864,7 @@ fn activate_app(
     app: AppId,
     work_area: Rect,
     now: i64,
+    texts: Option<&UiTexts>,
 ) {
     if windows.is_open(app) {
         // A window filed on another virtual desktop comes along instead of being focused while
@@ -5852,10 +5881,11 @@ fn activate_app(
         windows.focus(app);
         return;
     }
-    let title = icons
-        .label_of(app)
-        .unwrap_or_else(|| app.as_str())
-        .to_owned();
+    let title = icons.label_of(app).map(str::to_owned).unwrap_or_else(|| {
+        texts
+            .map(|texts| crate::chrome::app_title(texts, crate::chrome::app_chrome(app.as_str())))
+            .unwrap_or_else(|| app.as_str().to_owned())
+    });
     let rect = app_window_rect(work_area, app, windows.windows().len());
     windows.open(Window::new(app, title, rect), now);
 }

@@ -6626,3 +6626,13 @@ Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fe
 **Belege.** Browser hell/dunkel `r178-enter-{invoice,trip}-*`, `r178-list-{invoice,trip}-*`, `r178-fresh-*` (Einrichtung, Anmeldung, Desktop, Einstellungen mit Nordic Teal, Neuladen); `docs/artifacts/gui-parity/r178-browser-proof.md`.
 
 **Prüfung.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App/Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (637 grün), `trunk build --release`.
+
+## Runde 179 — Startmenü-Schnellzugriffe und eigenes Lager-Modul (2026-12-25)
+
+**Startmenü.** `StartMenuChoice` hat `Language` und `OpenLink(&'static str)`; `START_DOWNLOAD_URL` zeigt auf die GitHub-Releases, `START_GITHUB_URL` auf das Repository. Das Panel zeichnet eine Download-Karte (46 pt, Icon, Titel, Untertitel, Chevron, Hover/Fokus) und vier Schnellzugriffe (`start-quick`: language, docs, github, feedback) mit Tooltip, Maus und Enter; Labels werden auf die Chipbreite gekürzt. Der Desktop-Handler öffnet Sprachmodal, Dokumentations- und Feedback-Fenster bzw. den Systembrowser und schließt das Startmenü. Die drei neuen Texte stehen in de/en/fr/es und in `UI_KEYS` (Katalog 3990). Das Handbuch ist in der Galerie und im Web-Host (`desktop_pins::grid_for`) immer als App verfügbar; `activate_app` setzt bei fehlender Kachel einen übersetzten App-Titel statt des Roh-Slugs.
+
+**Lager.** `stock_moves_window` hat einen `show_back`-Schalter und einen Wrapper für Vollbild; `GalleryState.stock_open` hält die eigene Ansicht, die Web-Host-Weiche trennt `"products"` und `"stock"`. Escape schließt im Lager zuerst den Buchungsdialog und danach das Fenster; der Produkt-Embed nutzt `show_back = true` und leitet Escape nicht mehr in die Produktliste um. Die Palette-Aktion „Neue Lagerbuchung“ setzt `create_open` und öffnet im Web das Formular.
+
+**Tests und Belege.** Drei neue UI-Tests (`start_menu_shows_download_and_quick_links`, `stock_module_owns_the_lager_screen_and_escape_steps_back`, `escape_closes_the_transfer_form_before_it_leaves_the_journal`), 640 UI-Tests gesamt. Browser-Belege `r179-*` hell/dunkel mit `r179-browser-proof.md`: echte Klicks und Tastendrücke bei 1024 × 659, Popups für Download und GitHub, Escape-Stufen im Lager, 0 JS-Ausnahmen.
+
+**Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App/Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (640), `trunk build --release`.

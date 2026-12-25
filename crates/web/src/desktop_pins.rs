@@ -60,6 +60,9 @@ pub(crate) fn grid_for(texts: &UiTexts, active: &[AppModule], slugs: &[&str]) ->
     for slug in slugs {
         let required = match *slug {
             "stock" => Some(AppModule::Products),
+            // The manual is a desktop utility and quick-link target even before the App Store
+            // module "Documentation" is activated.
+            "documentation" => None,
             other => AppModule::from_storage(other),
         };
         if let Some(module) = required {

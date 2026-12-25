@@ -248,7 +248,16 @@ pub enum StartMenuChoice {
     ToggleTheme,
     /// Open the command palette with every command and app.
     OpenPalette,
+    /// Open the language picker of the tray chip.
+    Language,
+    /// Open a fixed external web page (GitHub repository or desktop download page).
+    OpenLink(&'static str),
 }
+
+/// Public repository of the suite, opened by the start menu's GitHub chip.
+pub const START_GITHUB_URL: &str = "https://github.com/Strudelcode/SOCDOF";
+/// Download page of the desktop installer, opened by the start menu's download card.
+pub const START_DOWNLOAD_URL: &str = "https://github.com/Strudelcode/SOCDOF/releases/latest";
 
 /// Height the start menu's app list may grow to before it scrolls.
 pub const START_MENU_LIST_HEIGHT: f32 = 260.0;
@@ -1833,6 +1842,99 @@ fn start_footer_button(
     response.clicked()
 }
 
+/// One quick-link chip of the start menu (language, handbook, GitHub, feedback).
+#[allow(clippy::too_many_arguments)]
+fn start_quick_chip(
+    ui: &mut Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    rect: Rect,
+    key: &str,
+    icon: Icon,
+    label: &str,
+    tooltip: &str,
+) -> bool {
+    let id = Id::new(("socdof-start-quick", key));
+    let response = ui.interact(rect, id, Sense::click()).on_hover_text(tooltip);
+    let focused = focus.register(id);
+    crate::parity::record("start-quick", key, rect);
+    let dark = theme.appearance.is_dark();
+    let (background, foreground) = match key {
+        "language" if dark => (
+            Color32::from_rgba_unmultiplied(0x02, 0x2c, 0x22, 140),
+            Color32::from_rgb(0x6e, 0xe7, 0xb7),
+        ),
+        "language" => (
+            Color32::from_rgb(0xec, 0xfd, 0xf5),
+            Color32::from_rgb(0x04, 0x78, 0x57),
+        ),
+        "docs" if dark => (
+            Color32::from_rgba_unmultiplied(0x08, 0x2f, 0x49, 140),
+            Color32::from_rgb(0x7d, 0xd3, 0xfc),
+        ),
+        "docs" => (
+            Color32::from_rgb(0xf0, 0xf9, 0xff),
+            Color32::from_rgb(0x03, 0x69, 0xa1),
+        ),
+        "feedback" if dark => (
+            Color32::from_rgba_unmultiplied(0x43, 0x1a, 0x07, 140),
+            Color32::from_rgb(0xfd, 0xba, 0x74),
+        ),
+        "feedback" => (
+            Color32::from_rgb(0xff, 0xf7, 0xed),
+            Color32::from_rgb(0xc4, 0x32, 0x0c),
+        ),
+        _ if dark => (
+            Color32::from_rgb(0x1e, 0x29, 0x3b),
+            Color32::from_rgb(0xe2, 0xe8, 0xf0),
+        ),
+        _ => (
+            Color32::from_rgb(0xf1, 0xf5, 0xf9),
+            Color32::from_rgb(0x1d, 0x29, 0x39),
+        ),
+    };
+    let painter = ui.painter().clone();
+    let hovered = response.hovered() || focused;
+    painter.rect(
+        rect,
+        egui::Rounding::same(10.0),
+        background,
+        Stroke::new(
+            1.0_f32,
+            if hovered {
+                foreground.gamma_multiply(0.55)
+            } else {
+                foreground.gamma_multiply(0.25)
+            },
+        ),
+    );
+    let galley = fitted_label(
+        &painter,
+        label,
+        FontId::new(10.5, crate::theme::semibold()),
+        foreground,
+        rect.width() - 24.0,
+    );
+    let content_width = 14.0 + 4.0 + galley.size().x;
+    let left = rect.center().x - content_width / 2.0;
+    icon.draw(
+        &painter,
+        Rect::from_center_size(Pos2::new(left + 7.0, rect.center().y), Vec2::splat(14.0)),
+        foreground,
+        1.5,
+    );
+    painter.galley(
+        Pos2::new(left + 18.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        foreground,
+    );
+    if focused {
+        focus.ring(ui, theme, rect);
+    }
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, label));
+    response.clicked() || focus.activate(id)
+}
+
 /// Everything the start menu panel paints with, grouped to keep the painter call readable.
 struct StartMenuDraw<'a> {
     theme: &'a Theme,
@@ -2095,6 +2197,128 @@ fn start_menu_panel(
                     });
                 }
             }
+        }
+    }
+    // Download card (`downloadBannerState.show` in the reference): opens the release page where
+    // the Windows installer lives. The browser cannot run the installer itself, so the card links
+    // straight to the releases instead of faking an in-app download.
+    ui.add_space(10.0);
+    let (card_rect, _) = ui.allocate_exact_size(Vec2::new(width, 46.0), Sense::hover());
+    let card_id = Id::new("socdof-start-download");
+    let card_response = ui
+        .interact(card_rect, card_id, Sense::click())
+        .on_hover_text(texts.get("start_download_title"));
+    let card_focused = focus.register(card_id);
+    crate::parity::record("start-download", "card", card_rect);
+    let painter = ui.painter().clone();
+    painter.rect(
+        card_rect,
+        egui::Rounding::same(12.0),
+        if card_response.hovered() || card_focused {
+            theme.accent.light
+        } else {
+            theme.palette.surface_muted
+        },
+        Stroke::new(1.0_f32, theme.palette.border),
+    );
+    let tile = Rect::from_min_size(
+        Pos2::new(card_rect.left() + 10.0, card_rect.center().y - 14.0),
+        Vec2::splat(28.0),
+    );
+    painter.rect_filled(tile, egui::Rounding::same(8.0), theme.accent.base);
+    Icon::Download.draw(
+        &painter,
+        Rect::from_center_size(tile.center(), Vec2::splat(15.0)),
+        Color32::WHITE,
+        1.6,
+    );
+    let title_galley = fitted_label(
+        &painter,
+        texts.get("start_download_title"),
+        FontId::new(12.0, crate::theme::semibold()),
+        theme.palette.text,
+        card_rect.width() - 88.0,
+    );
+    painter.galley(
+        Pos2::new(tile.right() + 9.0, card_rect.top() + 8.0),
+        title_galley,
+        theme.palette.text,
+    );
+    let sub_galley = fitted_label(
+        &painter,
+        texts.get("start_download_sub"),
+        FontId::proportional(10.0),
+        theme.palette.text_muted,
+        card_rect.width() - 88.0,
+    );
+    painter.galley(
+        Pos2::new(tile.right() + 9.0, card_rect.top() + 25.0),
+        sub_galley,
+        theme.palette.text_muted,
+    );
+    Icon::ChevronRight.draw(
+        &painter,
+        Rect::from_center_size(
+            Pos2::new(card_rect.right() - 16.0, card_rect.center().y),
+            Vec2::splat(14.0),
+        ),
+        theme.palette.text_muted,
+        1.6,
+    );
+    if card_focused {
+        focus.ring(ui, theme, card_rect);
+    }
+    card_response
+        .widget_info(|| WidgetInfo::labeled(WidgetType::Button, texts.get("start_download_title")));
+    if card_response.clicked() || focus.activate(card_id) {
+        *chosen = Some(StartMenuChoice::OpenLink(START_DOWNLOAD_URL));
+    }
+    // Quick links (`grid-cols-4 gap-1.5`): language, handbook, GitHub and feedback.
+    ui.add_space(8.0);
+    let quick_gap = 6.0;
+    let chip_width = ((width - quick_gap * 3.0) / 4.0).floor();
+    let (row_rect, _) = ui.allocate_exact_size(Vec2::new(width, 32.0), Sense::hover());
+    let language = texts.language().as_str().to_ascii_uppercase();
+    let quick = [
+        (
+            "language",
+            Icon::Languages,
+            language.as_str(),
+            texts.get("language_label"),
+            StartMenuChoice::Language,
+        ),
+        (
+            "docs",
+            Icon::BookOpen,
+            texts.get("app_documentation"),
+            texts.get("app_documentation"),
+            StartMenuChoice::App(AppId::new("documentation")),
+        ),
+        (
+            "github",
+            Icon::Globe,
+            "GitHub",
+            "GitHub",
+            StartMenuChoice::OpenLink(START_GITHUB_URL),
+        ),
+        (
+            "feedback",
+            Icon::Info,
+            texts.get("start_quick_feedback"),
+            texts.get("start_quick_feedback"),
+            StartMenuChoice::App(AppId::new("feedback")),
+        ),
+    ];
+    for (index, (key, icon, label, tooltip, choice)) in quick.into_iter().enumerate() {
+        let rect = Rect::from_min_size(
+            Pos2::new(
+                row_rect.left() + index as f32 * (chip_width + quick_gap),
+                row_rect.top(),
+            ),
+            Vec2::new(chip_width, row_rect.height()),
+        );
+        if start_quick_chip(ui, theme, focus, rect, key, icon, label, tooltip) {
+            *chosen = Some(choice);
         }
     }
     ui.add_space(12.0);

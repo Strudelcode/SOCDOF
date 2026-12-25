@@ -60,7 +60,7 @@ use socdof_ui::focus::FocusState;
 use socdof_ui::i18n::{load_texts, UiTexts};
 use socdof_ui::invoices::{invoices_window, DocumentTab, InvoicesState, InvoicesView};
 use socdof_ui::pos::{pos_window, PosState};
-use socdof_ui::products::{products_window, ProductsState, ProductsView};
+use socdof_ui::products::{products_window, ProductsState};
 use socdof_ui::projects::{projects_window, ProjectsState, ProjectsView};
 use socdof_ui::purchases::{purchases_window, PurchasesState};
 use socdof_ui::quick_billing::{
@@ -70,6 +70,7 @@ use socdof_ui::reports::{reports_window, ReportsState};
 use socdof_ui::restaurant::{restaurant_window, RestaurantState};
 use socdof_ui::settings::{settings_window, DataFolderRequest, MoveOutcome, SettingsState};
 use socdof_ui::shell::{Onboarding, PaletteRecord, PaletteRecordKind, ShellState};
+use socdof_ui::stock_moves::stock_moves_window;
 use socdof_ui::studio::StudioTab;
 use socdof_ui::support::{support_window, SupportState};
 use socdof_ui::textwerk::{textwerk_window, TextwerkState};
@@ -673,8 +674,7 @@ impl WebApp {
             "contacts" => self.contacts.refresh(&self.store)?,
             "products" => self.products.refresh(&self.store)?,
             "stock" => {
-                self.products.refresh(&self.store)?;
-                self.products.view = ProductsView::Journal;
+                self.products.stock_moves.invalidate();
             }
             "invoices" => self.invoices.refresh(&self.store)?,
             "accounting" => self.accounting.refresh(&self.store, now)?,
@@ -952,10 +952,22 @@ impl WebApp {
                         contacts_window(ctx, active, ui, theme, texts, focus, contacts, store, now);
                         std::mem::take(&mut contacts.back)
                     }
-                    "products" | "stock" => {
+                    "products" => {
                         products_window(ctx, active, ui, theme, texts, focus, products, store, now);
                         std::mem::take(&mut products.back)
                     }
+                    "stock" => stock_moves_window(
+                        ctx,
+                        active,
+                        ui,
+                        theme,
+                        texts,
+                        focus,
+                        &mut products.stock_moves,
+                        store,
+                        now,
+                        false,
+                    ),
                     "invoices" => {
                         invoices_window(ctx, active, ui, theme, texts, focus, invoices, store, now);
                         std::mem::take(&mut invoices.back)
@@ -1316,15 +1328,21 @@ impl WebApp {
             self.shell.studio.open(&self.store);
         }
         if let Some(action) = outcome.quick_action {
+            let mut open_create = false;
             let slug = match action {
                 socdof_ui::shell::PaletteQuickAction::NewInvoice => "invoices",
                 socdof_ui::shell::PaletteQuickAction::NewContact => "contacts",
                 socdof_ui::shell::PaletteQuickAction::NewProduct => "products",
-                socdof_ui::shell::PaletteQuickAction::NewStockMove => "stock",
+                socdof_ui::shell::PaletteQuickAction::NewStockMove => {
+                    open_create = true;
+                    "stock"
+                }
                 socdof_ui::shell::PaletteQuickAction::NewPurchase => "purchases",
             };
             if self.open_screen(AppId::new(slug), now).is_err() {
                 self.error = Some("auth_error_storage");
+            } else if open_create {
+                self.products.stock_moves.create_open = true;
             }
         }
         if outcome.lock {

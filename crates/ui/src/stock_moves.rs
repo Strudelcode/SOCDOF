@@ -81,6 +81,11 @@ fn movement_totals(entries: &[&StockJournalEntry]) -> (usize, i64, i64, i64) {
 }
 
 impl StockMovesState {
+    /// Drops the cached query result so the next frame reads the journal again.
+    pub fn invalidate(&mut self) {
+        self.loaded = false;
+    }
+
     fn refresh(&mut self, store: &Store) {
         if self.loaded && self.query == self.loaded_query {
             return;
@@ -163,11 +168,12 @@ impl StockMovesState {
     }
 }
 
-/// Renders the stock journal. Returns true when the user requests the Products list.
+/// Draws the dedicated `Lager` module screen: title bar, stock journal and window frame.
+///
+/// Returns true when the user asks to leave the screen (Escape on the journal).
 #[allow(clippy::too_many_arguments)]
-pub fn stock_moves_window(
+pub fn stock_moves(
     ctx: &Context,
-    ui: &mut Ui,
     theme: &Theme,
     texts: &UiTexts,
     focus: &mut FocusState,
@@ -175,21 +181,60 @@ pub fn stock_moves_window(
     store: &Store,
     now: i64,
 ) -> bool {
-    state.refresh(store);
     let mut back = false;
+    egui::CentralPanel::default()
+        .frame(
+            egui::Frame::none()
+                .fill(theme.palette.background)
+                .inner_margin(egui::Margin::same(24.0)),
+        )
+        .show(ctx, |ui| {
+            if stock_moves_window(ctx, true, ui, theme, texts, focus, state, store, now, false) {
+                back = true;
+            }
+        });
+    back
+}
+
+/// Renders the stock journal of the dedicated `Lager` module (`show_back = false`) or the
+/// embedded view inside Products (`show_back = true`). Returns true when the user leaves it.
+#[allow(clippy::too_many_arguments)]
+pub fn stock_moves_window(
+    ctx: &Context,
+    active: bool,
+    ui: &mut Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut StockMovesState,
+    store: &Store,
+    now: i64,
+    show_back: bool,
+) -> bool {
+    let mut back = false;
+    if active && ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        if state.create_open {
+            // Escape closes only the transfer form first and keeps the journal on screen.
+            state.create_open = false;
+        } else {
+            back = true;
+        }
+    }
+    state.refresh(store);
     let narrow = ui.available_width() < crate::components::FORM_STACK_WIDTH;
     if narrow {
         // The back button, the title and both actions shared one row; on the phone the title was
         // pushed out and the two actions overlapped each other, so the header stacks instead.
         ui.horizontal_wrapped(|ui| {
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("products_back"),
-                ButtonVariant::Ghost,
-            )
-            .activated
+            if show_back
+                && button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("products_back"),
+                    ButtonVariant::Ghost,
+                )
+                .activated
             {
                 back = true;
             }
@@ -231,14 +276,15 @@ pub fn stock_moves_window(
         });
     } else {
         ui.horizontal(|ui| {
-            if button(
-                ui,
-                theme,
-                focus,
-                texts.get("products_back"),
-                ButtonVariant::Ghost,
-            )
-            .activated
+            if show_back
+                && button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("products_back"),
+                    ButtonVariant::Ghost,
+                )
+                .activated
             {
                 back = true;
             }
@@ -752,5 +798,58 @@ mod tests {
         assert_eq!(csv_escape("two;columns"), "\"two;columns\"");
         assert_eq!(csv_escape("a\"b"), "\"a\"\"b\"");
         assert_eq!(csv_escape("line\nbreak"), "\"line\nbreak\"");
+    }
+}
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::*;
+    use crate::i18n::load_texts;
+    use socdof_core::domain::settings::Language;
+
+    #[test]
+    fn escape_closes_the_transfer_form_before_it_leaves_the_journal() {
+        let store = Store::open_in_memory().expect("store");
+        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
+        let texts = load_texts(Language::De, &store).expect("texts");
+        let mut focus = FocusState::new();
+        let mut state = StockMovesState {
+            create_open: true,
+            ..Default::default()
+        };
+        let ctx = crate::theme::headless_context();
+        let escape = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1280.0, 900.0),
+            )),
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            time: Some(1.0),
+            ..Default::default()
+        };
+        let mut back = false;
+        let _ = ctx.run(escape(), |ctx| {
+            focus.begin_frame(ctx);
+            back = stock_moves(ctx, &theme, &texts, &mut focus, &mut state, &store, 1_000);
+            focus.finish_frame();
+        });
+        assert!(
+            !state.create_open,
+            "Escape must close the transfer form first"
+        );
+        assert!(!back, "the journal must stay open after closing the form");
+
+        let _ = ctx.run(escape(), |ctx| {
+            focus.begin_frame(ctx);
+            back = stock_moves(ctx, &theme, &texts, &mut focus, &mut state, &store, 1_000);
+            focus.finish_frame();
+        });
+        assert!(back, "second Escape must leave the journal");
     }
 }

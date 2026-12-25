@@ -20,6 +20,17 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 179 (2026-12-25).** Das Startmenü hat jetzt die Karte „SOCDOF Desktop herunterladen“
+> (öffnet die GitHub-Releases) und die vier Schnellzugriffe `DE`, `Handbuch`, `GitHub`, `Feedback`;
+> Sprache öffnet das Sprachmodal, Handbuch das Dokumentationsfenster (Titel „Handbuch“), GitHub
+> die Repository-Seite, Feedback das Feedback-Fenster. Das Startmenü schließt bei jedem Ziel.
+> Das Handbuch ist als App auf Desktop und Startmenü verfügbar; Fenstertitel fallen auf die
+> Übersetzung zurück, wenn eine App nicht angeheftet ist. Die Kachel `Lager` öffnet ein eigenes
+> Modul „Lagerbewegungen“ statt des Produktjournals; Escape schließt zuerst den Buchungsdialog,
+> dann das Fenster, und die Palette „Neue Lagerbuchung“ öffnet in Web das Formular. 3 neue Texte
+> in de/en/fr/es in `UI_KEYS` (Katalog 3990), 3 neue UI-Tests (640 gesamt), Belege `r179-*`
+> hell/dunkel und `r179-browser-proof.md` mit echten Klicks/Tastendrücken und 0 JS-Ausnahmen.
+
 > **Runde 178 (2026-12-25).** Die zwei offenen Browser-Wege des Kontakt-Verlaufs sind belegt:
 > Enter auf Rechnungs- und Fahrtzeile öffnet Rechnung bzw. Fahrt, „In Liste zeigen“ filtert
 > Rechnungen und Fahrtenbuch mit dem Suchtext; hell und dunkel (`r178-enter-*`, `r178-list-*`).
@@ -647,9 +658,9 @@ Suchpille + Task-Ansicht (x 110–400) 19,41 → **17,16**, angeheftete Apps (x 
 **14,33**, Tray 12,16 → 12,09. Startmenüfläche über der Referenzkarte: Mittel 27,35, 23,6 %
 identische Pixel.
 
-Offen im Startmenü: die Karte „SOCDOF Desktop herunterladen" und die Chip-Reihe
-DE / Handbuch / GitHub / Reports (zusammen etwa 80 Punkte Höhe) - sie brauchen eine echte
-Installer-URL und Chip-Ziele. Belege `start-menu-67-*`, `taskbar-67-before-after.png`,
+In Runde 179 erledigt: die Karte „SOCDOF Desktop herunterladen" und die Chip-Reihe
+DE / Handbuch / GitHub / Feedback sind umgesetzt und im Browser belegt (Belege `r179-*`,
+`r179-browser-proof.md`); die früheren Belege `start-menu-67-*`, `taskbar-67-before-after.png`,
 `desktop-67-*-light.png`.
 
 ## Desktop-Kacheln aus der Vorlagenliste, Taskbar-Zeile und Pillen neu gemessen (2026-11-30)
@@ -914,8 +925,8 @@ aufgenommen, weil der Referenz-Workspace neu aufgebaut wurde.
   Pixelquoten über 98,8 % und alle sechs Mittelwerte deutlich im Ziel.
 - **Offen**: Das Taskbar-Band von 896×961 liegt mit 7,65 / 7,62 über dem Ziel 7,45 / 7,52; die
   verbliebene Differenz sitzt in den Glyphenkanten der Referenztexte und in der Karte des
-  Kalender-Pins der Taskbar. Aus Runde 70 unverändert offen: die Kachel `Lager` (`stock`) öffnet das
-  Produktjournal, die Referenz `StockMovesModule`; ein eigener Lagerbuchungs-Bildschirm fehlt.
+  Kalender-Pins der Taskbar. In Runde 179 erledigt: die Kachel `Lager` (`stock`) öffnet ein eigenes Modul mit
+  „Lagerbewegungen" statt des Produktjournals (Belege `r179-stock-*`, `r179-browser-proof.md`).
 - **Geprüft**: `cargo fmt --all -- --check`, `cargo clippy -p socdof-ui -p socdof-core --all-targets
   -- -D warnings`, `cargo test -p socdof-ui` (479 lib, Integrationstests 8/10/17/2/12) und
   `trunk build --release` grün; die Goldens der Desktop- und Titelszenen sind bewusst neu erzeugt.
