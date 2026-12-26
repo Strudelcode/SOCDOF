@@ -1515,12 +1515,28 @@ pub fn fleet_window(
         match state.view {
             FleetView::Vehicles => {
                 if visible_vehicles.is_empty() {
-                    crate::components::empty_state(
+                    let filtered = !query.trim().is_empty();
+                    let action = if filtered {
+                        texts.get("empty_reset_filter")
+                    } else {
+                        texts.get("fleet_add_vehicle")
+                    };
+                    if crate::components::empty_state_action(
                         ui,
                         theme,
+                        focus,
                         texts.get("fleet_empty_vehicles"),
                         texts.get("fleet_empty_vehicles_hint"),
-                    );
+                        action,
+                    )
+                    .activated
+                    {
+                        if filtered {
+                            state.query.clear();
+                        } else {
+                            add_vehicle = true;
+                        }
+                    }
                 } else {
                     // The reference shows the fleet as a card grid: three cards on wide windows,
                     // two at tablet width and one on the phone.
@@ -1564,12 +1580,36 @@ pub fn fleet_window(
             }
             FleetView::Logbook => {
                 if visible_trips.is_empty() {
-                    crate::components::empty_state(
+                    let filtered = !query.trim().is_empty()
+                        || state.selected_vehicle_filter.is_some()
+                        || state.purpose_filter != "all"
+                        || !state.date_from.trim().is_empty()
+                        || !state.date_to.trim().is_empty();
+                    let action = if filtered {
+                        texts.get("empty_reset_filter")
+                    } else {
+                        texts.get("fleet_add_trip")
+                    };
+                    if crate::components::empty_state_action(
                         ui,
                         theme,
+                        focus,
                         texts.get("fleet_empty_trips"),
                         texts.get("fleet_empty_trips_hint"),
-                    );
+                        action,
+                    )
+                    .activated
+                    {
+                        if filtered {
+                            state.query.clear();
+                            state.selected_vehicle_filter = None;
+                            state.purpose_filter = "all".to_string();
+                            state.date_from.clear();
+                            state.date_to.clear();
+                        } else {
+                            add_trip = true;
+                        }
+                    }
                 } else {
                     // The reference logbook is a table: date and time, vehicle and driver, route,
                     // reason and customer, purpose, odometer, distance and the row actions.
@@ -1824,12 +1864,28 @@ pub fn fleet_window(
                     });
                 }
                 if visible_fuel.is_empty() {
-                    crate::components::empty_state(
+                    let filtered = !query.trim().is_empty();
+                    let action = if filtered {
+                        texts.get("empty_reset_filter")
+                    } else {
+                        texts.get("fleet_add_fuel")
+                    };
+                    if crate::components::empty_state_action(
                         ui,
                         theme,
+                        focus,
                         texts.get("fleet_empty_fuel"),
                         texts.get("fleet_empty_fuel_hint"),
-                    );
+                        action,
+                    )
+                    .activated
+                    {
+                        if filtered {
+                            state.query.clear();
+                        } else {
+                            add_fuel = true;
+                        }
+                    }
                 }
             }
             FleetView::Analytics => {

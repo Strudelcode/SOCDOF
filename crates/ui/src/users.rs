@@ -16,8 +16,7 @@ use socdof_core::store::Store;
 use uuid::Uuid;
 
 use crate::components::{
-    badge, button, card, empty_state, modal, search_field_reserved, ButtonVariant, Tone,
-    TOOLBAR_STACK_WIDTH,
+    badge, button, card, modal, search_field_reserved, ButtonVariant, Tone, TOOLBAR_STACK_WIDTH,
 };
 use crate::controls::{select, switch, text_field, PopupState};
 use crate::focus::FocusState;
@@ -693,14 +692,29 @@ fn list_view(
     ui.add_space(12.0);
     let filtered: Vec<Uuid> = state.filtered().into_iter().map(|user| user.id).collect();
     if filtered.is_empty() {
-        card(ui, theme, |ui| {
-            empty_state(
+        let filtering = !state.query.trim().is_empty();
+        let action = if filtering {
+            texts.get("empty_reset_filter")
+        } else {
+            texts.get("users_new")
+        };
+        let hit = card(ui, theme, |ui| {
+            crate::components::empty_state_action(
                 ui,
                 theme,
+                focus,
                 texts.get("users_empty_title"),
                 texts.get("users_empty_hint"),
-            );
+                action,
+            )
         });
+        if hit.inner.activated {
+            if filtering {
+                state.query.clear();
+            } else {
+                state.start_new();
+            }
+        }
         return;
     }
 

@@ -1182,27 +1182,18 @@ pub fn projects_window(
             };
             if filtered.is_empty() {
                 card(ui, theme, |ui| {
-                    crate::components::empty_state(
+                    if crate::components::empty_state_action(
                         ui,
                         theme,
+                        focus,
                         texts.get("projects_empty_title"),
                         texts.get("projects_empty_desc"),
-                    );
-                    ui.vertical_centered(|ui| {
-                        ui.add_space(2.0);
-                        if button(
-                            ui,
-                            theme,
-                            focus,
-                            texts.get("projects_empty_action"),
-                            ButtonVariant::Primary,
-                        )
-                        .activated
-                        {
-                            new_project = true;
-                        }
-                        ui.add_space(2.0);
-                    });
+                        texts.get("projects_empty_action"),
+                    )
+                    .activated
+                    {
+                        new_project = true;
+                    }
                 });
             } else {
                 for chunk in filtered.chunks(columns_per_row) {

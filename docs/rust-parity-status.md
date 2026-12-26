@@ -20,6 +20,12 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 189 (2026-12-26).** Die restlichen Leerzustände in Lagerbewegungen, Flotte, Projekte,
+> Benutzer, Studio, Support, Galerie und Einstellungen nutzen `empty_state_action` mit Satz und
+> Aktion; die Browser-Lücken aus Runde 188 (Berichte, Angebote, Einkauf hell) sind geschlossen.
+> 658 UI-Tests, `--test visual` 2/2 grün (Goldens unverändert), Belege `r189-*` hell/dunkel und
+> `r189-browser-proof.md`, 0 JS-Ausnahmen.
+
 > **Runde 188 (2026-12-26).** Spezial-Controls in Textwerk, Widgets und Restaurant nutzen den
 > gemeinsamen Baustein `components::custom_control` (Fokusring, Enter/Space, weicher Hover-Verlauf);
 > Leerzustände in Einkauf, Rechnungen, Angebote und Berichte haben Aktionen; Golden-Snapshots neu
@@ -505,7 +511,7 @@ der Filter ist ein Substring der Szenen-ID.
 - 14 Einstellungs-Sektionen, 20 Launcher-Module (vollständig, `table` ist neu)
 - 4.071 i18n-Keys je Sprache (de/en/fr/es), `catalogue-keys.json` generiert
 - `cargo test -p socdof-core --lib`: 446 Tests, 0 Fehler
-- `cargo test -p socdof-ui --lib`: 658 Tests, 0 Fehler (Runde 188); `cargo test -p socdof-ui --test visual`: 2/2 grün, Golden-Snapshots in Runde 188 neu erzeugt (im Gate);
+- `cargo test -p socdof-ui --lib`: 658 Tests, 0 Fehler (Runde 189); `cargo test -p socdof-ui --test visual`: 2/2 grün, Golden-Snapshots in Runde 188 neu erzeugt, in Runde 189 unverändert (im Gate);
   `--test taskbar_menu`: 6/6
 - Telefon-Sweep: 1.464 Fälle (360/390/412/432 px × Light/Dark) ohne Überlauf
 - `cargo fmt --check` und `cargo clippy --all-targets -D warnings` sauber (2026-11-28)

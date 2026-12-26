@@ -20,7 +20,7 @@ use crate::appointments::{appointments, seed_appointments, AppointmentsState};
 use crate::auth::{auth, AuthState};
 use crate::calendar::CalendarState;
 use crate::components::{
-    badge, button, card, empty_state, icon_button, modal, search_field, sort_header, tabs,
+    badge, button, card, empty_state_action, icon_button, modal, search_field, sort_header, tabs,
     toast_stack, ButtonVariant, SortState, Toasts, Tone,
 };
 use crate::contacts::{contacts, seed_sample, ContactsState};
@@ -4323,12 +4323,18 @@ pub fn gallery(ctx: &Context, state: &mut GalleryState) {
                     ui.set_min_width(ui.available_width());
                     ui.label(RichText::new(texts.get("section_feedback")).strong());
                     ui.add_space(6.0);
-                    empty_state(
+                    if empty_state_action(
                         ui,
                         &theme,
+                        &mut state.focus,
                         texts.get("empty_title"),
                         texts.get("empty_hint"),
-                    );
+                        texts.get("empty_reset_filter"),
+                    )
+                    .activated
+                    {
+                        state.search.clear();
+                    }
                 });
 
                 ui.add_space(12.0);
@@ -6697,10 +6703,10 @@ mod tests {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let mut h = GalleryInput::at(width, 768.0, appearance);
                 // The form paints its two fields, then save, discard and the secondary button;
-                // the action menu follows them in the form's sibling card.
-                let company = h.control_before_menu(5);
-                let email = h.control_before_menu(4);
-                let save = h.control_before_menu(3);
+                // the feedback card's empty-state action sits between the form and the action menu.
+                let company = h.control_before_menu(6);
+                let email = h.control_before_menu(5);
+                let save = h.control_before_menu(4);
                 h.type_into(company, "Muster AG");
                 h.type_into(email, "kunde@example.org");
                 assert_eq!(

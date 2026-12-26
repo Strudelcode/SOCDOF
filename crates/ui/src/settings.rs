@@ -31,7 +31,7 @@ use socdof_core::store::Store;
 use uuid::Uuid;
 
 use crate::components::{
-    badge, button, card, empty_state, modal, search_field_reserved, ButtonVariant, Tone,
+    badge, button, card, empty_state_action, modal, search_field_reserved, ButtonVariant, Tone,
 };
 use crate::controls::{select, switch, text_field, PopupState};
 use crate::display::{detect_connected_monitors, DisplayMonitor};
@@ -4694,12 +4694,19 @@ fn language_tab(
                     .color(theme.palette.text_muted),
             );
             if state.active_user.is_none() {
-                empty_state(
+                if empty_state_action(
                     ui,
                     theme,
+                    focus,
                     texts.get("settings_error_no_user"),
                     texts.get("settings_users_empty_hint"),
-                );
+                    texts.get("settings_user_new"),
+                )
+                .activated
+                {
+                    state.tab = SettingsTab::Users;
+                    state.start_new_user();
+                }
                 return;
             }
             ui.add_space(SETTINGS_ROW_GAP);
@@ -5124,12 +5131,19 @@ fn audio_tab(
         texts.get("settings_audio_card_desc"),
         |ui| {
             if state.active_user.is_none() {
-                empty_state(
+                if empty_state_action(
                     ui,
                     theme,
+                    focus,
                     texts.get("settings_error_no_user"),
                     texts.get("settings_users_empty_hint"),
-                );
+                    texts.get("settings_user_new"),
+                )
+                .activated
+                {
+                    state.tab = SettingsTab::Users;
+                    state.start_new_user();
+                }
                 return;
             }
             // The settings column can report an unbounded width inside the phone panel; clamping it to
@@ -5372,12 +5386,19 @@ fn appearance_tab(
             );
             ui.add_space(SETTINGS_ROW_GAP);
             if state.active_user.is_none() {
-                empty_state(
+                if empty_state_action(
                     ui,
                     theme,
+                    focus,
                     texts.get("settings_error_no_user"),
                     texts.get("settings_users_empty_hint"),
-                );
+                    texts.get("settings_user_new"),
+                )
+                .activated
+                {
+                    state.tab = SettingsTab::Users;
+                    state.start_new_user();
+                }
                 return;
             }
             // Two columns squeeze the accent swatches and the theme choices past the phone panel;
@@ -5747,12 +5768,19 @@ fn security_tab(
         texts.get("settings_security_card_desc"),
         |ui| {
             if state.users.is_empty() {
-                empty_state(
+                if empty_state_action(
                     ui,
                     theme,
+                    focus,
                     texts.get("settings_users_empty"),
                     texts.get("settings_users_empty_hint"),
-                );
+                    texts.get("settings_user_new"),
+                )
+                .activated
+                {
+                    state.tab = SettingsTab::Users;
+                    state.start_new_user();
+                }
                 return;
             }
 
@@ -6137,12 +6165,18 @@ fn backup_tab(
         ui.label(RichText::new(texts.get("settings_backup_list")).strong());
         ui.add_space(SETTINGS_ROW_GAP);
         if state.backups.is_empty() {
-            empty_state(
+            if empty_state_action(
                 ui,
                 theme,
+                focus,
                 texts.get("settings_backup_empty"),
                 texts.get("settings_backup_empty_hint"),
-            );
+                texts.get("settings_backup_create"),
+            )
+            .activated
+            {
+                create = true;
+            }
         } else {
             egui::Grid::new("socdof-settings-backups")
                 .num_columns(4)
@@ -6311,12 +6345,28 @@ fn users_tab(
         |ui| {
             let users = state.filtered_users();
             if users.is_empty() {
-                empty_state(
+                let filtering = !state.query.trim().is_empty();
+                let action = if filtering {
+                    texts.get("empty_reset_filter")
+                } else {
+                    texts.get("settings_user_new")
+                };
+                if empty_state_action(
                     ui,
                     theme,
+                    focus,
                     texts.get("settings_users_empty"),
                     texts.get("settings_users_empty_hint"),
-                );
+                    action,
+                )
+                .activated
+                {
+                    if filtering {
+                        state.query.clear();
+                    } else {
+                        new_user = true;
+                    }
+                }
             } else if ui.available_width() < crate::components::FORM_STACK_WIDTH {
                 // Five columns do not fit the phone panel: each account keeps its name on the first
                 // line and username, role, status and actions below it.
@@ -6669,12 +6719,28 @@ fn roles_tab(
         |ui| {
             let roles = state.filtered_roles();
             if roles.is_empty() {
-                empty_state(
+                let filtering = !state.query.trim().is_empty();
+                let action = if filtering {
+                    texts.get("empty_reset_filter")
+                } else {
+                    texts.get("settings_role_new")
+                };
+                if empty_state_action(
                     ui,
                     theme,
+                    focus,
                     texts.get("settings_roles_empty"),
                     texts.get("settings_roles_empty_hint"),
-                );
+                    action,
+                )
+                .activated
+                {
+                    if filtering {
+                        state.query.clear();
+                    } else {
+                        new_role = true;
+                    }
+                }
             } else if ui.available_width() < crate::components::FORM_STACK_WIDTH {
                 // Five columns do not fit the phone panel: the role name leads and description,
                 // type and actions follow on the next lines.

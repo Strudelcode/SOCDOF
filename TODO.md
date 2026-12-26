@@ -1250,8 +1250,17 @@
 - [x] 1 neuer Text `empty_reset_filter` in de/en/fr/es, Katalog 4069; 1 neuer UI-Test `empty_state_action_draws_a_full_height_button`, 657 UI-Tests
 - [x] Browser-Belege hell/dunkel `r187-*` und `docs/artifacts/gui-parity/r187-browser-proof.md`; Klickpfad App Store → Therapie → Kontakte → Dashboard; 0 JS-Ausnahmen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/App/CLI und Web wasm, `cargo test -p socdof-ui --lib` (657), `trunk build --release`, `node freebuff-status/render.mjs`
-- [ ] Offen (Runde 188): native Sichtprüfung am echten Fenster; restliche Spezial-Controls in Widgets, Restaurant und Textwerk nutzen noch eigene Hover-/Fokusspuren; weitere Leerzustände ohne Aktion (z. B. Einkauf, Rechnungen, Berichte) auf den neuen Aktions-Baustein heben
+- [x] Erledigt in Runde 188/189 (vorher offen, Runde 188): Leerzustände Einkauf, Rechnungen, Berichte (R188) sowie Lagerbewegungen, Flotte, Projekte, Benutzer, Studio, Support, Galerie, Einstellungen (R189) auf `empty_state_action`; Spezial-Controls umgestellt
 - [ ] Offen (Altbestand, nicht im Gate): `cargo test -p socdof-ui --test visual` hat veraltete Golden-Snapshots aus Vorrunden (1 von 2 Tests grün, viele Szenen-Goldens passen nicht mehr zur App); mit `UPDATE_SNAPSHOTS=1` in einer eigenen Runde neu aufnehmen
+
+## Runde 189 — Restliche Leerzustände und Browser-Lücken (2026-12-26)
+
+- [x] Leerzustände auf `components::empty_state_action` mit Satz und Aktion: Lagerbewegungen (Bewegung buchen / Filter zurücksetzen), Flotte (Fahrzeug, Fahrt, Beleg anlegen / Filter zurücksetzen), Projekte (Erstes Projekt anlegen), Benutzer (Benutzer anlegen / Filter zurücksetzen), Studio (Demo laden), Support (Ticket anlegen / Filter zurücksetzen), Galerie (Filter zurücksetzen), Einstellungen (kein aktiver Benutzer/Sicherheit → Benutzerverwaltung, Sicherung erstellen, Benutzer/Rollen anlegen / Filter zurücksetzen); kein toter Knopf, vorhandene Texte genutzt (Katalog 4071)
+- [x] Tests: neuer Test `empty_stock_states_offer_an_action` (Feature `dialogs`), Studio-Test prüft `studio_empty_title` und `studio_demo_title`; Galerie-Test um die neue Aktions-Position vor dem Menü angepasst; 658 UI-Tests, `--test visual` 2/2 grün, Goldens unverändert (keine Szenen-Differenz)
+- [x] Browser-Lücken aus Runde 188 geschlossen: Einkauf hell, Angebote hell (leer, Filter `zzz`, Filter zurücksetzen) und dunkel, Berichte hell/dunkel (Aktion **Aktuelles Jahr** geklickt); zusätzlich Projekte hell + Aktion und Einstellungen Sicherung hell/dunkel; 0 JS-Ausnahmen
+- [x] Belege `r189-*` und `docs/artifacts/gui-parity/r189-browser-proof.md`; 0 JS-Ausnahmen
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy UI/App/CLI und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (658), `cargo test -p socdof-ui --test visual` (2/2), `trunk build --release`, `node freebuff-status/render.mjs`
+- [ ] Offen: native Sichtprüfung am echten Fenster (hell/dunkel); Lagerbewegungen, Flotte, Benutzer, Studio, Support und Galerie sind im Browser nicht einzeln belegt (nur Code/Tests)
 
 ## Runde 188 — Spezial-Controls, Leerzustände und Goldens (2026-12-26)
 

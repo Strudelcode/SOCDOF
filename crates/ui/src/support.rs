@@ -25,9 +25,7 @@ use socdof_core::pdf::writer::{mm, text_width, Document, Page, PAGE_HEIGHT_MM};
 use socdof_core::store::Store;
 use uuid::Uuid;
 
-use crate::components::{
-    badge, button, card, empty_state, modal, search_field_reserved, ButtonVariant, Tone,
-};
+use crate::components::{badge, button, card, modal, search_field_reserved, ButtonVariant, Tone};
 use crate::controls::{select, text_field, PopupState};
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
@@ -1782,14 +1780,35 @@ fn list_view(
     if state.tickets.is_empty() {
         let filtered =
             state.only_open || state.status_filter.is_some() || !state.query.trim().is_empty();
-        card(ui, theme, |ui| {
+        let action = if filtered {
+            texts.get("empty_reset_filter")
+        } else {
+            texts.get("support_new")
+        };
+        let hit = card(ui, theme, |ui| {
             let (title, hint) = if filtered {
                 ("support_no_results", "support_no_results_hint")
             } else {
                 ("support_empty_title", "support_empty_hint")
             };
-            empty_state(ui, theme, texts.get(title), texts.get(hint));
+            crate::components::empty_state_action(
+                ui,
+                theme,
+                focus,
+                texts.get(title),
+                texts.get(hint),
+                action,
+            )
         });
+        if hit.inner.activated {
+            if filtered {
+                state.query.clear();
+                state.only_open = false;
+                state.status_filter = None;
+            } else {
+                state.start_new();
+            }
+        }
         return;
     }
 

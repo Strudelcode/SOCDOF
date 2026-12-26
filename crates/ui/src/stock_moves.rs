@@ -5,9 +5,7 @@ use socdof_core::domain::stock::{StockJournalEntry, StockLocation};
 use socdof_core::store::Store;
 use uuid::Uuid;
 
-use crate::components::{
-    badge, button, card, empty_state, search_field_reserved, ButtonVariant, Tone,
-};
+use crate::components::{badge, button, card, search_field_reserved, ButtonVariant, Tone};
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::theme::Theme;
@@ -417,7 +415,25 @@ pub fn stock_moves_window(
             });
             state.refresh(store);
             let visible_balances = state.visible_balances(texts);
-            balances_card(ui, theme, texts, &state.balances, &visible_balances);
+            let mut begin_move = false;
+            let mut reset_filter = false;
+            balances_card(
+                ui,
+                theme,
+                texts,
+                focus,
+                &state.balances,
+                &visible_balances,
+                &mut begin_move,
+                &mut reset_filter,
+            );
+            if reset_filter {
+                state.query.clear();
+                state.location_filter = None;
+            }
+            if begin_move {
+                state.begin_create();
+            }
             ui.add_space(8.0);
             let visible = state.visible_entries(texts);
             let all_refs = state.entries.iter().collect::<Vec<_>>();
@@ -460,14 +476,35 @@ pub fn stock_moves_window(
             }
             ui.add_space(8.0);
             if visible.is_empty() {
-                let (title, body) = if state.entries.is_empty() {
+                let no_entries = state.entries.is_empty();
+                let (title, body) = if no_entries {
                     ("stock_journal_empty", "stock_journal_subtitle")
                 } else {
                     ("stock_journal_no_match", "stock_journal_search")
                 };
-                card(ui, theme, |ui| {
-                    empty_state(ui, theme, texts.get(title), texts.get(body))
+                let action = if no_entries {
+                    texts.get("stock_journal_new")
+                } else {
+                    texts.get("empty_reset_filter")
+                };
+                let hit = card(ui, theme, |ui| {
+                    crate::components::empty_state_action(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get(title),
+                        texts.get(body),
+                        action,
+                    )
                 });
+                if hit.inner.activated {
+                    if no_entries {
+                        state.begin_create();
+                    } else {
+                        state.query.clear();
+                        state.location_filter = None;
+                    }
+                }
             } else {
                 card(ui, theme, |ui| {
                     if ui.available_width() < crate::components::FORM_STACK_WIDTH {
@@ -552,12 +589,16 @@ pub fn stock_moves_window(
 }
 
 /// Current stock levels with reorder warnings, filtered by the shared search field.
+#[allow(clippy::too_many_arguments)]
 fn balances_card(
     ui: &mut Ui,
     theme: &Theme,
     texts: &UiTexts,
+    focus: &mut FocusState,
     all: &[Product],
     visible: &[&Product],
+    begin_move: &mut bool,
+    reset_filter: &mut bool,
 ) {
     card(ui, theme, |ui| {
         ui.horizontal(|ui| {
@@ -586,21 +627,33 @@ fn balances_card(
         });
         ui.add_space(6.0);
         if all.is_empty() {
-            empty_state(
+            if crate::components::empty_state_action(
                 ui,
                 theme,
+                focus,
                 texts.get("stock_balances_empty"),
                 texts.get("stock_journal_subtitle"),
-            );
+                texts.get("stock_journal_new"),
+            )
+            .activated
+            {
+                *begin_move = true;
+            }
             return;
         }
         if visible.is_empty() {
-            empty_state(
+            if crate::components::empty_state_action(
                 ui,
                 theme,
+                focus,
                 texts.get("stock_balances_no_match"),
                 texts.get("stock_journal_search"),
-            );
+                texts.get("empty_reset_filter"),
+            )
+            .activated
+            {
+                *reset_filter = true;
+            }
             return;
         }
         if ui.available_width() < crate::components::FORM_STACK_WIDTH {
@@ -967,6 +1020,39 @@ mod tests {
         state.save(&store, 11);
         assert_eq!(state.error, Some("stock_journal_error_quantity"));
         assert_eq!(store.stock_journal_count().expect("count"), 1);
+    }
+
+    #[test]
+    fn empty_stock_states_offer_an_action() {
+        let store = Store::open_in_memory().expect("store");
+        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
+        let texts = load_texts(Language::De, &store).expect("texts");
+        let mut focus = FocusState::new();
+        let ctx = crate::theme::headless_context();
+        let mut state = StockMovesState::default();
+        let mut output = None;
+        for frame in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(1280.0, 900.0),
+                )),
+                time: Some(1.0 + frame as f64 * 0.05),
+                ..Default::default()
+            };
+            output = Some(ctx.run(input, |ctx| {
+                focus.begin_frame(ctx);
+                let _ = stock_moves(ctx, &theme, &texts, &mut focus, &mut state, &store, 1_000);
+                focus.finish_frame();
+            }));
+        }
+        let painted = crate::snapshot::signature(&output.expect("frames")).join("\n");
+        assert!(painted.contains(texts.get("stock_balances_empty")));
+        assert!(painted.contains(texts.get("stock_journal_empty")));
+        assert!(
+            painted.matches(texts.get("stock_journal_new")).count() >= 3,
+            "both empty cards and the header carry the create action"
+        );
     }
 
     #[test]

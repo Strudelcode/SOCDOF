@@ -12,7 +12,9 @@ use socdof_core::domain::settings::CompanyProfile;
 use socdof_core::settings_service;
 use socdof_core::store::Store;
 
-use crate::components::{badge, button, card, empty_state, icon_button, tabs, ButtonVariant, Tone};
+use crate::components::{
+    badge, button, card, empty_state_action, icon_button, tabs, ButtonVariant, Tone,
+};
 use crate::controls::text_field;
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
@@ -451,9 +453,15 @@ pub fn studio_drawer(
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .show(ui, |ui| match state.tab {
-                            StudioTab::Company => {
-                                company_tab(ui, theme, texts, focus, state, &mut save)
-                            }
+                            StudioTab::Company => company_tab(
+                                ui,
+                                theme,
+                                texts,
+                                focus,
+                                state,
+                                &mut save,
+                                &mut load_demo,
+                            ),
                             StudioTab::Data => data_tab(
                                 ui,
                                 theme,
@@ -581,14 +589,20 @@ fn company_tab(
     focus: &mut FocusState,
     state: &mut StudioState,
     save: &mut bool,
+    load_demo: &mut bool,
 ) {
-    if !state.profile.is_configured() {
-        empty_state(
+    if !state.profile.is_configured()
+        && empty_state_action(
             ui,
             theme,
+            focus,
             texts.get("studio_empty_title"),
             texts.get("studio_empty_hint"),
-        );
+            texts.get("studio_demo_title"),
+        )
+        .activated
+    {
+        *load_demo = true;
     }
     card(ui, theme, |ui| {
         text_field(
@@ -1166,6 +1180,7 @@ mod tests {
             ..Default::default()
         };
         let mut shapes = 0;
+        let mut painted = String::new();
         for _ in 0..2 {
             let output = ctx.run(input.clone(), |ctx| {
                 focus.begin_frame(ctx);
@@ -1174,8 +1189,11 @@ mod tests {
                 focus.finish_frame();
             });
             shapes = output.shapes.len();
+            painted = crate::snapshot::signature(&output).join("\n");
         }
         assert!(shapes > 10, "studio drew little");
+        assert!(painted.contains(texts.get("studio_empty_title")));
+        assert!(painted.contains(texts.get("studio_demo_title")));
     }
 
     #[test]
