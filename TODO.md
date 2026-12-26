@@ -1217,7 +1217,7 @@
 - [x] 4 neue UI-Tests (`tax_ledger_collects_trips_manual_bookings_and_opening_balances`, `tax_ledger_rejects_invalid_bookings_and_keeps_the_dialog_open`, `tax_ledger_renders_empty_and_filtered_states`, `escape_leaves_the_tax_ledger_tab`), 653 UI-Tests gesamt
 - [x] Browser-Belege hell/dunkel `r184-*` und `docs/artifacts/gui-parity/r184-browser-proof.md`; 0 JS-Ausnahmen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (653), `trunk build --release`, `node freebuff-status/render.mjs`
-- [ ] Sichtprüfung am echten nativen Fenster (hell/dunkel) und optional PDF-Export der Druckansicht bleiben offen
+- [ ] Sichtprüfung am echten nativen Fenster (hell/dunkel) bleibt offen; PDF-Export in Runde 186 erledigt
 
 ## Runde 185 — Steuerberater-Kassenbuch: Bearbeiten, Löschen, Druckansicht, Aussteller (2026-12-26)
 
@@ -1229,4 +1229,13 @@
 - [x] 22 neue Texte in de/en/fr/es, Katalog 4066; 2 neue UI-Tests, 655 gesamt
 - [x] Browser-Belege hell/dunkel `r185-*` und `docs/artifacts/gui-parity/r185-browser-proof.md`; 0 JS-Ausnahmen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy, `cargo test -p socdof-ui --lib` (655), Core-Ledger-Tests, `trunk build --release`, `node freebuff-status/render.mjs`
-- [ ] Offen: native Sichtprüfung am echten Fenster; optional PDF-Export der Druckansicht
+- [ ] Offen: native Sichtprüfung am echten Fenster (PDF-Export in Runde 186 erledigt)
+
+## Runde 186 — Steuerberater-Kassenbuch: Monats-PDF-Export (2026-12-26)
+
+- [x] Neues Modul `crates/ui/src/tax_ledger_print.rs`: DIN-A4-PDF der sauberen Monatsdruckansicht (Titel, Aussteller, Zeitraum, Kennzahlen, Tabelle, Seitenumbruch mit Kopfzeile, Fußzeile), ohne Bedienelemente
+- [x] Knopf **PDF (Monat)** in der Aktionsleiste; Browser-Download `Kassenbuch_<Aussteller>_<Jahr>_<Monat>_<Monat>.pdf` (MIME `application/pdf`), nativ Speichern-Dialog; Badge „PDF gespeichert“, Fehler wie bei CSV/Excel
+- [x] 2 neue Texte in de/en/fr/es, Katalog 4068; 1 neuer UI-Test, 656 gesamt
+- [x] Browser-Belege hell/dunkel `r186-*`, heruntergeladene PDF als Beleg, `r186-browser-proof.md`, 0 JS-Ausnahmen
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy, `cargo test -p socdof-ui --lib` (656), `trunk build --release`, `node freebuff-status/render.mjs`
+- [ ] Offen: native Sichtprüfung am echten Fenster

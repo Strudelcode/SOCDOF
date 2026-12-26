@@ -4064,5 +4064,7 @@
   "therapie_ledger_print_period": "Período",
   "therapie_ledger_print_empty": "No hay asientos en este mes.",
   "therapie_ledger_print_footer": "Creado con SOCDOF",
-  "therapie_ledger_print_hint": "Pulse Escape para volver al libro de caja."
+  "therapie_ledger_print_hint": "Pulse Escape para volver al libro de caja.",
+  "therapie_ledger_pdf": "PDF (mes)",
+  "therapie_ledger_pdf_saved": "PDF guardado"
 }

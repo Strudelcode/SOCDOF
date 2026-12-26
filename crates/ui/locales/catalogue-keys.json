@@ -3843,6 +3843,8 @@
   "therapie_ledger_no_match",
   "therapie_ledger_opening_balance",
   "therapie_ledger_opening_title",
+  "therapie_ledger_pdf",
+  "therapie_ledger_pdf_saved",
   "therapie_ledger_print",
   "therapie_ledger_print_empty",
   "therapie_ledger_print_footer",

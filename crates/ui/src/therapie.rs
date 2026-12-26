@@ -159,6 +159,8 @@ pub struct TherapyLedgerState {
     pub csv_export: bool,
     /// Set when the yearly Excel export is requested.
     pub excel_export: bool,
+    /// Set when the monthly PDF export is requested.
+    pub pdf_export: bool,
     /// Journal entries loaded with the ledger; manual rows use them for editing.
     pub journal_entries: Vec<JournalEntry>,
     /// Journal entry being edited, or `None` for a new booking.
@@ -2045,6 +2047,7 @@ fn ledger_view(
     let mut excel_export = false;
     let mut open_issuer = false;
     let mut open_print = false;
+    let mut pdf_export = false;
     card(ui, theme, |ui| {
         ui.set_min_width(ui.available_width());
         ui.label(
@@ -2125,6 +2128,17 @@ fn ledger_view(
                 ui,
                 theme,
                 focus,
+                texts.get("therapie_ledger_pdf"),
+                ButtonVariant::Secondary,
+            )
+            .activated
+            {
+                pdf_export = true;
+            }
+            if button(
+                ui,
+                theme,
+                focus,
                 texts.get("therapie_ledger_print"),
                 ButtonVariant::Secondary,
             )
@@ -2192,6 +2206,9 @@ fn ledger_view(
         state.ledger.issuer_input = state.ledger.owner.clone();
         state.ledger.issuer_open = true;
         state.error = None;
+    }
+    if pdf_export {
+        state.ledger.pdf_export = true;
     }
     if open_print {
         state.ledger.print_preview = true;
@@ -2855,6 +2872,60 @@ fn ledger_view(
             state.status = Some("therapie_ledger_saved");
         }
         state.ledger.excel_export = false;
+    }
+    if state.ledger.pdf_export {
+        if let Some(month) = state.ledger.months.get(state.ledger.month_index.min(11)) {
+            let pdf = crate::tax_ledger_print::print_pdf(
+                texts,
+                texts.get("therapie_ledger_title"),
+                &state.ledger.owner,
+                &state.ledger.currency,
+                month,
+            );
+            let filename = format!(
+                "Kassenbuch_{}_{}_{}_{}.pdf",
+                safe_file_component(&state.ledger.owner),
+                month.year,
+                month.month + 1,
+                safe_file_component(&month.month_name)
+            );
+            #[cfg(target_arch = "wasm32")]
+            {
+                match crate::file_save::save_document_typed(&filename, &pdf, "application/pdf") {
+                    Ok(_) => {
+                        state.status = Some("therapie_ledger_pdf_saved");
+                        state.error = None;
+                    }
+                    Err(_) => {
+                        state.error = Some("therapie_ledger_error_save");
+                        state.status = None;
+                    }
+                }
+            }
+            #[cfg(all(not(target_arch = "wasm32"), feature = "dialogs"))]
+            {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name(&filename)
+                    .add_filter("PDF", &["pdf"])
+                    .save_file()
+                {
+                    if std::fs::write(path, &pdf).is_ok() {
+                        state.status = Some("therapie_ledger_pdf_saved");
+                        state.error = None;
+                    } else {
+                        state.error = Some("therapie_ledger_error_save");
+                        state.status = None;
+                    }
+                }
+            }
+            #[cfg(all(not(target_arch = "wasm32"), not(feature = "dialogs")))]
+            {
+                let _ = (&filename, &pdf);
+                state.error = Some("therapie_ledger_error_save");
+                state.status = None;
+            }
+        }
+        state.ledger.pdf_export = false;
     }
 }
 
@@ -5491,6 +5562,71 @@ mod tests {
         });
         assert!(!state.ledger.print_preview);
         assert_eq!(state.view, TherapieView::Ledger);
+    }
+
+    #[test]
+    fn tax_ledger_pdf_contains_the_clean_monthly_sheet() {
+        let store = Store::open_in_memory().expect("store");
+        let mut state = TherapieState::new();
+        state
+            .open_ledger(&store, SAMPLE_NOW_MS)
+            .expect("open ledger");
+        state.ledger.month_index = 10;
+        state.ledger.cash_input = "100,00".to_string();
+        state.ledger.bank_input = "200,00".to_string();
+        assert!(state
+            .save_ledger_carryover(&store, SAMPLE_NOW_MS)
+            .expect("carryover"));
+        state.ledger.entry_date = "2026-11-15".to_string();
+        state.ledger.entry_description = "Material Bank".to_string();
+        state.ledger.entry_amount = "40,00".to_string();
+        state.ledger.entry_income = false;
+        state.ledger.entry_cash = false;
+        assert!(state
+            .save_ledger_entry(&store, SAMPLE_NOW_MS)
+            .expect("entry"));
+        let texts = UiTexts::embedded(Language::De).expect("de");
+        let november = &state.ledger.months[10];
+        let pdf = crate::tax_ledger_print::print_pdf(
+            &texts,
+            texts.get("therapie_ledger_title"),
+            "Praxis Nord",
+            "€",
+            november,
+        );
+        assert!(pdf.starts_with(b"%PDF-"));
+        let body = String::from_utf8_lossy(&pdf);
+        for expected in [
+            "Steuerberater-Kassenbuch",
+            "Praxis Nord",
+            "November 2026",
+            "Material Bank",
+            "40,00",
+            "Erstellt mit SOCDOF",
+        ] {
+            assert!(body.contains(expected), "PDF missing {expected}");
+        }
+        for forbidden in [
+            "Neue Buchung",
+            "Bearbeiten",
+            "Anfangssaldo",
+            "Drucken",
+            "Manuelle Buchungen",
+        ] {
+            assert!(
+                !body.contains(forbidden),
+                "PDF must not contain {forbidden}"
+            );
+        }
+
+        let empty = crate::tax_ledger_print::print_pdf(
+            &texts,
+            texts.get("therapie_ledger_title"),
+            "Praxis Nord",
+            "€",
+            &state.ledger.months[0],
+        );
+        assert!(String::from_utf8_lossy(&empty).contains(texts.get("therapie_ledger_print_empty")));
     }
 
     #[test]

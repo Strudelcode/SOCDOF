@@ -4064,5 +4064,7 @@
   "therapie_ledger_print_period": "Zeitraum",
   "therapie_ledger_print_empty": "Keine Buchungen in diesem Monat.",
   "therapie_ledger_print_footer": "Erstellt mit SOCDOF",
-  "therapie_ledger_print_hint": "Mit Escape zurück zum Kassenbuch."
+  "therapie_ledger_print_hint": "Mit Escape zurück zum Kassenbuch.",
+  "therapie_ledger_pdf": "PDF (Monat)",
+  "therapie_ledger_pdf_saved": "PDF gespeichert"
 }

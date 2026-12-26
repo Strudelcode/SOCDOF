@@ -4064,5 +4064,7 @@
   "therapie_ledger_print_period": "Period",
   "therapie_ledger_print_empty": "No bookings in this month.",
   "therapie_ledger_print_footer": "Created with SOCDOF",
-  "therapie_ledger_print_hint": "Press Escape to return to the ledger."
+  "therapie_ledger_print_hint": "Press Escape to return to the ledger.",
+  "therapie_ledger_pdf": "PDF (month)",
+  "therapie_ledger_pdf_saved": "PDF saved"
 }

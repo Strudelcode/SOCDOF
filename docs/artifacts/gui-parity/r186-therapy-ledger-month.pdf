@@ -1,0 +1,73 @@
+%PDF-1.4
+%
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] \
+                     /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 1736 >>
+stream
+BT /F2 18.00 Tf 1 0 0 1 46.00 785.89 Tm (Steuerberater-Kassenbuch) Tj ET
+BT /F1 10.00 Tf 1 0 0 1 46.00 763.89 Tm (Aussteller: Praxis Nord) Tj ET
+BT /F1 10.00 Tf 1 0 0 1 46.00 748.89 Tm (Zeitraum: Januar 2026) Tj ET
+0.75 w 46.00 738.89 m 549.28 738.89 l S
+BT /F1 9.50 Tf 1 0 0 1 46.00 718.89 Tm (\334bertrag) Tj ET
+BT /F1 9.50 Tf 1 0 0 1 512.31 718.89 Tm (300,00 \200) Tj ET
+BT /F1 9.50 Tf 1 0 0 1 46.00 702.89 Tm (Einnahmen) Tj ET
+BT /F1 9.50 Tf 1 0 0 1 522.87 702.89 Tm (0,00 \200) Tj ET
+BT /F1 9.50 Tf 1 0 0 1 46.00 686.89 Tm (Ausgaben) Tj ET
+BT /F1 9.50 Tf 1 0 0 1 517.59 686.89 Tm (25,00 \200) Tj ET
+BT /F1 9.50 Tf 1 0 0 1 46.00 670.89 Tm (Endbestand) Tj ET
+BT /F1 9.50 Tf 1 0 0 1 512.31 670.89 Tm (275,00 \200) Tj ET
+BT /F1 9.50 Tf 1 0 0 1 46.00 654.89 Tm (Kasse) Tj ET
+BT /F1 9.50 Tf 1 0 0 1 517.59 654.89 Tm (75,00 \200) Tj ET
+BT /F1 9.50 Tf 1 0 0 1 46.00 638.89 Tm (Bank) Tj ET
+BT /F1 9.50 Tf 1 0 0 1 512.31 638.89 Tm (200,00 \200) Tj ET
+0.50 w 46.00 618.89 m 549.28 618.89 l S
+BT /F2 8.00 Tf 1 0 0 1 46.00 600.89 Tm (Datum) Tj ET
+BT /F2 8.00 Tf 1 0 0 1 112.00 600.89 Tm (Beschreibung) Tj ET
+BT /F2 8.00 Tf 1 0 0 1 342.00 600.89 Tm (Konto) Tj ET
+BT /F2 8.00 Tf 1 0 0 1 430.78 600.89 Tm (Einnahme) Tj ET
+BT /F2 8.00 Tf 1 0 0 1 519.94 600.89 Tm (Ausgabe) Tj ET
+0.40 w 46.00 593.89 m 549.28 593.89 l S
+BT /F1 8.50 Tf 1 0 0 1 46.00 579.89 Tm (2026-01-15) Tj ET
+BT /F1 8.50 Tf 1 0 0 1 112.00 579.89 Tm (Praxisbedarf) Tj ET
+BT /F1 8.50 Tf 1 0 0 1 342.00 579.89 Tm (Kasse) Tj ET
+BT /F1 8.50 Tf 1 0 0 1 460.27 579.89 Tm (\226) Tj ET
+BT /F1 8.50 Tf 1 0 0 1 520.92 579.89 Tm (25,00 \200) Tj ET
+0.25 w 46.00 571.89 m 549.28 571.89 l S
+0.40 w 46.00 46.00 m 549.28 46.00 l S
+BT /F1 8.00 Tf 1 0 0 1 46.00 34.00 Tm (Erstellt mit SOCDOF) Tj ET
+
+endstream
+endobj
+7 0 obj
+<< /Title (Steuerberater-Kassenbuch) /Producer (SOCDOF) /Creator (SOCDOF) >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000011 00000 n 
+0000000060 00000 n 
+0000000117 00000 n 
+0000000282 00000 n 
+0000000379 00000 n 
+0000000481 00000 n 
+0000002269 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R /Info 7 0 R >>
+startxref
+2361
+%%EOF

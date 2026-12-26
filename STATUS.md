@@ -4,7 +4,7 @@
 Desktop, Suche und die einzelnen Apps sollen rund laufen — und alles mindestens so gut aussehen und arbeiten wie in der alten Version
 
 ## Gerade dran
-In Runde 185 ist das Steuerberater-Kassenbuch der Therapiepraxis vollständig: Manuelle Buchungen lassen sich bearbeiten und nach Rückfrage löschen, Kennzahlen, Endbestand und Journal stimmen sofort; dazu kommen eine saubere Monats-Druckansicht ohne Bedienelemente und ein editierbarer, gespeicherter Ausstellername. Rückmeldungen erscheinen als Badge, Fehler bleiben im offenen Dialog. Hell und dunkel im Web-Build belegt, 0 JS-Ausnahmen, 653 UI-Tests, 44 neue Texte.
+In Runde 186 bekommt das Steuerberater-Kassenbuch der Therapiepraxis den Monats-PDF-Export: Der neue Knopf „PDF (Monat)“ lädt die saubere Druckansicht als A4-PDF mit Aussteller, Kennzahlen und Tabelle herunter; im Browser mit echtem Klick belegt, hell und dunkel. Damit ist der letzte offene, im Browser prüfbare Punkt des Kassenbuchs geschlossen. Hell und dunkel im Web-Build belegt, 0 JS-Ausnahmen, 653 UI-Tests, 44 neue Texte.
 
 In Runde 183 sind die letzten Abweichungen bei Leerzuständen und Rückmeldungen angeglichen: Die Dashboard-Karten „Letzte Rechnungen“ und „Letzte Lagerbuchungen“ nutzen jetzt denselben Leerzustand mit Symbol, Titel und Hinweis wie die übrigen Module (der CTA in der Lagerkarte bleibt), und der Texteditor zeigt Erfolg und Fehler als grünes bzw. rotes Badge. Hell und dunkel im Web-Build mit echten Klicks und Tastendrücken belegt, 0 JS-Ausnahmen, 649 UI-Tests, Katalog 4000.
 
@@ -210,6 +210,7 @@ Der Desktop startet, die Taskleiste und das Startmenü funktionieren, und die Su
 ## Verlauf
 - 06:30 Runde 184: Steuerberater-Kassenbuch in der Therapiepraxis gebaut, geprüft und belegt
 - 09:30 Runde 185: Kassenbuch-Bearbeiten/Löschen, Druckansicht und Aussteller gebaut, geprüft und belegt
+- 11:10 Runde 186: Monats-PDF-Export fürs Kassenbuch gebaut, heruntergeladen, geprüft und belegt
 - 05:10 Runde 183: Dashboard-Leerzustände und Editor-Badges vereinheitlicht, geprüft und belegt
 - 04:55 Runde 182: Projekte-Kopfzeile, gemeinsame Leerzustände und Speicher-Badges umgesetzt und geprüft; Belege hell/dunkel werden abgelegt
 - 10:00 Runde 180: Lager-Modul mit Beständen, Suche, Leerzuständen und Inline-Fehler bei zu wenig Bestand; Startmenü-Wege mit Tab/Enter/Space im Browser belegt (hell/dunkel), Doku und Tests nachgezogen

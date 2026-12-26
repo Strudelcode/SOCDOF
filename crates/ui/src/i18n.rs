@@ -3792,6 +3792,8 @@ pub const UI_KEYS: &[&str] = &[
     "therapie_ledger_error_amount",
     "therapie_ledger_error_save",
     "therapie_ledger_print",
+    "therapie_ledger_pdf",
+    "therapie_ledger_pdf_saved",
     "therapie_ledger_issuer_button",
     "therapie_ledger_issuer_title",
     "therapie_ledger_issuer_field",

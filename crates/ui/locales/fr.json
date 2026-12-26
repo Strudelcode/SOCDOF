@@ -4064,5 +4064,7 @@
   "therapie_ledger_print_period": "Période",
   "therapie_ledger_print_empty": "Aucune écriture ce mois-ci.",
   "therapie_ledger_print_footer": "Créé avec SOCDOF",
-  "therapie_ledger_print_hint": "Appuyez sur Échap pour revenir au livre de caisse."
+  "therapie_ledger_print_hint": "Appuyez sur Échap pour revenir au livre de caisse.",
+  "therapie_ledger_pdf": "PDF (mois)",
+  "therapie_ledger_pdf_saved": "PDF enregistré"
 }

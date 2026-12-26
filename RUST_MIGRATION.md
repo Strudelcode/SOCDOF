@@ -6703,4 +6703,16 @@ Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fe
 
 **Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (655), Core-Ledger-Tests (5), `trunk build --release`, `node freebuff-status/render.mjs`.
 
-**Grenzen/Nächster Schritt.** Die Druckansicht ist eine Bildschirmvorschau; ein PDF-Export und eine native Sichtprüfung am echten Fenster bleiben offen.
+**Grenzen/Nächster Schritt.** Die Druckansicht war zunächst eine Bildschirmvorschau; der PDF-Export folgte in Runde 186, die native Sichtprüfung am echten Fenster bleibt offen.
+
+## Runde 186 — Steuerberater-Kassenbuch: Monats-PDF-Export (2026-12-26)
+
+**Feature.** Der letzte offene, in der Cloud prüfbare Punkt des Kassenbuchs ist geschlossen: Die saubere Monats-Druckansicht lässt sich jetzt als DIN-A4-PDF herunterladen. Neuer Knopf **PDF (Monat)** in der Aktionsleiste; Dateiname wie beim CSV-Export `Kassenbuch_<Aussteller>_<Jahr>_<Monat>_<Monatsname>.pdf`, im Browser als Blob-Download mit MIME `application/pdf`, nativ über den Speichern-Dialog.
+
+**Aufbau.** Neues Modul `crates/ui/src/tax_ledger_print.rs` nutzt den bestehenden Core-PDF-Schreiber (`socdof_core::pdf::writer::Document`) wie der Termin-Druck: A4, Titel, Aussteller, Zeitraum, Kennzahlen (Übertrag, Einnahmen, Ausgaben, Endbestand, Kasse, Bank), Tabelle mit Datum/Beschreibung/Konto/Einnahme/Ausgabe, Seitenumbruch mit wiederholter Kopfzeile und Fußzeile „Erstellt mit SOCDOF“. Keine Bedienelemente, nur die Wiedergabe der Druckansicht; alle Texte kommen aus dem Katalog (de/en/fr/es), lange Beschreibungen werden mit Ellipse gekürzt. Leerer Monat zeigt den Leertext. Erfolgsbadge **PDF gespeichert**, Fehler wie bei den übrigen Exporten.
+
+**Tests/Texte/Belege.** Neuer UI-Test `tax_ledger_pdf_contains_the_clean_monthly_sheet` (PDF-Kopf, Titel, Aussteller, Zeitraum, Buchung, Betrag, Fußzeile, keine Bedienelemente, leerer Monat), 656 UI-Tests gesamt; 2 neue Texte `therapie_ledger_pdf` / `therapie_ledger_pdf_saved`, Katalog 4068. Browser-Belege `r186-*` hell/dunkel und `r186-browser-proof.md`; heruntergeladene Datei `docs/artifacts/gui-parity/r186-therapy-ledger-month.pdf` (2.597 Bytes) mit echtem Klick geladen und geprüft. 0 JS-Ausnahmen.
+
+**Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (656), Therapie-Tests (25), `trunk build --release`, `node freebuff-status/render.mjs`.
+
+**Grenzen/Nächster Schritt.** Die native Sichtprüfung am echten Fenster bleibt offen. Die übrigen Modul-Lücken sind bewusste Abweichungen (kein Bondrucker/NFC, kein Drittanbieter-Sync, keine TSE-Hardware) und nicht in der Cloud prüfbar.
