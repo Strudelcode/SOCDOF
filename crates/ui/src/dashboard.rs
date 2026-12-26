@@ -1271,37 +1271,6 @@ fn launch_card(
 }
 
 /// Draws the compact empty state of a list card.
-fn card_empty(ui: &mut egui::Ui, theme: &Theme, icon: Icon, title: &str, hint: &str) {
-    ui.vertical_centered(|ui| {
-        ui.add_space(12.0);
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
-        icon.draw(
-            ui.painter(),
-            Rect::from_center_size(rect.center(), Vec2::splat(24.0)),
-            with_alpha(theme.palette.text_muted, 130),
-            1.6,
-        );
-        ui.add_space(6.0);
-        ui.add(
-            egui::Label::new(
-                RichText::new(title)
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            )
-            .truncate(true),
-        );
-        ui.add(
-            egui::Label::new(
-                RichText::new(hint)
-                    .size(11.0)
-                    .color(with_alpha(theme.palette.text_muted, 180)),
-            )
-            .truncate(true),
-        );
-        ui.add_space(8.0);
-    });
-}
-
 /// Recent invoices card of the reference dual grid.
 fn invoices_card(
     ui: &mut egui::Ui,
@@ -1331,10 +1300,10 @@ fn invoices_card(
         let list_top = ui.cursor().top();
         let rows: Vec<&InvoiceOverview> = data.recent(4).collect();
         if rows.is_empty() {
-            card_empty(
+            // Same empty state as the other modules: glyph, title and hint from the shared helper.
+            empty_state(
                 ui,
                 theme,
-                Icon::Receipt,
                 texts.get("dashboard_no_invoices"),
                 texts.get("dashboard_no_invoices_hint"),
             );
@@ -1471,10 +1440,9 @@ fn stock_moves_card(
         let list_top = ui.cursor().top();
         let rows: Vec<&StockMoveRow> = data.moves(4).collect();
         if rows.is_empty() {
-            card_empty(
+            empty_state(
                 ui,
                 theme,
-                Icon::Layers,
                 texts.get("dashboard_empty_moves"),
                 texts.get("dashboard_empty_moves_hint"),
             );
@@ -2405,6 +2373,10 @@ mod tests {
         assert!(
             painted.contains("Erste Buchung anlegen"),
             "empty state call to action missing"
+        );
+        assert!(
+            painted.contains('∅'),
+            "the moves card uses the shared empty state glyph"
         );
     }
 

@@ -1197,3 +1197,12 @@
 - [x] Browser-Belege hell/dunkel `r182-*` und `docs/artifacts/gui-parity/r182-browser-proof.md`; 0 JS-Ausnahmen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (648), `trunk build --release`, `node freebuff-status/render.mjs`
 - [ ] Sichtprüfung am echten nativen Fenster (hell/dunkel) bleibt offen
+
+## Runde 183 — Dashboard-Leerzustände und Editor-Badges vereinheitlicht (2026-12-25)
+
+- [x] Dashboard: eigener Helfer `card_empty` entfernt; „Letzte Rechnungen“ und „Letzte Lagerbuchungen“ nutzen `components::empty_state` (Symbol, Titel, Hinweis), CTA „Erste Buchung anlegen“ bleibt erhalten; Test `stock_moves_card_shows_its_empty_state` prüft zusätzlich das gemeinsame Symbol
+- [x] Texteditor: letzter Modul-Ausreißer bei den Rückmeldungen; Erfolg und Fehler erscheinen als gemeinsames `badge` (Tone::Success/Danger) wie in allen übrigen Modulen; Test `saved_message_is_a_success_badge_and_errors_use_a_danger_badge`
+- [x] Keine neuen i18n-Keys (Katalog bleibt 4000); 1 neuer UI-Test, 649 UI-Tests gesamt
+- [x] Browser-Belege hell/dunkel `r183-*` und `docs/artifacts/gui-parity/r183-browser-proof.md`; 0 JS-Ausnahmen
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (649), `trunk build --release`, `node freebuff-status/render.mjs`
+- [ ] Sichtprüfung am echten nativen Fenster (hell/dunkel) bleibt offen

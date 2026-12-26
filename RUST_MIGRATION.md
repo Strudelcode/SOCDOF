@@ -6668,3 +6668,13 @@ Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fe
 **Tests/Texte/Belege.** 2 neue UI-Tests (648 gesamt), Katalog 4000. Browser-Belege `r182-*` hell/dunkel und `docs/artifacts/gui-parity/r182-browser-proof.md`, 0 JS-Ausnahmen.
 
 **Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (648), `trunk build --release`, `node freebuff-status/render.mjs`.
+
+## Runde 183 — Dashboard-Leerzustände und Editor-Badges vereinheitlicht (2026-12-25)
+
+**Dashboard.** `crates/ui/src/dashboard.rs` verliert den eigenen Helfer `card_empty` mit Icon und gedämpftem Text. Die Karten „Letzte Rechnungen“ und „Letzte Lagerbuchungen“ rufen jetzt `components::empty_state` (Symbol `∅`, Titel, Hinweis) wie alle anderen Module; der Knopf „Erste Buchung anlegen“ bleibt unter dem Leerzustand erhalten. Der Test `stock_moves_card_shows_its_empty_state` prüft zusätzlich das gemeinsame Symbol.
+
+**Texteditor.** `crates/ui/src/editor.rs` war der letzte Modul-Ausreißer mit loser farbiger Textzeile statt Badge. `messages` zeichnet Status als `badge` (Tone::Success) und Fehler als `badge` (Tone::Danger) wie Kontakte, Rechnungen, Produkte und die übrigen Module. Neuer Test `saved_message_is_a_success_badge_and_errors_use_a_danger_badge`.
+
+**Tests/Texte/Belege.** 1 neuer UI-Test (649 gesamt); keine neuen i18n-Keys (Katalog 4000). Browser-Belege `r183-*` hell/dunkel und `docs/artifacts/gui-parity/r183-browser-proof.md`, 0 JS-Ausnahmen.
+
+**Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (649), `trunk build --release`, `node freebuff-status/render.mjs`.

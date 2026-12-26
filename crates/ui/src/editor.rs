@@ -469,19 +469,12 @@ fn apply_formatting(state: &mut EditorState, formatting: Formatting) {
 }
 
 fn messages(ui: &mut egui::Ui, theme: &Theme, texts: &UiTexts, state: &EditorState) {
-    if let Some(key) = state.error {
-        ui.label(
-            RichText::new(texts.get(key))
-                .size(FONT_SMALL)
-                .color(theme.palette.danger),
-        );
-    }
+    // Same feedback as the other modules: success badge after saving, danger badge on errors.
     if let Some(key) = state.status {
-        ui.label(
-            RichText::new(texts.get(key))
-                .size(FONT_SMALL)
-                .color(theme.palette.success),
-        );
+        badge(ui, theme, texts.get(key), Tone::Success);
+    }
+    if let Some(key) = state.error {
+        badge(ui, theme, texts.get(key), Tone::Danger);
     }
 }
 
@@ -1424,6 +1417,50 @@ mod tests {
             }
             assert!(output.expect("frame").shapes.len() > 20);
         }
+    }
+
+    #[test]
+    fn saved_message_is_a_success_badge_and_errors_use_a_danger_badge() {
+        let store = Store::open_in_memory().expect("store");
+        seed_documents(&store, &texts()).expect("seed");
+        let mut state = state(&store);
+        state.status = Some("editor_status_saved");
+        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
+        let texts = texts();
+        let mut focus = FocusState::default();
+        let render = |state: &mut EditorState, focus: &mut FocusState| {
+            let ctx = crate::theme::headless_context();
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(1180.0, 1500.0),
+                )),
+                time: Some(1.0),
+                ..Default::default()
+            };
+            ctx.run(input, |ctx| {
+                editor(ctx, &theme, &texts, focus, state, &store, SAMPLE_NOW_MS);
+            })
+        };
+        let output = render(&mut state, &mut focus);
+        let painted = crate::snapshot::signature(&output).join("\n");
+        let success_fill = crate::tokens::with_alpha(Tone::Success.color(&theme), 14);
+        assert!(painted.contains(texts.get("editor_status_saved")));
+        assert!(
+            painted.contains(&format!("{success_fill:?}")),
+            "the saved message is painted as the shared success badge"
+        );
+
+        state.status = None;
+        state.error = Some("editor_error_name");
+        let output = render(&mut state, &mut focus);
+        let painted = crate::snapshot::signature(&output).join("\n");
+        let danger_fill = crate::tokens::with_alpha(Tone::Danger.color(&theme), 14);
+        assert!(painted.contains(texts.get("editor_error_name")));
+        assert!(
+            painted.contains(&format!("{danger_fill:?}")),
+            "errors use the shared danger badge"
+        );
     }
 
     #[test]

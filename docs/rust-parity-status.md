@@ -20,6 +20,14 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 183 (2026-12-25).** Konsistenz-Weg fortgesetzt: **Dashboard** nutzt in den Karten
+> „Letzte Rechnungen“ und „Letzte Lagerbuchungen“ jetzt den gemeinsamen Leerzustand
+> `components::empty_state` mit Symbol, Titel und Hinweis (der eigene `card_empty`-Helfer ist weg,
+> der CTA bleibt). Der **Texteditor** ist der letzte Modul-Ausreißer bei den Rückmeldungen und
+> zeigt Erfolg und Fehler als gemeinsames Badge (Success/Danger) wie alle anderen Module. Keine
+> neuen Texte (Katalog 4000), 1 neuer UI-Test (649 gesamt), Belege `r183-dashboard-empty-*` und
+> `r183-editor-saved-*` hell/dunkel sowie `r183-browser-proof.md`, 0 JS-Ausnahmen.
+
 > **Runde 182 (2026-12-25).** Kopfzeilen und Rückmeldungen zwischen den Modulen angeglichen:
 > **Projekte** trägt jetzt wie die Vorlage den Chip „Portfolio & Abrechnung“ und die Aktionen
 > „Neues Projekt“ (immer) sowie „Aufgabe hinzufügen“ (Kanban, sobald Projekte existieren) in der
@@ -458,7 +466,7 @@ der Filter ist ein Substring der Szenen-ID.
 - 14 Einstellungs-Sektionen, 20 Launcher-Module (vollständig, `table` ist neu)
 - 4.000 i18n-Keys je Sprache (de/en/fr/es), `catalogue-keys.json` generiert
 - `cargo test -p socdof-core --lib`: 446 Tests, 0 Fehler
-- `cargo test -p socdof-ui --lib`: 648 Tests, 0 Fehler (Runde 182); `cargo test -p socdof-ui --test visual`: 2/2;
+- `cargo test -p socdof-ui --lib`: 649 Tests, 0 Fehler (Runde 183); `cargo test -p socdof-ui --test visual`: 2/2;
   `--test taskbar_menu`: 6/6
 - Telefon-Sweep: 1.464 Fälle (360/390/412/432 px × Light/Dark) ohne Überlauf
 - `cargo fmt --check` und `cargo clippy --all-targets -D warnings` sauber (2026-11-28)
