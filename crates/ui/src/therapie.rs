@@ -39,7 +39,7 @@ use crate::i18n::UiTexts;
 use crate::invoice_actions::{self, DialogData, InvoiceActions};
 use crate::reports::{format_date, CURRENCY};
 use crate::theme::Theme;
-use crate::tokens::{FONT_SMALL, FONT_TITLE};
+use crate::tokens::{DIALOG_WIDTH_CONFIRM, DIALOG_WIDTH_FORM, FONT_SMALL, FONT_TITLE};
 
 /// Fixed timestamp of the sample practice, shared with the other module fixtures.
 pub const SAMPLE_NOW_MS: i64 = crate::contacts::SAMPLE_NOW_MS;
@@ -731,6 +731,22 @@ impl TherapieState {
         self.ledger.entry_open = true;
         self.error = None;
         self.status = None;
+    }
+
+    /// Opens an empty manual booking dialog for the current month and day.
+    fn start_new_ledger_entry(&mut self, now: i64) {
+        if self.ledger.entry_date.trim().is_empty() {
+            self.ledger.entry_date = socdof_core::date::format_iso8601(now)
+                .split('T')
+                .next()
+                .unwrap_or("2026-01-01")
+                .to_string();
+        }
+        self.ledger.editing_entry = None;
+        self.ledger.entry_description.clear();
+        self.ledger.entry_amount.clear();
+        self.ledger.entry_open = true;
+        self.error = None;
     }
 
     /// Deletes a confirmed manual journal booking and reloads the ledger.
@@ -1528,6 +1544,7 @@ fn tabs(
     let current = state.view;
     let mut switch = None;
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
         for (view, key) in [
             (TherapieView::Overview, "therapie_tab_overview"),
             (TherapieView::List, "therapie_tab_clients"),
@@ -2189,18 +2206,7 @@ fn ledger_view(
         state.ledger.carryover_open = true;
     }
     if open_entry {
-        if state.ledger.entry_date.trim().is_empty() {
-            state.ledger.entry_date = socdof_core::date::format_iso8601(now)
-                .split('T')
-                .next()
-                .unwrap_or("2026-01-01")
-                .to_string();
-        }
-        state.ledger.editing_entry = None;
-        state.ledger.entry_description.clear();
-        state.ledger.entry_amount.clear();
-        state.ledger.entry_open = true;
-        state.error = None;
+        state.start_new_ledger_entry(now);
     }
     if open_issuer {
         state.ledger.issuer_input = state.ledger.owner.clone();
@@ -2309,19 +2315,30 @@ fn ledger_view(
                 .collect();
             if rows.is_empty() {
                 if state.ledger.query.trim().is_empty() && state.ledger.method_filter == 0 {
-                    empty_state(
+                    if crate::components::empty_state_action(
                         ui,
                         theme,
+                        focus,
                         texts.get("therapie_ledger_empty"),
                         texts.get("therapie_ledger_empty_hint"),
-                    );
-                } else {
-                    empty_state(
-                        ui,
-                        theme,
-                        texts.get("therapie_ledger_no_match"),
-                        texts.get("therapie_ledger_empty_hint"),
-                    );
+                        texts.get("therapie_ledger_new_entry"),
+                    )
+                    .activated
+                    {
+                        state.start_new_ledger_entry(now);
+                    }
+                } else if crate::components::empty_state_action(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("therapie_ledger_no_match"),
+                    texts.get("therapie_ledger_empty_hint"),
+                    texts.get("empty_reset_filter"),
+                )
+                .activated
+                {
+                    state.ledger.query.clear();
+                    state.ledger.method_filter = 0;
                 }
             } else {
                 egui::Grid::new("socdof-therapy-tax-ledger")
@@ -2425,13 +2442,17 @@ fn ledger_view(
                 state.status = None;
             }
         }
-    } else {
-        empty_state(
-            ui,
-            theme,
-            texts.get("therapie_ledger_empty"),
-            texts.get("therapie_ledger_empty_hint"),
-        );
+    } else if crate::components::empty_state_action(
+        ui,
+        theme,
+        focus,
+        texts.get("therapie_ledger_empty"),
+        texts.get("therapie_ledger_empty_hint"),
+        texts.get("therapie_ledger_new_entry"),
+    )
+    .activated
+    {
+        state.start_new_ledger_entry(now);
     }
 
     // Opening balance dialog.
@@ -2443,7 +2464,7 @@ fn ledger_view(
             theme,
             &mut carryover_open,
             texts.get("therapie_ledger_opening_title"),
-            440.0,
+            DIALOG_WIDTH_CONFIRM,
             |ui| {
                 text_field(
                     ui,
@@ -2515,107 +2536,114 @@ fn ledger_view(
         texts.get("therapie_ledger_entry_title")
     };
     {
-        modal_foreground(ui.ctx(), theme, &mut entry_open, entry_title, 460.0, |ui| {
-            text_field(
-                ui,
-                theme,
-                focus,
-                &mut state.ledger.entry_date,
-                texts.get("therapie_ledger_date"),
-                "YYYY-MM-DD",
-                None,
-            );
-            text_field(
-                ui,
-                theme,
-                focus,
-                &mut state.ledger.entry_description,
-                texts.get("therapie_ledger_description"),
-                texts.get("therapie_ledger_description"),
-                None,
-            );
-            text_field(
-                ui,
-                theme,
-                focus,
-                &mut state.ledger.entry_amount,
-                texts.get("therapie_ledger_amount"),
-                "0.00",
-                None,
-            );
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new(texts.get("therapie_ledger_kind"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            );
-            ui.horizontal_wrapped(|ui| {
-                for (income, key) in [
-                    (true, "therapie_ledger_kind_income"),
-                    (false, "therapie_ledger_kind_expense"),
-                ] {
-                    let variant = if state.ledger.entry_income == income {
-                        ButtonVariant::Primary
-                    } else {
-                        ButtonVariant::Ghost
-                    };
-                    if button(ui, theme, focus, texts.get(key), variant).activated {
-                        state.ledger.entry_income = income;
-                    }
-                }
-            });
-            ui.label(
-                RichText::new(texts.get("therapie_ledger_channel"))
-                    .size(FONT_SMALL)
-                    .color(theme.palette.text_muted),
-            );
-            ui.horizontal_wrapped(|ui| {
-                for (cash, key) in [
-                    (true, "therapie_ledger_channel_cash"),
-                    (false, "therapie_ledger_channel_bank"),
-                ] {
-                    let variant = if state.ledger.entry_cash == cash {
-                        ButtonVariant::Primary
-                    } else {
-                        ButtonVariant::Ghost
-                    };
-                    if button(ui, theme, focus, texts.get(key), variant).activated {
-                        state.ledger.entry_cash = cash;
-                    }
-                }
-            });
-            if let Some(key) = state.error {
+        modal_foreground(
+            ui.ctx(),
+            theme,
+            &mut entry_open,
+            entry_title,
+            DIALOG_WIDTH_FORM,
+            |ui| {
+                text_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.ledger.entry_date,
+                    texts.get("therapie_ledger_date"),
+                    "YYYY-MM-DD",
+                    None,
+                );
+                text_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.ledger.entry_description,
+                    texts.get("therapie_ledger_description"),
+                    texts.get("therapie_ledger_description"),
+                    None,
+                );
+                text_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.ledger.entry_amount,
+                    texts.get("therapie_ledger_amount"),
+                    "0.00",
+                    None,
+                );
                 ui.add_space(6.0);
-                badge(ui, theme, texts.get(key), Tone::Danger);
-            }
-            ui.add_space(10.0);
-            let mut close = false;
-            ui.horizontal(|ui| {
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("therapie_save"),
-                    ButtonVariant::Primary,
-                )
-                .activated
-                {
-                    save_entry = true;
+                ui.label(
+                    RichText::new(texts.get("therapie_ledger_kind"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    for (income, key) in [
+                        (true, "therapie_ledger_kind_income"),
+                        (false, "therapie_ledger_kind_expense"),
+                    ] {
+                        let variant = if state.ledger.entry_income == income {
+                            ButtonVariant::Primary
+                        } else {
+                            ButtonVariant::Ghost
+                        };
+                        if button(ui, theme, focus, texts.get(key), variant).activated {
+                            state.ledger.entry_income = income;
+                        }
+                    }
+                });
+                ui.label(
+                    RichText::new(texts.get("therapie_ledger_channel"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    for (cash, key) in [
+                        (true, "therapie_ledger_channel_cash"),
+                        (false, "therapie_ledger_channel_bank"),
+                    ] {
+                        let variant = if state.ledger.entry_cash == cash {
+                            ButtonVariant::Primary
+                        } else {
+                            ButtonVariant::Ghost
+                        };
+                        if button(ui, theme, focus, texts.get(key), variant).activated {
+                            state.ledger.entry_cash = cash;
+                        }
+                    }
+                });
+                if let Some(key) = state.error {
+                    ui.add_space(6.0);
+                    badge(ui, theme, texts.get(key), Tone::Danger);
                 }
-                if button(
-                    ui,
-                    theme,
-                    focus,
-                    texts.get("therapie_cancel"),
-                    ButtonVariant::Ghost,
-                )
-                .activated
-                {
-                    close = true;
-                }
-            });
-            close
-        });
+                ui.add_space(10.0);
+                let mut close = false;
+                ui.horizontal(|ui| {
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("therapie_save"),
+                        ButtonVariant::Primary,
+                    )
+                    .activated
+                    {
+                        save_entry = true;
+                    }
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("therapie_cancel"),
+                        ButtonVariant::Ghost,
+                    )
+                    .activated
+                    {
+                        close = true;
+                    }
+                });
+                close
+            },
+        );
     }
     if save_entry {
         match state.save_ledger_entry(store, now) {
@@ -2642,7 +2670,7 @@ fn ledger_view(
             theme,
             &mut delete_open,
             texts.get("therapie_ledger_delete_title"),
-            420.0,
+            DIALOG_WIDTH_CONFIRM,
             |ui| {
                 ui.label(texts.get("therapie_ledger_delete_body"));
                 ui.add_space(10.0);
@@ -2695,7 +2723,7 @@ fn ledger_view(
             theme,
             &mut issuer_open,
             texts.get("therapie_ledger_issuer_title"),
-            420.0,
+            DIALOG_WIDTH_CONFIRM,
             |ui| {
                 text_field(
                     ui,

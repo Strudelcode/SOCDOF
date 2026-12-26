@@ -1239,3 +1239,16 @@
 - [x] Browser-Belege hell/dunkel `r186-*`, heruntergeladene PDF als Beleg, `r186-browser-proof.md`, 0 JS-Ausnahmen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy, `cargo test -p socdof-ui --lib` (656), `trunk build --release`, `node freebuff-status/render.mjs`
 - [ ] Offen: native Sichtprüfung am echten Fenster
+
+## Runde 187 — Optik- und Bedienrunde quer durch die App (2026-12-26)
+
+- [x] Gemeinsame Tab-Leiste aus dem Design-System: aktiver Tab `Primary`, inaktive `Ghost`, 40 px hoch, Radius 12, 4 px Abstand, umgebrochen; angewendet in `components::tabs`, Therapie, Schnellabrechnung, Tabellen, POS, App Store und Flotte; Termine-Leiste mit gleichem Abstand
+- [x] Einstellungen-Tabs auf 40 px Höhe, Radius 12 und 4 px Abstand gebracht; Hover- und Fokusfüllung laufen über die gemeinsamen Übergangszeiten
+- [x] Dialogbreiten als Tokens: Bestätigung 420 px, Formular 560 px, breit 720 px; in Therapie, Kontakte und Schnellabrechnung angewendet
+- [x] Neuer gemeinsamer Baustein `components::empty_state_action` (Satz, Hinweis, Aktion; stabile ID je Aktion gegen Doppelklick); Aktionen in Therapie-Kassenbuch, Schnellabrechnung, Produkte, App Store (Apps und Pakete), Kontakte, Termine und Dashboard (führt zu Kontakte)
+- [x] Flotten-Tabs und Textaktionen nutzen jetzt Fokus per Tastatur und weiche Hover-Übergänge
+- [x] 1 neuer Text `empty_reset_filter` in de/en/fr/es, Katalog 4069; 1 neuer UI-Test `empty_state_action_draws_a_full_height_button`, 657 UI-Tests
+- [x] Browser-Belege hell/dunkel `r187-*` und `docs/artifacts/gui-parity/r187-browser-proof.md`; Klickpfad App Store → Therapie → Kontakte → Dashboard; 0 JS-Ausnahmen
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/App/CLI und Web wasm, `cargo test -p socdof-ui --lib` (657), `trunk build --release`, `node freebuff-status/render.mjs`
+- [ ] Offen (Runde 188): native Sichtprüfung am echten Fenster; restliche Spezial-Controls in Widgets, Restaurant und Textwerk nutzen noch eigene Hover-/Fokusspuren; weitere Leerzustände ohne Aktion (z. B. Einkauf, Rechnungen, Berichte) auf den neuen Aktions-Baustein heben
+- [ ] Offen (Altbestand, nicht im Gate): `cargo test -p socdof-ui --test visual` hat veraltete Golden-Snapshots aus Vorrunden (1 von 2 Tests grün, viele Szenen-Goldens passen nicht mehr zur App); mit `UPDATE_SNAPSHOTS=1` in einer eigenen Runde neu aufnehmen

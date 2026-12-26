@@ -1496,6 +1496,7 @@ fn calendar_view(
     #[cfg(feature = "dialogs")]
     let mut export_ics = false;
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
         for view in [
             AppointmentsView::Month,
             AppointmentsView::WorkWeek,
@@ -2184,19 +2185,32 @@ fn agenda(
                 || state.invoices_only
                 || state.categories.iter().any(|enabled| !enabled);
             if searching {
-                empty_state(
+                if crate::components::empty_state_action(
                     ui,
                     theme,
+                    focus,
                     texts.get("appointments_no_results"),
                     texts.get("appointments_no_results_hint"),
-                );
-            } else {
-                empty_state(
-                    ui,
-                    theme,
-                    texts.get("appointments_empty_title"),
-                    texts.get("appointments_empty_hint"),
-                );
+                    texts.get("empty_reset_filter"),
+                )
+                .activated
+                {
+                    state.query.clear();
+                    state.status_filter = None;
+                    state.invoices_only = false;
+                    state.categories = [true; 6];
+                }
+            } else if crate::components::empty_state_action(
+                ui,
+                theme,
+                focus,
+                texts.get("appointments_empty_title"),
+                texts.get("appointments_empty_hint"),
+                texts.get("appointments_new"),
+            )
+            .activated
+            {
+                state.start_new();
             }
             return;
         }

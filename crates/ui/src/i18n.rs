@@ -1252,6 +1252,7 @@ pub const UI_KEYS: &[&str] = &[
     "editor_title",
     "editor_unsaved",
     "editor_words",
+    "empty_reset_filter",
     "empty_hint",
     "empty_title",
     "error_invalid_email",

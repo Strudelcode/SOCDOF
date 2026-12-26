@@ -544,6 +544,7 @@ fn tabs(
     state: &mut TableState,
 ) {
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
         for tab in TableTab::ALL {
             let variant = if tab == state.tab {
                 ButtonVariant::Primary

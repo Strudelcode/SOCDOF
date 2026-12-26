@@ -549,7 +549,7 @@ pub fn tabs(
         ui.spacing_mut().item_spacing.x = 4.0;
         for (index, label) in labels.iter().enumerate() {
             let variant = if index == *selected {
-                ButtonVariant::Secondary
+                ButtonVariant::Primary
             } else {
                 ButtonVariant::Ghost
             };
@@ -723,6 +723,50 @@ pub fn empty_state(ui: &mut Ui, theme: &Theme, title: &str, hint: &str) {
         );
         ui.add_space(12.0);
     });
+}
+
+/// Draws a centered empty state with one action button and returns its activation.
+///
+/// Use this when the tab has a clear way out: create the first entry, or reset the active filter.
+pub fn empty_state_action(
+    ui: &mut Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    title: &str,
+    hint: &str,
+    action: &str,
+) -> Activated {
+    let limit = ui.clip_rect().right() - ui.cursor().min.x - 2.0 * CARD_PADDING;
+    ui.set_max_width(ui.available_width().min(limit.max(160.0)));
+    // A reset action swaps the empty state to the create action at the same spot. Give both
+    // buttons distinct ids so the release of the reset click cannot trigger the new button.
+    let action_id = ui.make_persistent_id(("empty-state-action", title, action));
+    let mut hit = None;
+    ui.vertical_centered(|ui| {
+        ui.add_space(12.0);
+        ui.label(
+            RichText::new("∅")
+                .size(28.0)
+                .color(with_alpha(theme.palette.text_muted, 60)),
+        );
+        ui.label(RichText::new(title).strong());
+        ui.label(
+            RichText::new(hint)
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+        ui.add_space(8.0);
+        hit = Some(button_with_id(
+            ui,
+            theme,
+            focus,
+            action_id,
+            action,
+            ButtonVariant::Primary,
+        ));
+        ui.add_space(12.0);
+    });
+    hit.expect("empty state action button")
 }
 
 /// Sort state of a table, kept by the caller.
@@ -1335,6 +1379,40 @@ pub fn control_id(ui: &Ui, source: &str) -> Id {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_state_action_draws_a_full_height_button() {
+        let ctx = crate::theme::headless_context();
+        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
+        let mut focus = FocusState::default();
+        let mut painted = None;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 400.0),
+            )),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let hit = empty_state_action(
+                    ui,
+                    &theme,
+                    &mut focus,
+                    "Noch keine Einträge",
+                    "Lege den ersten Eintrag an.",
+                    "Neu",
+                );
+                painted = Some(hit.response.rect);
+            });
+        });
+        let rect = painted.expect("empty state button was drawn");
+        assert!(
+            (rect.height() - CONTROL_HEIGHT).abs() < 0.5,
+            "height {}",
+            rect.height()
+        );
+    }
 
     #[test]
     fn sort_state_toggles_direction_then_column() {

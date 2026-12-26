@@ -16,6 +16,12 @@ pub const RADIUS_DIALOG: f32 = 24.0;
 pub const RADIUS_CONTROL: f32 = 12.0;
 /// Height of a standard control.
 pub const CONTROL_HEIGHT: f32 = 40.0;
+/// Width of a confirmation or short prompt dialog.
+pub const DIALOG_WIDTH_CONFIRM: f32 = 420.0;
+/// Width of a standard form dialog.
+pub const DIALOG_WIDTH_FORM: f32 = 560.0;
+/// Width of a wide dialog, such as a batch list or a line editor.
+pub const DIALOG_WIDTH_WIDE: f32 = 720.0;
 /// Height of a text input and a select, measured on the reference's `px-3 py-2 text-xs` fields
 /// (8 + 16 + 8 points of padding and text, plus the hairline border).
 pub const FIELD_HEIGHT: f32 = 34.0;

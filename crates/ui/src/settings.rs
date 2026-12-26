@@ -47,9 +47,9 @@ use crate::i18n::{
 use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::tokens::{
-    preset_ids, with_alpha, AccentPreset, FONT_BODY, FONT_SMALL, SETTINGS_CARD_PADDING,
-    SETTINGS_COLUMN_GAP, SETTINGS_FIELD_STACK, SETTINGS_GROUP_GAP, SETTINGS_HEADER_GAP,
-    SETTINGS_HELP_GAP, SETTINGS_LABEL_GAP, SETTINGS_ROW_GAP,
+    preset_ids, with_alpha, AccentPreset, CONTROL_HEIGHT, FONT_BODY, FONT_SMALL, RADIUS_CONTROL,
+    SETTINGS_CARD_PADDING, SETTINGS_COLUMN_GAP, SETTINGS_FIELD_STACK, SETTINGS_GROUP_GAP,
+    SETTINGS_HEADER_GAP, SETTINGS_HELP_GAP, SETTINGS_LABEL_GAP, SETTINGS_ROW_GAP,
 };
 
 /// Fixed timestamp used by the deterministic gallery data.
@@ -2537,7 +2537,7 @@ fn settings_tabs(
 ) -> bool {
     let mut changed = false;
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.spacing_mut().item_spacing.x = 4.0;
         for (index, tab) in SettingsTab::ALL.iter().copied().enumerate() {
             let active = index == *selected;
             let label = texts.get(tab.label_key());
@@ -2556,31 +2556,37 @@ fn settings_tabs(
                 },
             );
             let width = (galley.size().x + 42.0).clamp(94.0, 148.0);
-            let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::click());
+            let (rect, response) =
+                ui.allocate_exact_size(Vec2::new(width, CONTROL_HEIGHT), Sense::click());
             let focused = focus.register(response.id);
             if response.clicked() {
                 focus.set_focus(Some(response.id));
             }
             let activated = response.clicked() || focus.activate(response.id);
-            let fill = if active {
+            let base_fill = if active {
                 theme.accent.light
-            } else if response.hovered() || focused {
-                theme.palette.surface_muted
             } else {
                 theme.palette.surface
             };
+            let hover_fill = if active {
+                theme.accent.light
+            } else {
+                theme.palette.surface_muted
+            };
+            let hover_t =
+                crate::motion::hover_t(ui.ctx(), response.id, response.hovered() || focused);
+            let fill = crate::motion::mix(base_fill, hover_fill, hover_t);
+            let base_stroke = if active {
+                theme.accent.border
+            } else {
+                theme.palette.border
+            };
+            let stroke = crate::motion::mix(base_stroke, theme.accent.border, hover_t);
             ui.painter().rect(
                 rect,
-                egui::Rounding::same(10.0),
+                egui::Rounding::same(RADIUS_CONTROL),
                 fill,
-                Stroke::new(
-                    if active { 1.0_f32 } else { 0.7_f32 },
-                    if active {
-                        theme.accent.border
-                    } else {
-                        theme.palette.border
-                    },
-                ),
+                Stroke::new(1.0_f32, stroke),
             );
             let color = if active {
                 theme.accent_text()
@@ -2615,7 +2621,7 @@ fn settings_tabs(
             if focused {
                 ui.painter().rect_stroke(
                     rect.expand(1.5),
-                    egui::Rounding::same(11.0),
+                    egui::Rounding::same(RADIUS_CONTROL + 1.0),
                     Stroke::new(1.5_f32, theme.accent.base),
                 );
             }

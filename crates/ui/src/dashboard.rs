@@ -1769,12 +1769,18 @@ pub fn dashboard_window(
         ui.add_space(SETTINGS_SECTION_GAP);
         if state.data.is_empty() {
             card_padded(ui, theme, SETTINGS_CARD_PADDING, |ui| {
-                empty_state(
+                if crate::components::empty_state_action(
                     ui,
                     theme,
+                    focus,
                     texts.get("dashboard_empty_title"),
                     texts.get("dashboard_empty_hint"),
-                );
+                    texts.get("dashboard_action_contact"),
+                )
+                .activated
+                {
+                    pending = Some(DashboardAction::NewContact);
+                }
             });
             ui.add_space(SETTINGS_SECTION_GAP);
         }

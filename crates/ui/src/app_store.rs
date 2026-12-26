@@ -18,7 +18,7 @@ use socdof_core::store::Store;
 
 use crate::chrome::{app_chrome, tint};
 use crate::components::{
-    badge, button, card, empty_state, icon_button, modal_scrim, search_field, ButtonVariant, Tone,
+    badge, button, card, icon_button, modal_scrim, search_field, ButtonVariant, Tone,
 };
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
@@ -436,12 +436,20 @@ pub fn app_store_window(
             .collect();
         if ids.is_empty() {
             card(ui, theme, |ui| {
-                empty_state(
+                if crate::components::empty_state_action(
                     ui,
                     theme,
+                    focus,
                     texts.get("app_store_empty_title"),
                     texts.get("app_store_empty_hint"),
-                );
+                    texts.get("empty_reset_filter"),
+                )
+                .activated
+                {
+                    state.query.clear();
+                    state.filter = AppStoreFilter::All;
+                    state.category = None;
+                }
             });
             return;
         }
@@ -1362,7 +1370,8 @@ fn tabs(
     focus: &mut FocusState,
     state: &mut AppStoreState,
 ) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
         for (tab, key, count) in [
             (AppStoreTab::Apps, "app_store_tab_apps", state.modules.len()),
             (
@@ -1375,7 +1384,7 @@ fn tabs(
             let variant = if state.tab == tab {
                 ButtonVariant::Primary
             } else {
-                ButtonVariant::Secondary
+                ButtonVariant::Ghost
             };
             if button(ui, theme, focus, &label, variant).activated {
                 state.tab = tab;
@@ -1396,12 +1405,18 @@ fn bundles_list(
     let bundles = state.filtered_bundles(texts);
     if bundles.is_empty() {
         card(ui, theme, |ui| {
-            empty_state(
+            if crate::components::empty_state_action(
                 ui,
                 theme,
+                focus,
                 texts.get("app_store_bundles_empty_title"),
                 texts.get("app_store_bundles_empty_hint"),
-            );
+                texts.get("empty_reset_filter"),
+            )
+            .activated
+            {
+                state.query.clear();
+            }
         });
         return;
     }

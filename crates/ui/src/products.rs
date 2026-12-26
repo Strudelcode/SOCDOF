@@ -1677,14 +1677,30 @@ fn list_view(
                 } else {
                     "products_no_results_hint"
                 };
-                empty_state(ui, theme, texts.get("products_no_results"), texts.get(hint));
-            } else {
-                empty_state(
+                if crate::components::empty_state_action(
                     ui,
                     theme,
-                    texts.get("products_empty_title"),
-                    texts.get("products_empty_hint"),
-                );
+                    focus,
+                    texts.get("products_no_results"),
+                    texts.get(hint),
+                    texts.get("empty_reset_filter"),
+                )
+                .activated
+                {
+                    state.query.clear();
+                    state.set_filter(ProductsFilter::All);
+                }
+            } else if crate::components::empty_state_action(
+                ui,
+                theme,
+                focus,
+                texts.get("products_empty_title"),
+                texts.get("products_empty_hint"),
+                texts.get("products_new"),
+            )
+            .activated
+            {
+                state.start_new();
             }
         });
         return;

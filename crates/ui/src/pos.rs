@@ -1356,6 +1356,7 @@ fn pos_tabs(
     state: &mut PosState,
 ) {
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
         for (view, key) in [
             (PosView::Register, "pos_tab_register"),
             (PosView::List, "pos_tab_receipts"),

@@ -465,7 +465,14 @@ fn control_id(_ui: &egui::Ui, name: &str) -> egui::Id {
 }
 
 /// Draws a small text action (link-like) that reports its click, under a caller-chosen id.
-fn text_action(ui: &mut egui::Ui, theme: &Theme, id: egui::Id, label: &str, tone: Tone) -> bool {
+fn text_action(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    id: egui::Id,
+    label: &str,
+    tone: Tone,
+) -> bool {
     let color = tone.color(theme);
     let galley = ui.painter().layout_no_wrap(
         label.to_string(),
@@ -473,18 +480,28 @@ fn text_action(ui: &mut egui::Ui, theme: &Theme, id: egui::Id, label: &str, tone
         color,
     );
     let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+    let focused = focus.register(id);
     let response = ui.interact(rect, id, egui::Sense::click());
-    if response.hovered() {
+    if response.clicked() {
+        focus.set_focus(Some(id));
+    }
+    let activated = response.clicked() || focus.activate(id);
+    let t = crate::motion::hover_t(ui.ctx(), id, response.hovered() || focused);
+    if t > 0.0 {
+        let hit = rect.expand(3.0);
         ui.painter().rect_filled(
-            rect.expand(3.0),
-            egui::Rounding::same(6.0),
-            theme.accent.light,
+            hit,
+            egui::Rounding::same(crate::tokens::RADIUS_CONTROL),
+            crate::motion::mix(egui::Color32::TRANSPARENT, theme.accent.light, t),
         );
     }
     ui.painter().galley(rect.min, galley, color);
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
+    if focused {
+        focus.ring(ui, theme, rect.expand(3.0));
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, label));
+    let _ = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    activated
 }
 
 /// Narrows a dialog to the panel so it cannot paint past the edge on a phone.
@@ -525,38 +542,22 @@ fn fleet_dialog(
         });
 }
 
-/// Draws an underlined tab label the way the reference tabs look, under a stable id.
-fn fleet_tab(ui: &mut egui::Ui, theme: &Theme, selected: bool, label: &str, name: &str) -> bool {
-    let color = if selected {
-        theme.accent_text()
+/// Draws one fleet tab with the shared tab button, under a stable id.
+fn fleet_tab(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    selected: bool,
+    label: &str,
+    name: &str,
+) -> bool {
+    let variant = if selected {
+        crate::components::ButtonVariant::Primary
     } else {
-        theme.palette.text_muted
+        crate::components::ButtonVariant::Ghost
     };
-    let galley = ui.painter().layout_no_wrap(
-        label.to_string(),
-        egui::FontId::proportional(FONT_SMALL),
-        color,
-    );
-    let size = galley.size() + egui::vec2(20.0, 12.0);
-    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-    let response = ui.interact(rect, control_id(ui, name), egui::Sense::click());
-    if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, egui::Rounding::same(8.0), theme.accent.light);
-    }
-    ui.painter()
-        .galley(rect.min + egui::vec2(10.0, 6.0), galley, color);
-    if selected {
-        let underline = egui::Rect::from_min_size(
-            egui::pos2(rect.left() + 4.0, rect.bottom() - 2.0),
-            egui::vec2(rect.width() - 8.0, 2.0),
-        );
-        ui.painter()
-            .rect_filled(underline, egui::Rounding::same(1.0), theme.accent.base);
-    }
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
+    crate::components::button_with_id(ui, theme, focus, control_id(ui, name), label, variant)
+        .activated
 }
 
 /// Paints the dark licence plate chip of the reference cards.
@@ -685,6 +686,7 @@ fn vehicle_card(
                 if text_action(
                     ui,
                     theme,
+                    focus,
                     control_id(ui, &format!("fleet-show-trips-{}", vehicle.id)),
                     texts.get("fleet_show_trips"),
                     Tone::Success,
@@ -983,8 +985,9 @@ pub fn fleet_window(
             ),
         ];
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
             for (view, label, name) in tabs {
-                if fleet_tab(ui, theme, state.view == view, &label, name) {
+                if fleet_tab(ui, theme, focus, state.view == view, &label, name) {
                     state.view = view;
                 }
             }

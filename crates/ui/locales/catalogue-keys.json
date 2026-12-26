@@ -1233,6 +1233,7 @@
   "editor_unsaved",
   "editor_words",
   "empty_hint",
+  "empty_reset_filter",
   "empty_title",
   "error_invalid_email",
   "error_required",

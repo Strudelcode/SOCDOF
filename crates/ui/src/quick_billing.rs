@@ -27,7 +27,9 @@ use crate::controls::{select, switch, text_field, PopupState};
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::theme::Theme;
-use crate::tokens::{CARD_PADDING, FONT_SMALL, FONT_TITLE};
+use crate::tokens::{
+    CARD_PADDING, DIALOG_WIDTH_CONFIRM, DIALOG_WIDTH_FORM, FONT_SMALL, FONT_TITLE,
+};
 
 /// Fixed timestamp of the sample dishes and receipts, shared with the other fixtures.
 pub const SAMPLE_NOW_MS: i64 = crate::dashboard::SAMPLE_NOW_MS;
@@ -1041,6 +1043,7 @@ fn tabs(
     state: &mut QuickBillingState,
 ) {
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
         for view in QuickBillingView::ALL {
             let variant = if view == state.view {
                 ButtonVariant::Primary
@@ -1220,12 +1223,29 @@ fn checkout(
         ui.add_space(6.0);
         let filtered: Vec<QuickDish> = state.filtered_dishes().into_iter().cloned().collect();
         if filtered.is_empty() {
-            empty_state(
+            let reset_filter = !state.dishes.is_empty();
+            let action = if reset_filter {
+                texts.get("empty_reset_filter")
+            } else {
+                texts.get("quick_billing_menu_new")
+            };
+            if crate::components::empty_state_action(
                 ui,
                 theme,
+                focus,
                 texts.get("quick_billing_menu_no_dishes"),
                 texts.get("quick_billing_menu_no_dishes_hint"),
-            );
+                action,
+            )
+            .activated
+            {
+                if reset_filter {
+                    state.query.clear();
+                    state.category = None;
+                } else {
+                    state.start_new_dish();
+                }
+            }
             return;
         }
         let tile = if ui.available_width() < FORM_STACK_WIDTH {
@@ -1468,12 +1488,18 @@ fn menu(
     let dishes = state.dishes.clone();
     card(ui, theme, |ui| {
         if dishes.is_empty() {
-            empty_state(
+            if crate::components::empty_state_action(
                 ui,
                 theme,
+                focus,
                 texts.get("quick_billing_menu_no_dishes"),
                 texts.get("quick_billing_menu_no_dishes_hint"),
-            );
+                texts.get("quick_billing_menu_new"),
+            )
+            .activated
+            {
+                state.start_new_dish();
+            }
             return;
         }
         for dish in &dishes {
@@ -2094,7 +2120,7 @@ fn payment_sheet(
     let mut complete = false;
     let mut cancel = false;
     let mut method = state.payment;
-    let still_open = modal_foreground(ctx, theme, &mut open, title, 520.0, |ui| {
+    let still_open = modal_foreground(ctx, theme, &mut open, title, DIALOG_WIDTH_FORM, |ui| {
         fit_dialog(ui);
         ui.label(
             RichText::new(format!(
@@ -2597,8 +2623,13 @@ fn dish_form_dialog(
         let mut confirm_open = true;
         let mut confirmed = false;
         let mut cancel_confirm = false;
-        let still_confirm =
-            modal_foreground(ctx, theme, &mut confirm_open, confirm_title, 440.0, |ui| {
+        let still_confirm = modal_foreground(
+            ctx,
+            theme,
+            &mut confirm_open,
+            confirm_title,
+            DIALOG_WIDTH_CONFIRM,
+            |ui| {
                 fit_dialog(ui);
                 ui.label(texts.get("quick_billing_menu_delete_body"));
                 ui.add_space(10.0);
@@ -2627,7 +2658,8 @@ fn dish_form_dialog(
                     }
                 });
                 confirmed || cancel_confirm
-            });
+            },
+        );
         if confirmed {
             crate::motion::mark_dialog_confirm(ctx, confirm_title);
         }
@@ -2832,8 +2864,13 @@ fn receipt_dialog(
         let mut confirmed = false;
         let mut cancel_confirm = false;
         let next = state.next_storno(now);
-        let still_confirm =
-            modal_foreground(ctx, theme, &mut confirm_open, storno_title, 440.0, |ui| {
+        let still_confirm = modal_foreground(
+            ctx,
+            theme,
+            &mut confirm_open,
+            storno_title,
+            DIALOG_WIDTH_CONFIRM,
+            |ui| {
                 fit_dialog(ui);
                 ui.label(texts.get("quick_billing_receipt_storno_body"));
                 ui.add_space(6.0);
@@ -2872,7 +2909,8 @@ fn receipt_dialog(
                     }
                 });
                 confirmed || cancel_confirm
-            });
+            },
+        );
         if confirmed {
             crate::motion::mark_dialog_confirm(ctx, storno_title);
         }

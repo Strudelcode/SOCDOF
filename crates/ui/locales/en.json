@@ -1232,6 +1232,7 @@
   "editor_title": "Text editor",
   "editor_unsaved": "Unsaved changes",
   "editor_words": "words",
+  "empty_reset_filter": "Reset filter",
   "empty_hint": "Adjust the search or add a new entry.",
   "empty_title": "Nothing found",
   "error_invalid_email": "Please enter a valid email address",

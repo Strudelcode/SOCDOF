@@ -1232,6 +1232,7 @@
   "editor_title": "Editor de texto",
   "editor_unsaved": "Cambios sin guardar",
   "editor_words": "palabras",
+  "empty_reset_filter": "Restablecer filtro",
   "empty_hint": "Ajusta la búsqueda o crea una entrada nueva.",
   "empty_title": "Sin resultados",
   "error_invalid_email": "Introduce una dirección de correo válida",

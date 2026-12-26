@@ -31,7 +31,9 @@ use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::icons::Icon;
 use crate::theme::Theme;
-use crate::tokens::{FONT_BODY, FONT_SMALL, FONT_TITLE, RADIUS_CARD};
+use crate::tokens::{
+    DIALOG_WIDTH_CONFIRM, DIALOG_WIDTH_WIDE, FONT_BODY, FONT_SMALL, FONT_TITLE, RADIUS_CARD,
+};
 
 /// Fixed timestamp of the sample contacts, shared with the dashboard fixture.
 pub const SAMPLE_NOW_MS: i64 = crate::dashboard::SAMPLE_NOW_MS;
@@ -656,8 +658,13 @@ pub fn contacts_window(
     let delete_title = texts.get("contacts_delete_title");
     {
         let focus = &mut *focus;
-        let _ =
-            crate::components::modal_foreground(ctx, theme, &mut open, delete_title, 380.0, |ui| {
+        let _ = crate::components::modal_foreground(
+            ctx,
+            theme,
+            &mut open,
+            delete_title,
+            DIALOG_WIDTH_CONFIRM,
+            |ui| {
                 ui.label(texts.get("contacts_delete_body"));
                 ui.add_space(12.0);
                 let mut close = false;
@@ -687,7 +694,8 @@ pub fn contacts_window(
                     }
                 });
                 close
-            });
+            },
+        );
     }
     if confirm {
         crate::motion::mark_dialog_confirm(ctx, delete_title);
@@ -710,8 +718,13 @@ pub fn contacts_window(
         // so the dialog uses the shared foreground card helper.
         let batch_title = texts.get("contacts_batch_title");
         let mut open = true;
-        let still_open =
-            crate::components::modal_foreground(ctx, theme, &mut open, batch_title, 720.0, |ui| {
+        let still_open = crate::components::modal_foreground(
+            ctx,
+            theme,
+            &mut open,
+            batch_title,
+            DIALOG_WIDTH_WIDE,
+            |ui| {
                 ui.label(texts.get("contacts_batch_hint"));
                 ui.add_space(8.0);
                 for (index, draft) in state.batch_drafts.iter_mut().enumerate() {
@@ -803,7 +816,8 @@ pub fn contacts_window(
                     }
                 });
                 save_batch || cancel_batch
-            });
+            },
+        );
         if save_batch {
             match state.save_batch_in_dialog(store, now) {
                 Ok(true) => crate::motion::mark_dialog_confirm(ctx, batch_title),
@@ -1194,19 +1208,30 @@ fn list_view(
         let filtering = !state.query.trim().is_empty() || state.type_filter.is_some();
         card(ui, theme, |ui| {
             if filtering {
-                empty_state(
+                if crate::components::empty_state_action(
                     ui,
                     theme,
+                    focus,
                     texts.get("contacts_no_results"),
                     texts.get("contacts_no_results_hint"),
-                );
-            } else {
-                empty_state(
-                    ui,
-                    theme,
-                    texts.get("contacts_empty_title"),
-                    texts.get("contacts_empty_hint"),
-                );
+                    texts.get("empty_reset_filter"),
+                )
+                .activated
+                {
+                    state.query.clear();
+                    state.type_filter = None;
+                }
+            } else if crate::components::empty_state_action(
+                ui,
+                theme,
+                focus,
+                texts.get("contacts_empty_title"),
+                texts.get("contacts_empty_hint"),
+                texts.get("contacts_new"),
+            )
+            .activated
+            {
+                state.start_new();
             }
         });
         return;

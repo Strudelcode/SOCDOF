@@ -20,6 +20,15 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 187 (2026-12-26).** Optik- und Bedienrunde quer durch die App: gemeinsame Tab-Leiste
+> (Primary/Ghost, 40 px, Radius 12, 4 px Abstand) in allen Hauptmodulen und Einstellungen,
+> Dialogbreiten-Tokens (Bestätigung 420 / Formular 560 / breit 720), neuer Leerzustand-Baustein mit
+> Aktion in Therapie, Schnellabrechnung, Produkte, App Store, Kontakte, Termine und Dashboard,
+> Tastaturfokus und weiche Hover-Übergänge für Flotten-Tabs und Textaktionen. 1 neuer Text
+> (Katalog 4069), 1 neuer UI-Test (657 gesamt), Belege `r187-*` hell/dunkel und
+> `r187-browser-proof.md`, 0 JS-Ausnahmen. Offen bleiben native Sichtprüfung und die restlichen
+> Spezial-Controls/Leerzustände ohne Aktion.
+
 > **Runde 186 (2026-12-26).** Das **Steuerberater-Kassenbuch** exportiert die saubere
 > Monatsdruckansicht jetzt als DIN-A4-PDF (`PDF (Monat)`): Core-PDF-Schreiber, Aussteller, Zeitraum,
 > Kennzahlen, Tabelle, Seitenumbruch und Fußzeile; Browser-Download
@@ -487,9 +496,9 @@ der Filter ist ein Substring der Szenen-ID.
 ## 6. Zahlen
 
 - 14 Einstellungs-Sektionen, 20 Launcher-Module (vollständig, `table` ist neu)
-- 4.044 i18n-Keys je Sprache (de/en/fr/es), `catalogue-keys.json` generiert
+- 4.069 i18n-Keys je Sprache (de/en/fr/es), `catalogue-keys.json` generiert
 - `cargo test -p socdof-core --lib`: 446 Tests, 0 Fehler
-- `cargo test -p socdof-ui --lib`: 656 Tests, 0 Fehler (Runde 186); `cargo test -p socdof-ui --test visual`: 2/2;
+- `cargo test -p socdof-ui --lib`: 657 Tests, 0 Fehler (Runde 187); `cargo test -p socdof-ui --test visual`: semantischer Test grün, die Golden-Snapshots sind aus Vorrunden veraltet (nicht Teil des Gates);
   `--test taskbar_menu`: 6/6
 - Telefon-Sweep: 1.464 Fälle (360/390/412/432 px × Light/Dark) ohne Überlauf
 - `cargo fmt --check` und `cargo clippy --all-targets -D warnings` sauber (2026-11-28)

@@ -6716,3 +6716,15 @@ Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fe
 **Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (656), Therapie-Tests (25), `trunk build --release`, `node freebuff-status/render.mjs`.
 
 **Grenzen/Nächster Schritt.** Die native Sichtprüfung am echten Fenster bleibt offen. Die übrigen Modul-Lücken sind bewusste Abweichungen (kein Bondrucker/NFC, kein Drittanbieter-Sync, keine TSE-Hardware) und nicht in der Cloud prüfbar.
+
+## Runde 187 — Optik- und Bedienrunde quer durch die App (2026-12-26)
+
+**Referenz.** Design-System der Vorlage: einheitliche Tab-Leiste, Knopfhöhen, Radien, Abstände, Dialogbreiten, Übergangszeiten, Badges und Leerzustände mit Satz und Aktion.
+
+**Änderung.** (1) `components::tabs` und die lokalen Tab-Leisten in Therapie, Schnellabrechnung, Tabellen, POS, App Store, Flotte und Termine nutzen `Primary`/`Ghost`, 40 px Höhe, Radius 12, 4 px Abstand und Umbruch; die Einstellungen-Tabs haben dieselbe Höhe, denselben Radius und Abstand und animieren Hover/Fokus über `motion`. (2) Neue Tokens `DIALOG_WIDTH_CONFIRM` (420), `DIALOG_WIDTH_FORM` (560), `DIALOG_WIDTH_WIDE` (720); Bestätigungs- und Formulardialoge in Therapie, Kontakte und Schnellabrechnung nutzen sie. (3) Neuer gemeinsamer Leerzustand `components::empty_state_action` mit Aktion und stabiler ID je Aktion; eingesetzt in Therapie (Neue Buchung / Filter zurücksetzen), Schnellabrechnung (Neues Gericht / Filter zurücksetzen), Produkte (Neuer Artikel / Filter zurücksetzen), App Store (Apps und Pakete: Filter zurücksetzen), Kontakte (Neuer Kontakt / Filter zurücksetzen), Termine (Neuer Termin / Filter zurücksetzen) und Dashboard (Neuer Kontakt, öffnet den Kontakte-Assistenten). (4) Flotten-Tabs und Textaktionen sind per Tastatur fokussierbar und animieren Hover. (5) Neuer Text `empty_reset_filter` in de/en/fr/es, Katalog 4069.
+
+**Tests/Texte/Belege.** Neuer UI-Test `empty_state_action_draws_a_full_height_button`, 657 UI-Tests gesamt; 1 neuer Text, Katalog 4069. Browser-Belege `r187-*` hell/dunkel (Klickpfad App Store → Therapie → App Store → Kontakte → Dashboard → Kontakte, Fokusring, Leerzustände mit Aktion) und `docs/artifacts/gui-parity/r187-browser-proof.md`; 0 JS-Ausnahmen.
+
+**Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/App/CLI sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (657), `trunk build --release`, `node freebuff-status/render.mjs`.
+
+**Grenzen/Nächster Schritt.** Die native Sichtprüfung am echten Fenster bleibt offen. Restliche Spezial-Controls in Widgets, Restaurant und Textwerk nutzen noch eigene Hover-/Fokusspuren; weitere Leerzustände ohne Aktion (z. B. Einkauf, Rechnungen, Berichte) folgen in Runde 188.
