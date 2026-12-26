@@ -5941,6 +5941,9 @@ fn recurring_editor_dialog(
     let mut open = true;
     let mut save = false;
     let mut cancel = false;
+    if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        crate::motion::begin_dialog_close(ctx, title);
+    }
     let still_open =
         crate::components::modal_foreground(ctx, theme, &mut open, title, 720.0, |ui| {
             let Some(editor) = state.recurring_editor.as_mut() else {
@@ -6058,12 +6061,15 @@ fn recurring_editor_dialog(
                     cancel = true;
                 }
             });
-            !cancel
+            false
         });
     if save && state.save_recurring_editor(store, now) {
         return;
     }
-    if !still_open || !open || cancel {
+    if cancel {
+        crate::motion::begin_dialog_close(ctx, title);
+    }
+    if !still_open || !open {
         state.recurring_editor = None;
     }
 }
@@ -6086,6 +6092,10 @@ fn recurring_delete_dialog(
         return;
     }
     let title = texts.get("recurring_delete_title");
+    if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        state.recurring_delete = None;
+        return;
+    }
     let mut open = true;
     let mut delete = false;
     let mut cancel = false;
@@ -6117,11 +6127,11 @@ fn recurring_delete_dialog(
                     cancel = true;
                 }
             });
-            !delete && !cancel
+            false
         });
     if delete {
         state.delete_recurring(store, id);
-    } else if !still_open || cancel {
+    } else if !still_open || !open || cancel {
         state.recurring_delete = None;
     }
 }

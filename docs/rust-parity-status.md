@@ -20,6 +20,8 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 191 (2026-12-26).** **Serienbestellungen** im Einkauf sind fertig: `RecurringPurchase` mit Intervall, Entwurfsbestellung je fälliger Periode, Fortschreibung, sofortige Ausführung, Pausieren/Fortsetzen, Löschen; Schema v35, Nummernkreis `BE-YYYY-NNNN`, 30 neue Schlüssel, Katalog 4136. Der volle Serienrechnungs-Ablauf ist im Browser hell und dunkel belegt; der Fehler aus R190 (Dialog schloss sich sofort) ist behoben. 0 JS-Ausnahmen, Goldens der Einkaufs- und Serien-Szenen aktualisiert.
+>
 > **Runde 190 (2026-12-26).** **Serienrechnungen** sind fertig: `RecurringInvoice` mit Intervall (monatlich/vierteljährlich/jährlich), Monatsende-Klemmung, Entwurfsrechnung je fälliger Periode, Fortschreibung, sofortige Ausführung, Pausieren/Fortsetzen, Löschen; Schema v34; Rechnungen-Toolbar und -Reiter. Testlücke geschlossen (660 UI-Tests im Standardlauf), 7 Rechnungs-Goldens aktualisiert, Katalog 4106, Browser-Belege `r190-*`, 0 JS-Ausnahmen. Galerie im Web-Build nicht erreichbar.
 >
 > **Runde 189 (2026-12-26).** Die restlichen Leerzustände in Lagerbewegungen, Flotte, Projekte,

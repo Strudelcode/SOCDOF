@@ -381,6 +381,7 @@ fn purchases_case(state: &mut PurchasesState, view: PurchasesView) {
             }
         }
         PurchasesView::Form => state.start_new(now()),
+        PurchasesView::Recurring => state.view = PurchasesView::Recurring,
     }
 }
 

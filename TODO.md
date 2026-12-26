@@ -1281,3 +1281,13 @@
 - [x] Funktionsrunde: drei Vorschläge geprüft (Serienrechnungen, wiederkehrende Bestellungen beim Lieferanten, Wartungsverträge mit Terminplan); **Serienrechnungen** als größte gewählt und gebaut
 - [x] Serienrechnungen: Core-Domäne, Store (Schema v34), UI-Reiter, Toolbar-Knopf, Dialoge, 35 i18n-Schlüssel, Tests, Goldens, Doku
 - [ ] Native Sichtprüfung der neuen Dialoge bleibt offen
+
+## Runde 191 — Serienbestellungen und Browser-Belege (2026-12-26)
+
+- [x] Serienrechnungs-Ablauf im Browser hell und dunkel mit echten Klicks belegt (Vorlage-Rechnung, Anlegen, Fällige erzeugen, Pausieren, Fortsetzen, Löschen)
+- [x] Dialogfehler aus R190 behoben (Serien-Dialog und Löschdialog schlossen sich sofort)
+- [x] Funktionsrunde: Wiederkehrende Bestellungen beim Lieferanten (Serienbestellungen) als größter sinnvoller Punkt gebaut und getestet
+- [x] Serienbestellungen: Core-Domäne, Store (Schema v35), UI-Ansicht, Dialoge, 30 i18n-Schlüssel, Tests, Goldens, Doku
+- [x] Browser-Belege Serienbestellungen dunkel (voller Ablauf) und hell (Einstieg)
+- [ ] Native Sichtprüfung der neuen Dialoge bleibt offen
+- [ ] Serienbestellungen hell im vollen Ablauf durchklicken (bisher nur Einstieg hell)

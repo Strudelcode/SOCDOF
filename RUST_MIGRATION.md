@@ -6757,3 +6757,13 @@ Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fe
 - **i18n:** 35 Schlüssel `recurring_*` in `UI_KEYS` und `de/en/fr/es.json`; Katalog `4106 keys written`.
 - **Goldens:** 7 Rechnungs-Snapshots (hell/dunkel, de/en/fr/es) um den neuen Toolbar-Knopf ergänzt; `cargo test -p socdof-ui --test visual` grün.
 - **Browser:** Web-Build `trunk build --release`; Belege `r190-lager-hell`, `r190-flotte-hell`, `r190-support-hell`, `r190-benutzer-hell`, `r190-studio-hell`, `r190-serien-leer-hell`; Proof `docs/artifacts/gui-parity/r190-browser-proof.md`; 0 JS-Ausnahmen. Galerie im Web-Build weiter nicht erreichbar.
+
+## Runde 191 — Serienbestellungen und Browser-Belege Serienrechnungen (2026-12-26)
+
+- **Browser-Belege:** Voller Serienrechnungs-Ablauf im Web-Build mit echten Klicks hell und dunkel belegt (Vorlage-Rechnung im Browser erstellt, Anlegen, Fällige erzeugen, Pausieren, Fortsetzen, Löschen, erzeugte Rechnungen bleiben); Belege `r191-serien-*`, Proof `docs/artifacts/gui-parity/r191-browser-proof.md`, 0 JS-Ausnahmen.
+- **Fehlerbehebung:** `recurring_editor_dialog` und `recurring_delete_dialog` gaben `!cancel` bzw. `!delete && !cancel` als „Schließen angefordert“ zurück und schlossen sich sofort. Beide Dialoge geben jetzt `false` zurück und schließen über `begin_dialog_close` (Escape/Abbrechen); Löschdialog räumt direkt auf.
+- **Core:** `domain/recurring_purchase.rs` (`RecurringPurchase`, `order_at`, `advance_from`) und `store/recurring_purchases.rs` (Tabelle `recurring_purchase_orders`, CRUD, `run_recurring_purchases_due`, `run_recurring_purchase_now`, Nummernkreis `BE-YYYY-NNNN`); Schema v35, Migration; 5 neue Core-Tests.
+- **UI:** Einkauf: Schaltfläche „Serienbestellungen“, Ansicht `PurchasesView::Recurring`, Liste mit Aktiv/Pausiert, Dialog aus Vorlage-Bestellung, „Fällige erzeugen“, „Jetzt erzeugen“, Pausieren/Fortsetzen, Löschen mit Rückfrage; UI-Test `recurring_purchase_schedules_create_orders_pause_resume_and_delete`.
+- **i18n:** 30 Schlüssel `recurring_purchases_*` in `UI_KEYS` und `de/en/fr/es.json`; Katalog `4136 keys written`.
+- **Browser:** `r191-serienbestellung-*` dunkel (voller Ablauf) und hell (Liste/Leerzustand); 0 JS-Ausnahmen.
+- **Goldens:** Einkaufs- und Serien-Szenen nach der Layout-Ergänzung aktualisiert; `cargo test -p socdof-ui --test visual` grün.

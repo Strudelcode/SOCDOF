@@ -22,6 +22,7 @@ use crate::domain::project::{Project, ProjectTask};
 use crate::domain::purchase::PurchaseOrder;
 use crate::domain::quick_billing::{QuickDish, QuickReceipt};
 use crate::domain::recurring_invoice::RecurringInvoice;
+use crate::domain::recurring_purchase::RecurringPurchase;
 use crate::domain::restaurant::{MenuItem, TableOrder};
 use crate::domain::session::{LoginOutcome, Session};
 use crate::domain::settings::CompanyProfile;
@@ -52,6 +53,7 @@ pub mod projects;
 pub mod purchase_orders;
 pub mod quick_billing;
 pub mod recurring_invoices;
+pub mod recurring_purchases;
 pub mod reports;
 pub mod restaurant;
 pub mod search;
@@ -65,7 +67,7 @@ pub mod users;
 pub mod workspace;
 
 /// Schema version written to `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 34;
+pub const SCHEMA_VERSION: i64 = 35;
 
 const SCHEMA_V10: &str = r#"
 -- Contact persons of a company ("sub-contacts" in the legacy application). They belong to exactly
@@ -848,6 +850,11 @@ impl Store {
         if version < 34 {
             self.conn.execute_batch(SCHEMA_V34)?;
             version = 34;
+        }
+
+        if version < 35 {
+            self.conn.execute_batch(SCHEMA_V35)?;
+            version = 35;
         }
 
         self.conn.pragma_update(None, "user_version", version)?;
@@ -1888,6 +1895,90 @@ impl Store {
         purchase_orders::count(&self.conn)
     }
 
+    /// Lists all recurring purchase order schedules ordered by next run date.
+    pub fn recurring_purchases(&self) -> CoreResult<Vec<RecurringPurchase>> {
+        recurring_purchases::list(&self.conn)
+    }
+
+    /// Inserts one recurring purchase order schedule.
+    pub fn insert_recurring_purchase(&self, schedule: &RecurringPurchase) -> CoreResult<()> {
+        recurring_purchases::insert(&self.conn, schedule)
+    }
+
+    /// Updates one recurring purchase order schedule.
+    pub fn update_recurring_purchase(&self, schedule: &RecurringPurchase) -> CoreResult<()> {
+        recurring_purchases::update(&self.conn, schedule)
+    }
+
+    /// Deletes one recurring purchase order schedule.
+    pub fn delete_recurring_purchase(&self, id: uuid::Uuid) -> CoreResult<()> {
+        recurring_purchases::delete(&self.conn, id)
+    }
+
+    /// Next free number of the purchase order series (`BE-YYYY-NNNN`) without storing anything.
+    pub fn next_purchase_order_number(&self, now: i64) -> CoreResult<String> {
+        let (year, _, _) = crate::date::civil_from_millis(now);
+        let prefix = format!("BE-{year}-");
+        let highest = self
+            .list_purchase_orders()?
+            .iter()
+            .filter_map(|order| order.number.strip_prefix(&prefix))
+            .filter_map(|suffix| suffix.parse::<u32>().ok())
+            .max()
+            .unwrap_or(0);
+        Ok(format!("{prefix}{:04}", highest + 1))
+    }
+
+    /// Creates one draft purchase order from a schedule right now and moves its next run forward.
+    pub fn run_recurring_purchase_now(
+        &self,
+        id: uuid::Uuid,
+        now: i64,
+    ) -> CoreResult<PurchaseOrder> {
+        let mut schedule = self
+            .recurring_purchases()?
+            .into_iter()
+            .find(|schedule| schedule.id == id)
+            .ok_or_else(|| CoreError::NotFound(format!("recurring_purchase {id}")))?;
+        let number = self.next_purchase_order_number(now)?;
+        let order = schedule.order_at(number, now);
+        self.insert_purchase_order(&order)?;
+        schedule.last_run_at = Some(now);
+        schedule.last_order_id = Some(order.id);
+        schedule.last_order_number = Some(order.number.clone());
+        schedule.next_run_at = schedule.advance_from(schedule.next_run_at.max(now));
+        self.update_recurring_purchase(&schedule)?;
+        Ok(order)
+    }
+
+    /// Creates draft purchase orders for every due active schedule and advances each schedule.
+    ///
+    /// One order is created per elapsed period. The loop is capped at 24 periods per schedule and
+    /// call so a long-idle schedule cannot create an unbounded batch.
+    pub fn run_recurring_purchases_due(&self, now: i64) -> CoreResult<Vec<PurchaseOrder>> {
+        let mut created = Vec::new();
+        for mut schedule in self.recurring_purchases()? {
+            if !schedule.active || schedule.next_run_at > now {
+                continue;
+            }
+            let mut periods = 0;
+            while schedule.next_run_at <= now && periods < 24 {
+                let ordered_at = schedule.next_run_at;
+                let number = self.next_purchase_order_number(now)?;
+                let order = schedule.order_at(number, ordered_at);
+                self.insert_purchase_order(&order)?;
+                schedule.last_run_at = Some(now);
+                schedule.last_order_id = Some(order.id);
+                schedule.last_order_number = Some(order.number.clone());
+                schedule.next_run_at = schedule.advance_from(ordered_at);
+                created.push(order);
+                periods += 1;
+            }
+            self.update_recurring_purchase(&schedule)?;
+        }
+        Ok(created)
+    }
+
     // --- POS receipts ----------------------------------------------------------------------
 
     /// Inserts a receipt with its positions and stock movements atomically.
@@ -2810,6 +2901,29 @@ CREATE TABLE IF NOT EXISTS recurring_invoices (
 );
 
 CREATE INDEX IF NOT EXISTS idx_recurring_invoices_next ON recurring_invoices(active, next_run_at);
+"#;
+
+/// Schema v35: recurring purchase order schedules copied from an order template.
+const SCHEMA_V35: &str = r#"
+CREATE TABLE IF NOT EXISTS recurring_purchase_orders (
+    id                    TEXT PRIMARY KEY,
+    name                  TEXT NOT NULL,
+    template_order_id     TEXT,
+    vendor_id             TEXT NOT NULL REFERENCES contacts(id) ON DELETE RESTRICT,
+    currency_symbol       TEXT NOT NULL DEFAULT '€',
+    note                  TEXT,
+    lines_json            TEXT NOT NULL,
+    interval              TEXT NOT NULL DEFAULT 'monthly',
+    next_run_at           INTEGER NOT NULL,
+    active                INTEGER NOT NULL DEFAULT 1,
+    last_run_at           INTEGER,
+    last_order_id         TEXT,
+    last_order_number     TEXT,
+    created_at            INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_recurring_purchase_orders_next
+    ON recurring_purchase_orders(active, next_run_at);
 "#;
 
 /// Schema v28: planned practice appointments of the therapy appointments tab.

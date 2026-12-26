@@ -4,7 +4,7 @@
 Desktop, Suche und die einzelnen Apps sollen rund laufen — und alles mindestens so gut aussehen und arbeiten wie in der alten Version
 
 ## Gerade dran
-In Runde 190 ist die Testlücke geschlossen: `empty_stock_states_offer_an_action` liegt jetzt in `stock_moves::empty_state_tests` ohne Feature-Gate und läuft im Standardlauf mit (660 UI-Tests). Die fehlenden Browser-Einzelbelege hell sind nachgeholt: Lagerbewegungen, Flotte, Support, Benutzer und Studio; offen bleibt nur die Galerie. Neue Funktion sind **Serienrechnungen**: aus einer bestehenden Rechnung eine Serie mit Intervall (monatlich/vierteljährlich/jährlich) und Startdatum anlegen, fällige als Entwurfsrechnungen erzeugen oder eine Serie sofort ausführen, pausieren, fortsetzen und löschen. Schema v34, 2 neue Core-Module, 35 neue Sprachschlüssel, Katalog 4106, 0 JS-Ausnahmen.
+In Runde 191 sind die offenen Browser-Belege nachgeholt: Der volle Serienrechnungs-Ablauf ist hell und dunkel mit echten Klicks belegt (Anlegen aus Vorlage-Rechnung, Fällige erzeugen, Pausieren, Fortsetzen, Löschen); dabei ist ein Fehler aus Runde 190 behoben, der die Dialoge sofort wieder schloss. Neue Funktion sind **Serienbestellungen** im Einkauf: aus einer bestehenden Bestellung eine Serie anlegen, fällige als Entwurfsbestellungen erzeugen, pausieren, fortsetzen und löschen. Schema v35, 30 neue Sprachschlüssel, Katalog 4136, 0 JS-Ausnahmen.
 
 In Runde 186 bekommt das Steuerberater-Kassenbuch der Therapiepraxis den Monats-PDF-Export: Der neue Knopf „PDF (Monat)“ lädt die saubere Druckansicht als A4-PDF mit Aussteller, Kennzahlen und Tabelle herunter; im Browser mit echtem Klick belegt, hell und dunkel. Damit ist der letzte offene, im Browser prüfbare Punkt des Kassenbuchs geschlossen. Hell und dunkel im Web-Build belegt, 0 JS-Ausnahmen, 653 UI-Tests, 44 neue Texte.
 
@@ -211,6 +211,7 @@ Der Desktop startet, die Taskleiste und das Startmenü funktionieren, und die Su
 
 ## Verlauf
 - 12:00 Runde 188: Spezial-Controls vereinheitlicht, Leerzustände mit Aktion, Goldens neu erzeugt, geprüft und belegt
+- 06:10 Runde 191: Serienrechnungen hell/dunkel im Browser belegt, Dialogfehler behoben, Serienbestellungen gebaut und belegt
 - 02:45 Runde 190: Testlücke geschlossen (660 Tests), Browser-Einzelbelege hell nachgeholt, Serienrechnungen gebaut und geprüft
 - 13:45 Runde 189: Leerzustände mit Aktion vollständig, Browser-Lücken Berichte/Angebote/Einkauf hell geschlossen, belegt und geprüft
 - 11:20 Runde 187: Tab-Leiste, Dialogbreiten und Leerzustände mit Aktion angeglichen, Fokus und Hover vereinheitlicht, geprüft und belegt

@@ -16,13 +16,15 @@ use socdof_core::date;
 use socdof_core::domain::contact::{Contact, ContactKind};
 use socdof_core::domain::product::Product;
 use socdof_core::domain::purchase::{PurchaseOrder, PurchaseOrderLine, PurchaseOrderStatus};
+use socdof_core::domain::recurring_invoice::RecurringInterval;
+use socdof_core::domain::recurring_purchase::RecurringPurchase;
 use socdof_core::money::Money;
 use socdof_core::store::Store;
 use uuid::Uuid;
 
 use crate::components::{
-    badge, button, card, form_columns, icon_button, modal, search_field_reserved, table_cell,
-    table_columns, ButtonVariant, Tone, FORM_STACK_WIDTH,
+    badge, button, card, form_columns, icon_button, modal, modal_foreground, search_field_reserved,
+    table_cell, table_columns, ButtonVariant, Tone, FORM_STACK_WIDTH,
 };
 use crate::controls::{select, text_field, PopupState};
 use crate::focus::FocusState;
@@ -51,6 +53,8 @@ pub enum PurchasesView {
     Detail,
     /// Create or edit form with the positions.
     Form,
+    /// Recurring purchase order schedules.
+    Recurring,
 }
 
 impl PurchasesView {
@@ -60,6 +64,7 @@ impl PurchasesView {
             PurchasesView::List => "purchases_title",
             PurchasesView::Detail => "purchases_detail_title",
             PurchasesView::Form => "purchases_form_title",
+            PurchasesView::Recurring => "recurring_purchases_title",
         }
     }
 }
@@ -368,6 +373,21 @@ impl PurchasesKpi {
     }
 }
 
+/// Editable values of the recurring purchase order dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecurringPurchaseEditor {
+    /// Template order the schedule is copied from.
+    pub template_order: Option<Uuid>,
+    /// Display name of the series.
+    pub name: String,
+    /// Next order date as `TT.MM.JJJJ`.
+    pub next_run: String,
+    /// Cadence of the series.
+    pub interval: RecurringInterval,
+    /// Catalogue key of the dialog error.
+    pub error: Option<&'static str>,
+}
+
 /// State of the purchases screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PurchasesState {
@@ -403,6 +423,12 @@ pub struct PurchasesState {
     pub confirm_delete: bool,
     /// Sheet preview and mail draft of the detail view.
     pub actions: PurchaseActions,
+    /// Loaded recurring purchase order schedules.
+    pub recurring: Vec<RecurringPurchase>,
+    /// Open editor of a new recurring purchase order schedule.
+    pub recurring_editor: Option<RecurringPurchaseEditor>,
+    /// Schedule waiting for the delete confirmation.
+    pub recurring_delete: Option<Uuid>,
     /// Catalogue key of the validation or storage error.
     pub error: Option<&'static str>,
     /// Catalogue key of the last success message.
@@ -434,6 +460,9 @@ impl Default for PurchasesState {
             vendor_filter_popup: PopupState::default(),
             confirm_delete: false,
             actions: PurchaseActions::default(),
+            recurring: Vec::new(),
+            recurring_editor: None,
+            recurring_delete: None,
             error: None,
             status: None,
             back: false,
@@ -470,6 +499,7 @@ impl PurchasesState {
         };
         self.vendors = store.list_contacts()?;
         self.products = store.list_products()?;
+        self.recurring = store.recurring_purchases()?;
         self.kpi = PurchasesKpi::from_orders(&every, self.vendors.len());
         self.orders = all
             .into_iter()
@@ -577,6 +607,166 @@ impl PurchasesState {
             line.unit_cost = product.cost_price.to_decimal_string();
             line.tax_rate = format!("{}", product.tax_rate_bp as f64 / 100.0);
         }
+    }
+
+    /// Supplier label of a recurring schedule from the loaded contacts.
+    pub fn recurring_vendor_label(&self, schedule: &RecurringPurchase) -> String {
+        contact_name(&self.vendors, schedule.vendor_id)
+    }
+
+    /// Opens the dialog for a new recurring purchase order schedule.
+    pub fn open_recurring_purchase_editor(&mut self, now: i64) {
+        let template = self.orders.first();
+        let (template_id, name) = match template {
+            Some(order) => (
+                Some(order.id),
+                order
+                    .note
+                    .clone()
+                    .filter(|text| !text.trim().is_empty())
+                    .unwrap_or_else(|| format!("Serie {}", order.number)),
+            ),
+            None => (None, String::new()),
+        };
+        self.recurring_editor = Some(RecurringPurchaseEditor {
+            template_order: template_id,
+            name,
+            next_run: format_date(now),
+            interval: RecurringInterval::Monthly,
+            error: None,
+        });
+        self.error = None;
+        self.status = None;
+    }
+
+    fn set_recurring_error(&mut self, key: &'static str) {
+        if let Some(editor) = self.recurring_editor.as_mut() {
+            editor.error = Some(key);
+        }
+    }
+
+    /// Saves the open recurring purchase order dialog.
+    pub fn save_recurring_purchase_editor(&mut self, store: &Store, now: i64) -> bool {
+        let Some(editor) = self.recurring_editor.clone() else {
+            return false;
+        };
+        let Some(template_id) = editor.template_order else {
+            self.set_recurring_error("recurring_purchases_error_template");
+            return false;
+        };
+        let Some(template) = self
+            .orders
+            .iter()
+            .find(|order| order.id == template_id)
+            .cloned()
+        else {
+            self.set_recurring_error("recurring_purchases_error_template");
+            return false;
+        };
+        if template.lines.is_empty() {
+            self.set_recurring_error("recurring_purchases_error_template_empty");
+            return false;
+        }
+        if editor.name.trim().is_empty() {
+            self.set_recurring_error("recurring_purchases_error_name");
+            return false;
+        }
+        let Some(next_run_at) = parse_purchase_day(&editor.next_run) else {
+            self.set_recurring_error("recurring_purchases_error_date");
+            return false;
+        };
+        let schedule = RecurringPurchase {
+            id: Uuid::new_v4(),
+            name: editor.name.trim().to_string(),
+            template_order_id: Some(template.id),
+            vendor_id: template.vendor_id,
+            currency_symbol: template.currency_symbol.clone(),
+            note: template.note.clone(),
+            lines: template.lines.clone(),
+            interval: editor.interval,
+            next_run_at,
+            active: true,
+            last_run_at: None,
+            last_order_id: None,
+            last_order_number: None,
+            created_at: now,
+        };
+        match store.insert_recurring_purchase(&schedule) {
+            Ok(()) => {
+                self.recurring_editor = None;
+                self.status = Some("recurring_purchases_created");
+                self.error = None;
+                self.reload = true;
+                if self.refresh(store).is_err() {
+                    self.error = Some("recurring_purchases_error_load");
+                }
+                true
+            }
+            Err(_) => {
+                self.set_recurring_error("recurring_purchases_error_load");
+                false
+            }
+        }
+    }
+
+    /// Creates every purchase order that is due across all active schedules.
+    pub fn run_recurring_purchases_due(&mut self, store: &Store, now: i64) {
+        match store.run_recurring_purchases_due(now) {
+            Ok(created) => {
+                self.status = Some(if created.is_empty() {
+                    "recurring_purchases_ran_none"
+                } else {
+                    "recurring_purchases_ran"
+                });
+                self.error = None;
+            }
+            Err(_) => {
+                self.status = None;
+                self.error = Some("recurring_purchases_error_load");
+            }
+        }
+        self.reload = true;
+        let _ = self.refresh(store);
+    }
+
+    /// Creates one purchase order from a schedule right now.
+    pub fn run_recurring_purchase_now(&mut self, store: &Store, now: i64, id: Uuid) {
+        match store.run_recurring_purchase_now(id, now) {
+            Ok(_) => {
+                self.status = Some("recurring_purchases_ran");
+                self.error = None;
+            }
+            Err(_) => {
+                self.status = None;
+                self.error = Some("recurring_purchases_error_load");
+            }
+        }
+        self.reload = true;
+        let _ = self.refresh(store);
+    }
+
+    /// Pauses or resumes a recurring purchase order schedule.
+    pub fn toggle_recurring_purchase(&mut self, store: &Store, id: Uuid) {
+        if let Some(mut schedule) = self.recurring.iter().find(|item| item.id == id).cloned() {
+            schedule.active = !schedule.active;
+            if store.update_recurring_purchase(&schedule).is_ok() {
+                self.status = Some("recurring_purchases_saved");
+                self.error = None;
+            }
+            self.reload = true;
+            let _ = self.refresh(store);
+        }
+    }
+
+    /// Deletes a recurring purchase order schedule. Generated orders stay.
+    pub fn delete_recurring_purchase(&mut self, store: &Store, id: Uuid) {
+        if store.delete_recurring_purchase(id).is_ok() {
+            self.status = Some("recurring_purchases_deleted");
+            self.error = None;
+        }
+        self.recurring_delete = None;
+        self.reload = true;
+        let _ = self.refresh(store);
     }
 
     /// Leaves the form without writing.
@@ -865,11 +1055,17 @@ pub fn purchases_window(
     store: &Store,
     now: i64,
 ) {
-    if active && !state.confirm_delete && ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+    if active
+        && !state.confirm_delete
+        && state.recurring_editor.is_none()
+        && state.recurring_delete.is_none()
+        && ctx.input(|input| input.key_pressed(egui::Key::Escape))
+    {
         match state.view {
             PurchasesView::List => state.back = true,
             PurchasesView::Detail => state.view = PurchasesView::List,
             PurchasesView::Form => state.cancel_edit(),
+            PurchasesView::Recurring => state.view = PurchasesView::List,
         }
     }
 
@@ -881,7 +1077,12 @@ pub fn purchases_window(
         PurchasesView::List => list_view(ui, theme, texts, focus, state, now),
         PurchasesView::Detail => detail_view(ui, theme, texts, focus, state, store),
         PurchasesView::Form => form_view(ui, theme, texts, focus, state, store, now),
+        PurchasesView::Recurring => {
+            recurring_purchases_view(ui, theme, texts, focus, state, store, now)
+        }
     });
+    recurring_purchase_editor_dialog(ctx, theme, texts, focus, state, store, now);
+    recurring_purchase_delete_dialog(ctx, theme, texts, focus, state, store);
 
     let mut open = state.confirm_delete;
     let mut confirm = false;
@@ -963,6 +1164,26 @@ fn list_view(
     let mut create = false;
     let mut reorder = false;
     hero(ui, theme, texts, focus, &mut create, &mut reorder);
+    let mut open_recurring = false;
+    ui.horizontal(|ui| {
+        if button(
+            ui,
+            theme,
+            focus,
+            texts.get("recurring_purchases_open"),
+            ButtonVariant::Secondary,
+        )
+        .activated
+        {
+            open_recurring = true;
+        }
+    });
+    if open_recurring {
+        state.view = PurchasesView::Recurring;
+        state.error = None;
+        state.status = None;
+        return;
+    }
     if create {
         state.start_new(now);
         return;
@@ -2155,6 +2376,451 @@ fn form_view(
     }
 }
 
+fn parse_purchase_day(text: &str) -> Option<i64> {
+    let text = text.trim();
+    if let Some(millis) = date::parse_iso8601(text) {
+        return Some(millis);
+    }
+    let mut parts = text.split('.');
+    let day: u32 = parts.next()?.parse().ok()?;
+    let month: u32 = parts.next()?.parse().ok()?;
+    let year: i64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let millis = date::days_from_civil(year, month, day) * 86_400_000;
+    (date::civil_from_millis(millis) == (year, month, day)).then_some(millis)
+}
+
+/// Lists recurring purchase order schedules and their actions.
+fn recurring_purchases_view(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut PurchasesState,
+    store: &Store,
+    now: i64,
+) {
+    messages(ui, theme, texts, state);
+    ui.add_space(8.0);
+    let mut create = false;
+    let mut back = false;
+    let mut run_due = false;
+    let mut run_now: Option<Uuid> = None;
+    let mut toggle: Option<Uuid> = None;
+    let mut delete: Option<Uuid> = None;
+    crate::chrome::compact_toolbar(ui, theme, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(texts.get("recurring_purchases_title"))
+                    .size(FONT_TITLE)
+                    .family(crate::theme::semibold())
+                    .color(theme.palette.text),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("recurring_purchases_new"),
+                    ButtonVariant::Primary,
+                )
+                .activated
+                {
+                    create = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("recurring_purchases_run_due"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    run_due = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("recurring_purchases_back"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    back = true;
+                }
+            });
+        });
+    });
+    if back {
+        state.view = PurchasesView::List;
+        return;
+    }
+    if create {
+        state.open_recurring_purchase_editor(now);
+        return;
+    }
+    if run_due {
+        state.run_recurring_purchases_due(store, now);
+    }
+    ui.add_space(8.0);
+    ui.label(
+        RichText::new(texts.get("recurring_purchases_hint"))
+            .size(FONT_SMALL)
+            .color(theme.palette.text_muted),
+    );
+    ui.add_space(10.0);
+    let schedules = state.recurring.clone();
+    if schedules.is_empty() {
+        card(ui, theme, |ui| {
+            if crate::components::empty_state_action(
+                ui,
+                theme,
+                focus,
+                texts.get("recurring_purchases_empty_title"),
+                texts.get("recurring_purchases_empty_hint"),
+                texts.get("recurring_empty_action"),
+            )
+            .activated
+            {
+                create = true;
+            }
+        });
+        if create {
+            state.open_recurring_purchase_editor(now);
+        }
+        return;
+    }
+    for schedule in &schedules {
+        card(ui, theme, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(&schedule.name)
+                            .size(crate::tokens::FONT_BODY)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text),
+                    );
+                    ui.label(
+                        RichText::new(state.recurring_vendor_label(schedule))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if schedule.active {
+                        badge(ui, theme, texts.get("recurring_active"), Tone::Success);
+                    } else {
+                        badge(ui, theme, texts.get("recurring_paused"), Tone::Neutral);
+                    }
+                    ui.label(
+                        RichText::new(money(&schedule.currency_symbol, schedule.total_gross()))
+                            .size(crate::tokens::FONT_BODY)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text),
+                    );
+                });
+            });
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                let interval = format!(
+                    "{}: {}",
+                    texts.get("recurring_purchases_interval"),
+                    texts.get(schedule.interval.label_key())
+                );
+                ui.label(
+                    RichText::new(interval)
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {}",
+                        texts.get("recurring_purchases_next_run"),
+                        format_date(schedule.next_run_at)
+                    ))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+                );
+                if let Some(number) = &schedule.last_order_number {
+                    ui.label(
+                        RichText::new(format!(
+                            "{}: {number}",
+                            texts.get("recurring_purchases_last_order")
+                        ))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                    );
+                }
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("recurring_purchases_run_now"),
+                    ButtonVariant::Primary,
+                )
+                .activated
+                {
+                    run_now = Some(schedule.id);
+                }
+                let toggle_label = if schedule.active {
+                    texts.get("recurring_purchases_pause")
+                } else {
+                    texts.get("recurring_purchases_resume")
+                };
+                if button(ui, theme, focus, toggle_label, ButtonVariant::Secondary).activated {
+                    toggle = Some(schedule.id);
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("recurring_purchases_delete"),
+                    ButtonVariant::Ghost,
+                )
+                .activated
+                {
+                    delete = Some(schedule.id);
+                }
+            });
+        });
+        ui.add_space(8.0);
+    }
+    if let Some(id) = run_now {
+        state.run_recurring_purchase_now(store, now, id);
+    }
+    if let Some(id) = toggle {
+        state.toggle_recurring_purchase(store, id);
+    }
+    if let Some(id) = delete {
+        state.recurring_delete = Some(id);
+    }
+}
+
+fn recurring_purchase_editor_dialog(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut PurchasesState,
+    store: &Store,
+    now: i64,
+) {
+    if state.recurring_editor.is_none() {
+        return;
+    }
+    let orders = state.orders.clone();
+    let labels: Vec<String> = orders
+        .iter()
+        .map(|order| {
+            format!(
+                "{} · {} · {}",
+                order.number,
+                contact_name(&state.vendors, order.vendor_id),
+                money(&order.currency_symbol, order.total_gross())
+            )
+        })
+        .collect();
+    let title = texts.get("recurring_purchases_new");
+    if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        crate::motion::begin_dialog_close(ctx, title);
+    }
+    let mut open = true;
+    let mut save = false;
+    let mut cancel = false;
+    let still_open = modal_foreground(ctx, theme, &mut open, title, 720.0, |ui| {
+        let Some(editor) = state.recurring_editor.as_mut() else {
+            return false;
+        };
+        ui.label(
+            RichText::new(texts.get("recurring_purchases_template"))
+                .size(FONT_SMALL)
+                .family(crate::theme::semibold())
+                .color(theme.palette.text_muted),
+        );
+        ui.add_space(4.0);
+        if orders.is_empty() {
+            ui.label(
+                RichText::new(texts.get("recurring_purchases_error_template"))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.danger),
+            );
+        } else {
+            egui::ScrollArea::vertical()
+                .id_source("recurring-purchase-templates")
+                .max_height(150.0)
+                .show(ui, |ui| {
+                    for (order, label) in orders.iter().zip(labels.iter()) {
+                        let selected = editor.template_order == Some(order.id);
+                        let variant = if selected {
+                            ButtonVariant::Primary
+                        } else {
+                            ButtonVariant::Secondary
+                        };
+                        if button(ui, theme, focus, label, variant).activated {
+                            editor.template_order = Some(order.id);
+                            if editor.name.trim().is_empty() {
+                                editor.name = order
+                                    .note
+                                    .clone()
+                                    .filter(|text| !text.trim().is_empty())
+                                    .unwrap_or_else(|| format!("Serie {}", order.number));
+                            }
+                        }
+                    }
+                });
+        }
+        ui.add_space(8.0);
+        text_field(
+            ui,
+            theme,
+            focus,
+            &mut editor.name,
+            texts.get("recurring_purchases_name"),
+            texts.get("recurring_purchases_name_hint"),
+            None,
+        );
+        ui.add_space(6.0);
+        text_field(
+            ui,
+            theme,
+            focus,
+            &mut editor.next_run,
+            texts.get("recurring_purchases_next_run"),
+            "TT.MM.JJJJ",
+            None,
+        );
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(texts.get("recurring_purchases_interval"))
+                .size(FONT_SMALL)
+                .family(crate::theme::semibold())
+                .color(theme.palette.text_muted),
+        );
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            for interval in RecurringInterval::all() {
+                let variant = if editor.interval == interval {
+                    ButtonVariant::Primary
+                } else {
+                    ButtonVariant::Secondary
+                };
+                if button(ui, theme, focus, texts.get(interval.label_key()), variant).activated {
+                    editor.interval = interval;
+                }
+            }
+        });
+        if let Some(key) = editor.error {
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(texts.get(key))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.danger),
+            );
+        }
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("recurring_empty_action"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                save = true;
+            }
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("purchases_delete_cancel"),
+                ButtonVariant::Ghost,
+            )
+            .activated
+            {
+                cancel = true;
+            }
+        });
+        false
+    });
+    if save && state.save_recurring_purchase_editor(store, now) {
+        return;
+    }
+    if cancel {
+        crate::motion::begin_dialog_close(ctx, title);
+    }
+    if !still_open || !open {
+        state.recurring_editor = None;
+    }
+}
+
+fn recurring_purchase_delete_dialog(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut PurchasesState,
+    store: &Store,
+) {
+    let Some(id) = state.recurring_delete else {
+        return;
+    };
+    if !state.recurring.iter().any(|schedule| schedule.id == id) {
+        state.recurring_delete = None;
+        return;
+    }
+    let title = texts.get("recurring_purchases_delete_title");
+    if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        state.recurring_delete = None;
+        return;
+    }
+    let mut open = true;
+    let mut delete = false;
+    let mut cancel = false;
+    let still_open = modal_foreground(ctx, theme, &mut open, title, 480.0, |ui| {
+        ui.label(texts.get("recurring_purchases_delete_body"));
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("invoices_delete_confirm"),
+                ButtonVariant::Danger,
+            )
+            .activated
+            {
+                delete = true;
+            }
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("purchases_delete_cancel"),
+                ButtonVariant::Secondary,
+            )
+            .activated
+            {
+                cancel = true;
+            }
+        });
+        false
+    });
+    if delete {
+        state.delete_recurring_purchase(store, id);
+    } else if !still_open || !open || cancel {
+        state.recurring_delete = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2621,5 +3287,69 @@ mod tests {
         assert!(actions.subject.contains(&order.number));
         assert!(actions.body.contains(&sheet.gross));
         assert_eq!(actions.recipient, sheet.vendor_email);
+    }
+}
+
+#[cfg(test)]
+mod recurring_purchase_tests {
+    use super::*;
+
+    #[test]
+    fn recurring_purchase_schedules_create_orders_pause_resume_and_delete() {
+        let store = Store::open_in_memory().expect("store");
+        let mut vendor = Contact::new(ContactKind::Company, SAMPLE_NOW_MS);
+        vendor.name = Some("Nordroast GmbH".to_string());
+        store.insert_contact(&vendor).expect("vendor");
+        let mut state = PurchasesState::new();
+        state.refresh(&store).expect("refresh");
+        state.start_new(SAMPLE_NOW_MS);
+        state.draft.lines[0].description = "Kopierpapier".to_string();
+        state.draft.lines[0].quantity = "10".to_string();
+        state.draft.lines[0].unit_cost = "5".to_string();
+        state.draft.lines[0].tax_rate = "19".to_string();
+        state.save(&store, SAMPLE_NOW_MS).expect("order");
+        assert_eq!(store.purchase_order_count().expect("count"), 1);
+
+        state.view = PurchasesView::List;
+        state.open_recurring_purchase_editor(SAMPLE_NOW_MS);
+        assert!(state.recurring_editor.is_some());
+        state.recurring_editor.as_mut().expect("editor").name = "Bürobedarf".to_string();
+        state.recurring_editor.as_mut().expect("editor").next_run = "15.01.2026".to_string();
+        state.recurring_editor.as_mut().expect("editor").interval = RecurringInterval::Monthly;
+        assert!(state.save_recurring_purchase_editor(&store, SAMPLE_NOW_MS));
+        assert_eq!(state.status, Some("recurring_purchases_created"));
+        assert_eq!(state.recurring.len(), 1);
+        assert_eq!(state.recurring[0].total_gross(), Money::from_cents(5_950));
+
+        let due = date::days_from_civil(2026, 3, 20) * 86_400_000;
+        state.run_recurring_purchases_due(&store, due);
+        assert_eq!(state.status, Some("recurring_purchases_ran"));
+        assert_eq!(store.purchase_order_count().expect("count"), 4);
+        assert_eq!(
+            date::civil_from_millis(state.recurring[0].next_run_at),
+            (2026, 4, 15)
+        );
+        let last = state.recurring[0]
+            .last_order_number
+            .clone()
+            .expect("number");
+        assert!(store
+            .list_purchase_orders()
+            .expect("orders")
+            .iter()
+            .any(|order| order.number == last));
+        assert!(state.recurring[0].active);
+
+        let id = state.recurring[0].id;
+        state.toggle_recurring_purchase(&store, id);
+        assert!(!state.recurring[0].active);
+        assert_eq!(state.status, Some("recurring_purchases_saved"));
+        state.toggle_recurring_purchase(&store, id);
+        assert!(state.recurring[0].active);
+
+        state.delete_recurring_purchase(&store, id);
+        assert!(state.recurring.is_empty());
+        assert_eq!(state.status, Some("recurring_purchases_deleted"));
+        assert_eq!(store.purchase_order_count().expect("count"), 4);
     }
 }
