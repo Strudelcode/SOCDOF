@@ -26,6 +26,7 @@ pub mod product;
 pub mod project;
 pub mod purchase;
 pub mod quick_billing;
+pub mod recurring_invoice;
 pub mod reorder;
 pub mod restaurant;
 pub mod session;

@@ -19,6 +19,7 @@ use socdof_core::domain::fleet::{FleetTrip, FleetVehicle};
 use socdof_core::domain::invoice::{Invoice, InvoiceLine, InvoiceStatus};
 use socdof_core::domain::offer::{Offer, OfferStatus};
 use socdof_core::domain::product::Product;
+use socdof_core::domain::recurring_invoice::{RecurringInterval, RecurringInvoice};
 use socdof_core::money::Money;
 use socdof_core::store::Store;
 use uuid::Uuid;
@@ -58,6 +59,23 @@ pub enum DocumentTab {
     Invoices,
     /// Document list of offers.
     Offers,
+    /// Recurring invoice schedules.
+    Recurring,
+}
+
+/// Editable values of one recurring invoice schedule in the foreground dialog.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecurringEditor {
+    /// Invoice copied as the template.
+    pub template_invoice: Option<Uuid>,
+    /// Display name of the series.
+    pub name: String,
+    /// Next issue date in form format (`TT.MM.JJJJ`).
+    pub next_run: String,
+    /// Cadence of the series.
+    pub interval: RecurringInterval,
+    /// Catalogue key of the validation or storage error.
+    pub error: Option<&'static str>,
 }
 
 /// Editable values of one offer in the foreground editor dialog.
@@ -807,6 +825,12 @@ pub struct InvoicesState {
     pub offer_convert: Option<OfferConvert>,
     /// Open foreground preview and print dialog of an offer.
     pub offer_preview: Option<OfferPreview>,
+    /// Loaded recurring invoice schedules.
+    pub recurring: Vec<RecurringInvoice>,
+    /// Open foreground dialog for a new recurring invoice schedule.
+    pub recurring_editor: Option<RecurringEditor>,
+    /// Schedule waiting for delete confirmation.
+    pub recurring_delete: Option<Uuid>,
     /// Invoice number of the last successful conversion, shown in the success badge.
     pub converted_invoice_number: Option<String>,
     /// Customer labels by contact id, rebuilt on every refresh so the list needs no scan.
@@ -881,6 +905,9 @@ impl Default for InvoicesState {
             offer_editor: None,
             offer_convert: None,
             offer_preview: None,
+            recurring: Vec::new(),
+            recurring_editor: None,
+            recurring_delete: None,
             converted_invoice_number: None,
             contact_labels: std::collections::HashMap::new(),
             selected: None,
@@ -952,6 +979,7 @@ impl InvoicesState {
         self.invoice_recipients = store.invoice_recipients()?;
         self.offers = store.list_offers()?;
         self.offer_recipients = store.offer_recipients()?;
+        self.recurring = store.recurring_invoices()?;
         // Same condition as `company.complete_details_*` in the reference: a printed invoice needs
         // a street, a postal town and either a tax id or a bank account.
         let company = store.company_profile()?;
@@ -1042,6 +1070,167 @@ impl InvoicesState {
         self.offer_recipient_for(offer)
             .map(contact_label)
             .unwrap_or_else(|| contact_name(&self.contacts, offer.contact_id))
+    }
+
+    /// Customer label of a recurring schedule from the loaded contacts.
+    pub fn recurring_recipient_label(&self, schedule: &RecurringInvoice) -> String {
+        contact_name(&self.contacts, schedule.contact_id)
+    }
+
+    /// Opens the dialog for a new recurring invoice schedule.
+    pub fn open_recurring_editor(&mut self, now: i64) {
+        let template = self.invoices.first();
+        let (template_id, name) = match template {
+            Some(invoice) => (
+                Some(invoice.id),
+                invoice
+                    .subject
+                    .clone()
+                    .filter(|text| !text.trim().is_empty())
+                    .unwrap_or_else(|| format!("Serie {}", invoice.number)),
+            ),
+            None => (None, String::new()),
+        };
+        self.recurring_editor = Some(RecurringEditor {
+            template_invoice: template_id,
+            name,
+            next_run: format_date(now),
+            interval: RecurringInterval::Monthly,
+            error: None,
+        });
+        self.error = None;
+        self.status = None;
+    }
+
+    /// Saves the open recurring invoice dialog. Validation errors stay inside the dialog.
+    pub fn save_recurring_editor(&mut self, store: &Store, now: i64) -> bool {
+        let Some(editor) = self.recurring_editor.clone() else {
+            return false;
+        };
+        let Some(template_id) = editor.template_invoice else {
+            self.set_recurring_editor_error("recurring_error_template");
+            return false;
+        };
+        let Some(template) = self
+            .invoices
+            .iter()
+            .find(|invoice| invoice.id == template_id)
+            .cloned()
+        else {
+            self.set_recurring_editor_error("recurring_error_template");
+            return false;
+        };
+        if template.lines.is_empty() {
+            self.set_recurring_editor_error("recurring_error_template_empty");
+            return false;
+        }
+        if editor.name.trim().is_empty() {
+            self.set_recurring_editor_error("recurring_error_name");
+            return false;
+        }
+        let Some(next_run_at) = parse_day(&editor.next_run) else {
+            self.set_recurring_editor_error("recurring_error_date");
+            return false;
+        };
+        let schedule = RecurringInvoice {
+            id: Uuid::new_v4(),
+            name: editor.name.trim().to_string(),
+            template_invoice_id: Some(template.id),
+            contact_id: template.contact_id,
+            currency_symbol: template.currency_symbol.clone(),
+            subject: template.subject.clone(),
+            note: template.note.clone(),
+            lines: template.lines.clone(),
+            interval: editor.interval,
+            next_run_at,
+            active: true,
+            last_run_at: None,
+            last_invoice_id: None,
+            last_invoice_number: None,
+            created_at: now,
+        };
+        match store.insert_recurring_invoice(&schedule) {
+            Ok(()) => {
+                self.recurring_editor = None;
+                self.status = Some("recurring_created");
+                self.error = None;
+                self.reload = true;
+                if self.refresh(store).is_err() {
+                    self.error = Some("recurring_error_load");
+                }
+                true
+            }
+            Err(_) => {
+                self.set_recurring_editor_error("recurring_error_load");
+                false
+            }
+        }
+    }
+
+    fn set_recurring_editor_error(&mut self, key: &'static str) {
+        if let Some(editor) = self.recurring_editor.as_mut() {
+            editor.error = Some(key);
+        }
+    }
+
+    /// Creates every invoice that is due across all active schedules.
+    pub fn run_recurring_due(&mut self, store: &Store, now: i64) {
+        match store.run_recurring_due(now) {
+            Ok(created) => {
+                self.status = Some(if created.is_empty() {
+                    "recurring_ran_none"
+                } else {
+                    "recurring_ran"
+                });
+                self.error = None;
+            }
+            Err(_) => {
+                self.status = None;
+                self.error = Some("recurring_error_load");
+            }
+        }
+        self.reload = true;
+        let _ = self.refresh(store);
+    }
+
+    /// Creates one invoice from a schedule right now.
+    pub fn run_recurring_now(&mut self, store: &Store, now: i64, id: Uuid) {
+        match store.run_recurring_now(id, now) {
+            Ok(_) => {
+                self.status = Some("recurring_ran");
+                self.error = None;
+            }
+            Err(_) => {
+                self.status = None;
+                self.error = Some("recurring_error_load");
+            }
+        }
+        self.reload = true;
+        let _ = self.refresh(store);
+    }
+
+    /// Pauses or resumes a recurring invoice schedule.
+    pub fn toggle_recurring(&mut self, store: &Store, id: Uuid) {
+        if let Some(mut schedule) = self.recurring.iter().find(|item| item.id == id).cloned() {
+            schedule.active = !schedule.active;
+            if store.update_recurring_invoice(&schedule).is_ok() {
+                self.status = Some("recurring_saved");
+                self.error = None;
+            }
+            self.reload = true;
+            let _ = self.refresh(store);
+        }
+    }
+
+    /// Deletes a recurring invoice schedule. Generated invoices stay.
+    pub fn delete_recurring(&mut self, store: &Store, id: Uuid) {
+        if store.delete_recurring_invoice(id).is_ok() {
+            self.status = Some("recurring_deleted");
+            self.error = None;
+        }
+        self.recurring_delete = None;
+        self.reload = true;
+        let _ = self.refresh(store);
     }
 
     /// Number of loaded offers in the given status, printed on its chip.
@@ -1911,7 +2100,8 @@ pub fn invoices_window(
 ) {
     let offer_dialog_open = state.offer_editor.is_some()
         || state.offer_convert.is_some()
-        || state.offer_preview.is_some();
+        || state.offer_preview.is_some()
+        || state.recurring_editor.is_some();
     if active
         && !state.confirm_delete
         && !state.templates.open
@@ -1922,6 +2112,10 @@ pub fn invoices_window(
             InvoicesView::List if state.document_tab == DocumentTab::Offers => {
                 state.document_tab = DocumentTab::Invoices;
                 state.offer_filter = None;
+                state.query.clear();
+            }
+            InvoicesView::List if state.document_tab == DocumentTab::Recurring => {
+                state.document_tab = DocumentTab::Invoices;
                 state.query.clear();
             }
             InvoicesView::List => state.back = true,
@@ -1977,6 +2171,8 @@ pub fn invoices_window(
     offer_editor_dialog(ctx, theme, texts, focus, state, store, now);
     offer_convert_dialog(ctx, theme, texts, focus, state, store, now);
     offer_preview_dialog(ctx, theme, texts, focus, state, store);
+    recurring_editor_dialog(ctx, theme, texts, focus, state, store, now);
+    recurring_delete_dialog(ctx, theme, texts, focus, state, store);
 
     let mut open = state.confirm_delete;
     let mut confirm = false;
@@ -2172,6 +2368,10 @@ fn list_view(
         offers_list_view(ui, theme, texts, focus, state, now);
         return;
     }
+    if state.document_tab == DocumentTab::Recurring {
+        recurring_list_view(ui, theme, texts, focus, state, store, now);
+        return;
+    }
 
     let mut create = false;
     let mut templates = false;
@@ -2254,6 +2454,20 @@ fn list_view(
                     "templates",
                 ) {
                     templates = true;
+                }
+                if toolbar_button(
+                    ui,
+                    theme,
+                    focus,
+                    Icon::FileText,
+                    texts.get("recurring_title"),
+                    false,
+                    "recurring",
+                ) {
+                    state.document_tab = DocumentTab::Recurring;
+                    state.query.clear();
+                    state.error = None;
+                    state.status = None;
                 }
                 if toolbar_button(
                     ui,
@@ -5491,6 +5705,427 @@ fn sdi_block(
         });
 }
 
+/// Lists recurring invoice schedules and their actions.
+fn recurring_list_view(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut InvoicesState,
+    store: &Store,
+    now: i64,
+) {
+    let mut create = false;
+    let mut back = false;
+    let mut run_due = false;
+    let mut run_now: Option<Uuid> = None;
+    let mut toggle: Option<Uuid> = None;
+    let mut delete: Option<Uuid> = None;
+    crate::chrome::compact_toolbar(ui, theme, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(texts.get("recurring_title"))
+                    .size(FONT_TITLE)
+                    .family(crate::theme::semibold())
+                    .color(theme.palette.text),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if toolbar_button(
+                    ui,
+                    theme,
+                    focus,
+                    Icon::Plus,
+                    texts.get("recurring_new"),
+                    true,
+                    "recurring-new",
+                ) {
+                    create = true;
+                }
+                if toolbar_button(
+                    ui,
+                    theme,
+                    focus,
+                    Icon::FileText,
+                    texts.get("recurring_run_due"),
+                    false,
+                    "recurring-run-due",
+                ) {
+                    run_due = true;
+                }
+                if toolbar_button(
+                    ui,
+                    theme,
+                    focus,
+                    Icon::Receipt,
+                    texts.get("recurring_back"),
+                    false,
+                    "recurring-back",
+                ) {
+                    back = true;
+                }
+            });
+        });
+    });
+    if back {
+        state.document_tab = DocumentTab::Invoices;
+        state.query.clear();
+        return;
+    }
+    if create {
+        state.open_recurring_editor(now);
+        return;
+    }
+    if run_due {
+        state.run_recurring_due(store, now);
+    }
+    ui.add_space(8.0);
+    ui.label(
+        RichText::new(texts.get("recurring_hint"))
+            .size(FONT_SMALL)
+            .color(theme.palette.text_muted),
+    );
+    ui.add_space(10.0);
+    let schedules = state.recurring.clone();
+    if schedules.is_empty() {
+        card(ui, theme, |ui| {
+            if crate::components::empty_state_action(
+                ui,
+                theme,
+                focus,
+                texts.get("recurring_empty_title"),
+                texts.get("recurring_empty_hint"),
+                texts.get("recurring_empty_action"),
+            )
+            .activated
+            {
+                create = true;
+            }
+        });
+        if create {
+            state.open_recurring_editor(now);
+        }
+        return;
+    }
+    for schedule in &schedules {
+        card(ui, theme, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(&schedule.name)
+                            .size(FONT_BODY)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text),
+                    );
+                    ui.label(
+                        RichText::new(state.recurring_recipient_label(schedule))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if schedule.active {
+                        badge(ui, theme, texts.get("recurring_active"), Tone::Success);
+                    } else {
+                        badge(ui, theme, texts.get("recurring_paused"), Tone::Neutral);
+                    }
+                    ui.label(
+                        RichText::new(money(&schedule.currency_symbol, schedule.total_gross()))
+                            .size(FONT_BODY)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text),
+                    );
+                });
+            });
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                let interval = format!(
+                    "{}: {}",
+                    texts.get("recurring_interval"),
+                    texts.get(schedule.interval.label_key())
+                );
+                ui.label(
+                    RichText::new(interval)
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {}",
+                        texts.get("recurring_next_run"),
+                        format_date(schedule.next_run_at)
+                    ))
+                    .size(FONT_SMALL)
+                    .color(theme.palette.text_muted),
+                );
+                if let Some(number) = &schedule.last_invoice_number {
+                    ui.label(
+                        RichText::new(format!("{}: {number}", texts.get("recurring_last_invoice")))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                }
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("recurring_run_now"),
+                    ButtonVariant::Primary,
+                )
+                .activated
+                {
+                    run_now = Some(schedule.id);
+                }
+                let toggle_label = if schedule.active {
+                    texts.get("recurring_pause")
+                } else {
+                    texts.get("recurring_resume")
+                };
+                if button(ui, theme, focus, toggle_label, ButtonVariant::Secondary).activated {
+                    toggle = Some(schedule.id);
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("recurring_delete"),
+                    ButtonVariant::Ghost,
+                )
+                .activated
+                {
+                    delete = Some(schedule.id);
+                }
+            });
+        });
+        ui.add_space(8.0);
+    }
+    if let Some(id) = run_now {
+        state.run_recurring_now(store, now, id);
+    }
+    if let Some(id) = toggle {
+        state.toggle_recurring(store, id);
+    }
+    if let Some(id) = delete {
+        state.recurring_delete = Some(id);
+    }
+}
+
+/// Foreground dialog for a new recurring invoice schedule.
+fn recurring_editor_dialog(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut InvoicesState,
+    store: &Store,
+    now: i64,
+) {
+    if state.recurring_editor.is_none() {
+        return;
+    }
+    let invoices = state.invoices.clone();
+    let labels: Vec<String> = invoices
+        .iter()
+        .map(|invoice| {
+            format!(
+                "{} · {} · {}",
+                invoice.number,
+                state.recipient_label(invoice),
+                money(&invoice.currency_symbol, invoice.total_gross())
+            )
+        })
+        .collect();
+    let title = texts.get("recurring_new");
+    let mut open = true;
+    let mut save = false;
+    let mut cancel = false;
+    let still_open =
+        crate::components::modal_foreground(ctx, theme, &mut open, title, 720.0, |ui| {
+            let Some(editor) = state.recurring_editor.as_mut() else {
+                return false;
+            };
+            ui.label(
+                RichText::new(texts.get("recurring_template"))
+                    .size(FONT_SMALL)
+                    .family(crate::theme::semibold())
+                    .color(theme.palette.text_muted),
+            );
+            ui.add_space(4.0);
+            if invoices.is_empty() {
+                ui.label(
+                    RichText::new(texts.get("recurring_error_template"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.danger),
+                );
+            } else {
+                egui::ScrollArea::vertical()
+                    .id_source("recurring-templates")
+                    .max_height(150.0)
+                    .show(ui, |ui| {
+                        for (invoice, label) in invoices.iter().zip(labels.iter()) {
+                            let selected = editor.template_invoice == Some(invoice.id);
+                            let variant = if selected {
+                                ButtonVariant::Primary
+                            } else {
+                                ButtonVariant::Secondary
+                            };
+                            if button(ui, theme, focus, label, variant).activated {
+                                editor.template_invoice = Some(invoice.id);
+                                if editor.name.trim().is_empty() {
+                                    editor.name = invoice
+                                        .subject
+                                        .clone()
+                                        .filter(|text| !text.trim().is_empty())
+                                        .unwrap_or_else(|| format!("Serie {}", invoice.number));
+                                }
+                            }
+                        }
+                    });
+            }
+            ui.add_space(8.0);
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut editor.name,
+                texts.get("recurring_name"),
+                texts.get("recurring_name_hint"),
+                None,
+            );
+            ui.add_space(6.0);
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut editor.next_run,
+                texts.get("recurring_next_run"),
+                "TT.MM.JJJJ",
+                None,
+            );
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(texts.get("recurring_interval"))
+                    .size(FONT_SMALL)
+                    .family(crate::theme::semibold())
+                    .color(theme.palette.text_muted),
+            );
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                for interval in RecurringInterval::all() {
+                    let variant = if editor.interval == interval {
+                        ButtonVariant::Primary
+                    } else {
+                        ButtonVariant::Secondary
+                    };
+                    if button(ui, theme, focus, texts.get(interval.label_key()), variant).activated
+                    {
+                        editor.interval = interval;
+                    }
+                }
+            });
+            if let Some(key) = editor.error {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(texts.get(key))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.danger),
+                );
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("recurring_empty_action"),
+                    ButtonVariant::Primary,
+                )
+                .activated
+                {
+                    save = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("invoices_cancel"),
+                    ButtonVariant::Ghost,
+                )
+                .activated
+                {
+                    cancel = true;
+                }
+            });
+            !cancel
+        });
+    if save && state.save_recurring_editor(store, now) {
+        return;
+    }
+    if !still_open || !open || cancel {
+        state.recurring_editor = None;
+    }
+}
+
+/// Confirmation dialog before a recurring invoice schedule is deleted.
+fn recurring_delete_dialog(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut InvoicesState,
+    store: &Store,
+) {
+    let Some(id) = state.recurring_delete else {
+        return;
+    };
+    let confirm = state.recurring.iter().any(|schedule| schedule.id == id);
+    if !confirm {
+        state.recurring_delete = None;
+        return;
+    }
+    let title = texts.get("recurring_delete_title");
+    let mut open = true;
+    let mut delete = false;
+    let mut cancel = false;
+    let still_open =
+        crate::components::modal_foreground(ctx, theme, &mut open, title, 480.0, |ui| {
+            ui.label(texts.get("recurring_delete_body"));
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("invoices_delete_confirm"),
+                    ButtonVariant::Danger,
+                )
+                .activated
+                {
+                    delete = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("invoices_delete_cancel"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    cancel = true;
+                }
+            });
+            !delete && !cancel
+        });
+    if delete {
+        state.delete_recurring(store, id);
+    } else if !still_open || cancel {
+        state.recurring_delete = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5534,6 +6169,52 @@ mod tests {
             }));
         }
         crate::snapshot::signature(&output.expect("invoice frame")).join("\n")
+    }
+
+    #[test]
+    fn recurring_schedules_create_invoices_pause_and_delete() {
+        let (store, mut state, texts) = seeded();
+        state.document_tab = DocumentTab::Recurring;
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("recurring_empty_title")));
+        assert!(painted.contains(texts.get("recurring_empty_action")));
+
+        state.open_recurring_editor(SAMPLE_NOW_MS);
+        let editor = state.recurring_editor.as_mut().expect("editor open");
+        assert_eq!(editor.template_invoice, Some(state.invoices[0].id));
+        editor.name = "Wartung monatlich".to_string();
+        editor.next_run = format_date(SAMPLE_NOW_MS);
+        editor.interval = RecurringInterval::Monthly;
+        let before = state.invoices.len();
+        assert!(state.save_recurring_editor(&store, SAMPLE_NOW_MS));
+        assert!(state.recurring_editor.is_none());
+        assert_eq!(state.recurring.len(), 1);
+        assert_eq!(state.status, Some("recurring_created"));
+
+        let painted = render(&mut state, &store);
+        assert!(painted.contains("Wartung monatlich"));
+        assert!(painted.contains(texts.get("recurring_active")));
+        assert!(painted.contains(texts.get("recurring_run_now")));
+
+        state.run_recurring_due(&store, SAMPLE_NOW_MS);
+        assert_eq!(state.status, Some("recurring_ran"));
+        assert_eq!(store.list_invoices().expect("invoices").len(), before + 1);
+        assert_eq!(state.recurring.len(), 1);
+        assert!(state.recurring[0].last_invoice_number.is_some());
+        assert!(state.recurring[0].next_run_at > SAMPLE_NOW_MS);
+
+        let id = state.recurring[0].id;
+        state.toggle_recurring(&store, id);
+        assert!(!state.recurring[0].active);
+        assert_eq!(state.status, Some("recurring_saved"));
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("recurring_paused")));
+        assert!(painted.contains(texts.get("recurring_resume")));
+
+        state.delete_recurring(&store, id);
+        assert!(state.recurring.is_empty());
+        assert_eq!(state.status, Some("recurring_deleted"));
+        assert_eq!(store.list_invoices().expect("invoices").len(), before + 1);
     }
 
     #[test]

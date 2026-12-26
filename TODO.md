@@ -1271,3 +1271,13 @@
 - [x] Browser-Belege hell/dunkel `r188-*` und `docs/artifacts/gui-parity/r188-browser-proof.md`; Tastaturfokus in Widgets, Restaurant und Textwerk, Leerzustände Einkauf/Rechnungen/Berichte; 0 JS-Ausnahmen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/App/CLI und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (658), `cargo test -p socdof-ui --test visual`, `trunk build --release`, `node freebuff-status/render.mjs`
 - [ ] Offen: native Sichtprüfung am echten Fenster (hell/dunkel); weitere Leerzustände ohne Aktion (z. B. Lagerbewegungen, Flotte, Projekte, Benutzer, Studio, Support, Galerie, Einstellungen) auf `empty_state_action` heben
+
+## Runde 190 — Serienrechnungen und Testlücke (2026-12-26)
+
+- [x] `empty_stock_states_offer_an_action` läuft im Standardlauf mit (Modul ohne Feature-Gate, 660 UI-Tests)
+- [x] Browser-Einzelbelege hell: Lagerbewegungen, Flotte, Benutzer, Studio, Support
+- [ ] Galerie im Web-Build erreichbar machen (Kommandopfad „Zur Galerie“ zeigt leeren Desktop; Komponenten-Galerie hat keinen Web-Host)
+- [ ] Serienrechnungen im Browser mit Vorlage-Rechnung durchklicken (Anlegen, Fällige erzeugen, Pausieren, Löschen); im frischen Browserkonto fehlte eine Vorlage-Rechnung
+- [x] Funktionsrunde: drei Vorschläge geprüft (Serienrechnungen, wiederkehrende Bestellungen beim Lieferanten, Wartungsverträge mit Terminplan); **Serienrechnungen** als größte gewählt und gebaut
+- [x] Serienrechnungen: Core-Domäne, Store (Schema v34), UI-Reiter, Toolbar-Knopf, Dialoge, 35 i18n-Schlüssel, Tests, Goldens, Doku
+- [ ] Native Sichtprüfung der neuen Dialoge bleibt offen

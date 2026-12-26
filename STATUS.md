@@ -4,7 +4,7 @@
 Desktop, Suche und die einzelnen Apps sollen rund laufen — und alles mindestens so gut aussehen und arbeiten wie in der alten Version
 
 ## Gerade dran
-In Runde 189 sind die restlichen Leerzustände auf den gemeinsamen Aktions-Baustein `empty_state_action` gehoben: Lagerbewegungen, Flotte, Projekte, Benutzer, Studio, Support, Galerie und Einstellungen haben jetzt einen Satz und eine sinnvolle Aktion (anlegen, hinzufügen, Filter zurücksetzen, Demo laden, Sicherung erstellen, zur Benutzerverwaltung wechseln); kein toter Knopf. Die Browser-Lücken aus Runde 188 sind geschlossen: Berichte, Angebote und Einkauf hell belegt, dazu Angebote dunkel, Projekte und Einstellungen (Sicherung) hell/dunkel. Golden-Snapshots bleiben unverändert, `cargo test -p socdof-ui --test visual` ist grün, 0 JS-Ausnahmen, 658 UI-Tests, Katalog 4071.
+In Runde 190 ist die Testlücke geschlossen: `empty_stock_states_offer_an_action` liegt jetzt in `stock_moves::empty_state_tests` ohne Feature-Gate und läuft im Standardlauf mit (660 UI-Tests). Die fehlenden Browser-Einzelbelege hell sind nachgeholt: Lagerbewegungen, Flotte, Support, Benutzer und Studio; offen bleibt nur die Galerie. Neue Funktion sind **Serienrechnungen**: aus einer bestehenden Rechnung eine Serie mit Intervall (monatlich/vierteljährlich/jährlich) und Startdatum anlegen, fällige als Entwurfsrechnungen erzeugen oder eine Serie sofort ausführen, pausieren, fortsetzen und löschen. Schema v34, 2 neue Core-Module, 35 neue Sprachschlüssel, Katalog 4106, 0 JS-Ausnahmen.
 
 In Runde 186 bekommt das Steuerberater-Kassenbuch der Therapiepraxis den Monats-PDF-Export: Der neue Knopf „PDF (Monat)“ lädt die saubere Druckansicht als A4-PDF mit Aussteller, Kennzahlen und Tabelle herunter; im Browser mit echtem Klick belegt, hell und dunkel. Damit ist der letzte offene, im Browser prüfbare Punkt des Kassenbuchs geschlossen. Hell und dunkel im Web-Build belegt, 0 JS-Ausnahmen, 653 UI-Tests, 44 neue Texte.
 
@@ -211,6 +211,7 @@ Der Desktop startet, die Taskleiste und das Startmenü funktionieren, und die Su
 
 ## Verlauf
 - 12:00 Runde 188: Spezial-Controls vereinheitlicht, Leerzustände mit Aktion, Goldens neu erzeugt, geprüft und belegt
+- 02:45 Runde 190: Testlücke geschlossen (660 Tests), Browser-Einzelbelege hell nachgeholt, Serienrechnungen gebaut und geprüft
 - 13:45 Runde 189: Leerzustände mit Aktion vollständig, Browser-Lücken Berichte/Angebote/Einkauf hell geschlossen, belegt und geprüft
 - 11:20 Runde 187: Tab-Leiste, Dialogbreiten und Leerzustände mit Aktion angeglichen, Fokus und Hover vereinheitlicht, geprüft und belegt
 - 06:30 Runde 184: Steuerberater-Kassenbuch in der Therapiepraxis gebaut, geprüft und belegt

@@ -1023,39 +1023,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_stock_states_offer_an_action() {
-        let store = Store::open_in_memory().expect("store");
-        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
-        let texts = load_texts(Language::De, &store).expect("texts");
-        let mut focus = FocusState::new();
-        let ctx = crate::theme::headless_context();
-        let mut state = StockMovesState::default();
-        let mut output = None;
-        for frame in 0..3 {
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::Vec2::new(1280.0, 900.0),
-                )),
-                time: Some(1.0 + frame as f64 * 0.05),
-                ..Default::default()
-            };
-            output = Some(ctx.run(input, |ctx| {
-                focus.begin_frame(ctx);
-                let _ = stock_moves(ctx, &theme, &texts, &mut focus, &mut state, &store, 1_000);
-                focus.finish_frame();
-            }));
-        }
-        let painted = crate::snapshot::signature(&output.expect("frames")).join("\n");
-        assert!(painted.contains(texts.get("stock_balances_empty")));
-        assert!(painted.contains(texts.get("stock_journal_empty")));
-        assert!(
-            painted.matches(texts.get("stock_journal_new")).count() >= 3,
-            "both empty cards and the header carry the create action"
-        );
-    }
-
-    #[test]
     fn movement_totals_match_legacy_destination_based_kpis() {
         let product_id = Uuid::new_v4();
         let make = |source_location, dest_location, quantity| StockJournalEntry {
@@ -1263,6 +1230,47 @@ mod navigation_tests {
         assert_eq!(
             store.find_product(product.id).expect("find").unwrap().stock,
             1
+        );
+    }
+}
+
+/// Empty-state render checks that run without the optional dialogs feature.
+#[cfg(test)]
+mod empty_state_tests {
+    use super::*;
+    use crate::i18n::load_texts;
+    use socdof_core::domain::settings::Language;
+
+    #[test]
+    fn empty_stock_states_offer_an_action() {
+        let store = Store::open_in_memory().expect("store");
+        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
+        let texts = load_texts(Language::De, &store).expect("texts");
+        let mut focus = FocusState::new();
+        let ctx = crate::theme::headless_context();
+        let mut state = StockMovesState::default();
+        let mut output = None;
+        for frame in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(1280.0, 900.0),
+                )),
+                time: Some(1.0 + frame as f64 * 0.05),
+                ..Default::default()
+            };
+            output = Some(ctx.run(input, |ctx| {
+                focus.begin_frame(ctx);
+                let _ = stock_moves(ctx, &theme, &texts, &mut focus, &mut state, &store, 1_000);
+                focus.finish_frame();
+            }));
+        }
+        let painted = crate::snapshot::signature(&output.expect("frames")).join("\n");
+        assert!(painted.contains(texts.get("stock_balances_empty")));
+        assert!(painted.contains(texts.get("stock_journal_empty")));
+        assert!(
+            painted.matches(texts.get("stock_journal_new")).count() >= 3,
+            "both empty cards and the header carry the create action"
         );
     }
 }

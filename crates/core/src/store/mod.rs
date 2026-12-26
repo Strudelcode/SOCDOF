@@ -21,6 +21,7 @@ use crate::domain::product::Product;
 use crate::domain::project::{Project, ProjectTask};
 use crate::domain::purchase::PurchaseOrder;
 use crate::domain::quick_billing::{QuickDish, QuickReceipt};
+use crate::domain::recurring_invoice::RecurringInvoice;
 use crate::domain::restaurant::{MenuItem, TableOrder};
 use crate::domain::session::{LoginOutcome, Session};
 use crate::domain::settings::CompanyProfile;
@@ -50,6 +51,7 @@ pub mod products;
 pub mod projects;
 pub mod purchase_orders;
 pub mod quick_billing;
+pub mod recurring_invoices;
 pub mod reports;
 pub mod restaurant;
 pub mod search;
@@ -63,7 +65,7 @@ pub mod users;
 pub mod workspace;
 
 /// Schema version written to `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 33;
+pub const SCHEMA_VERSION: i64 = 34;
 
 const SCHEMA_V10: &str = r#"
 -- Contact persons of a company ("sub-contacts" in the legacy application). They belong to exactly
@@ -843,6 +845,11 @@ impl Store {
             version = 33;
         }
 
+        if version < 34 {
+            self.conn.execute_batch(SCHEMA_V34)?;
+            version = 34;
+        }
+
         self.conn.pragma_update(None, "user_version", version)?;
 
         // The built-in roles exist in every database, including fresh ones, so permission checks
@@ -1392,6 +1399,76 @@ impl Store {
     /// Lists all invoices including their positions.
     pub fn list_invoices(&self) -> CoreResult<Vec<Invoice>> {
         invoices::list(&self.conn)
+    }
+
+    /// Lists all recurring invoice schedules ordered by next run date.
+    pub fn recurring_invoices(&self) -> CoreResult<Vec<RecurringInvoice>> {
+        recurring_invoices::list(&self.conn)
+    }
+
+    /// Inserts one recurring invoice schedule.
+    pub fn insert_recurring_invoice(&self, schedule: &RecurringInvoice) -> CoreResult<()> {
+        recurring_invoices::insert(&self.conn, schedule)
+    }
+
+    /// Updates one recurring invoice schedule.
+    pub fn update_recurring_invoice(&self, schedule: &RecurringInvoice) -> CoreResult<()> {
+        recurring_invoices::update(&self.conn, schedule)
+    }
+
+    /// Deletes one recurring invoice schedule.
+    pub fn delete_recurring_invoice(&self, id: uuid::Uuid) -> CoreResult<()> {
+        recurring_invoices::delete(&self.conn, id)
+    }
+
+    /// Creates one draft invoice from a schedule right now and moves its next run forward.
+    ///
+    /// This also works while the schedule is paused: it is an explicit one-off action. The next
+    /// run date advances from the later of the stored next run and `now`, so a manual run never
+    /// pulls the plan into the past.
+    pub fn run_recurring_now(&self, id: uuid::Uuid, now: i64) -> CoreResult<Invoice> {
+        let mut schedule = self
+            .recurring_invoices()?
+            .into_iter()
+            .find(|schedule| schedule.id == id)
+            .ok_or_else(|| CoreError::NotFound(format!("recurring_invoice {id}")))?;
+        let invoice =
+            self.insert_invoice_numbered(now, |number| schedule.invoice_at(number, now))?;
+        schedule.last_run_at = Some(now);
+        schedule.last_invoice_id = Some(invoice.id);
+        schedule.last_invoice_number = Some(invoice.number.clone());
+        schedule.next_run_at = schedule.advance_from(schedule.next_run_at.max(now));
+        self.update_recurring_invoice(&schedule)?;
+        Ok(invoice)
+    }
+
+    /// Creates draft invoices for every due active schedule and advances each schedule.
+    ///
+    /// One invoice is created per elapsed period. The loop is capped at 24 periods per schedule and
+    /// call so a long-idle schedule cannot create an unbounded batch; the remaining periods stay
+    /// due for the next call.
+    pub fn run_recurring_due(&self, now: i64) -> CoreResult<Vec<Invoice>> {
+        let mut created = Vec::new();
+        for mut schedule in self.recurring_invoices()? {
+            if !schedule.active || schedule.next_run_at > now {
+                continue;
+            }
+            let mut periods = 0;
+            while schedule.next_run_at <= now && periods < 24 {
+                let issued_at = schedule.next_run_at;
+                let invoice = self.insert_invoice_numbered(now, |number| {
+                    schedule.invoice_at(number, issued_at)
+                })?;
+                schedule.last_run_at = Some(now);
+                schedule.last_invoice_id = Some(invoice.id);
+                schedule.last_invoice_number = Some(invoice.number.clone());
+                schedule.next_run_at = schedule.advance_from(issued_at);
+                created.push(invoice);
+                periods += 1;
+            }
+            self.update_recurring_invoice(&schedule)?;
+        }
+        Ok(created)
     }
 
     /// Inserts an offer together with its positions inside one transaction.
@@ -2711,6 +2788,28 @@ CREATE TABLE IF NOT EXISTS offer_recipient_snapshots (
     phone        TEXT NOT NULL DEFAULT '',
     tax_id       TEXT NOT NULL DEFAULT ''
 );
+"#;
+/// Schema v34: recurring invoice schedules copied from an invoice template.
+const SCHEMA_V34: &str = r#"
+CREATE TABLE IF NOT EXISTS recurring_invoices (
+    id                    TEXT PRIMARY KEY,
+    name                  TEXT NOT NULL,
+    template_invoice_id   TEXT,
+    contact_id            TEXT NOT NULL REFERENCES contacts(id) ON DELETE RESTRICT,
+    currency_symbol       TEXT NOT NULL DEFAULT '€',
+    subject               TEXT,
+    note                  TEXT,
+    lines_json            TEXT NOT NULL,
+    interval              TEXT NOT NULL DEFAULT 'monthly',
+    next_run_at           INTEGER NOT NULL,
+    active                INTEGER NOT NULL DEFAULT 1,
+    last_run_at           INTEGER,
+    last_invoice_id       TEXT,
+    last_invoice_number   TEXT,
+    created_at            INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_recurring_invoices_next ON recurring_invoices(active, next_run_at);
 "#;
 
 /// Schema v28: planned practice appointments of the therapy appointments tab.

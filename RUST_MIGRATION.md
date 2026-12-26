@@ -6748,3 +6748,12 @@ Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fe
 **Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/App/CLI sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (658), `cargo test -p socdof-ui --test visual` (2/2), `trunk build --release`, `node freebuff-status/render.mjs`.
 
 **Grenzen/Nächster Schritt.** Native Sichtprüfung am echten Fenster bleibt offen. Weitere Leerzustände ohne Aktion (Lagerbewegungen, Flotte, Projekte, Benutzer, Studio, Support, Galerie, Einstellungen) folgen in einer nächsten Runde.
+
+## Runde 190 — Serienrechnungen und geschlossene Testlücke (2026-12-26)
+
+- **Testlücke:** `empty_stock_states_offer_an_action` aus dem `#[cfg(all(test, feature = "dialogs"))]`-Modul in ein eigenes `#[cfg(test)] mod empty_state_tests` in `stock_moves.rs` verschoben. Der Standardlauf `cargo test -p socdof-ui --lib` enthält den Test jetzt (660 Tests, 0 Fehler).
+- **Core:** `domain/recurring_invoice.rs` (`RecurringInterval`, `RecurringInvoice`, `advance_from`, `invoice_at`, `add_months_clamped`) und `store/recurring_invoices.rs` (Tabelle `recurring_invoices`, CRUD, `run_recurring_due`, `run_recurring_now`); Schema v34, Migration; 5 neue Core-Tests.
+- **UI:** Rechnungen-Toolbar-Knopf „Serienrechnungen“, Reiter `DocumentTab::Recurring`, Liste mit Aktiv/Pausiert, Anlegen aus einer Vorlage-Rechnung, „Fällige erzeugen“, „Jetzt erzeugen“, Pausieren/Fortsetzen, Löschen mit Rückfrage; neuer UI-Test `recurring_schedules_create_invoices_pause_and_delete`.
+- **i18n:** 35 Schlüssel `recurring_*` in `UI_KEYS` und `de/en/fr/es.json`; Katalog `4106 keys written`.
+- **Goldens:** 7 Rechnungs-Snapshots (hell/dunkel, de/en/fr/es) um den neuen Toolbar-Knopf ergänzt; `cargo test -p socdof-ui --test visual` grün.
+- **Browser:** Web-Build `trunk build --release`; Belege `r190-lager-hell`, `r190-flotte-hell`, `r190-support-hell`, `r190-benutzer-hell`, `r190-studio-hell`, `r190-serien-leer-hell`; Proof `docs/artifacts/gui-parity/r190-browser-proof.md`; 0 JS-Ausnahmen. Galerie im Web-Build weiter nicht erreichbar.
