@@ -1217,4 +1217,16 @@
 - [x] 4 neue UI-Tests (`tax_ledger_collects_trips_manual_bookings_and_opening_balances`, `tax_ledger_rejects_invalid_bookings_and_keeps_the_dialog_open`, `tax_ledger_renders_empty_and_filtered_states`, `escape_leaves_the_tax_ledger_tab`), 653 UI-Tests gesamt
 - [x] Browser-Belege hell/dunkel `r184-*` und `docs/artifacts/gui-parity/r184-browser-proof.md`; 0 JS-Ausnahmen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (653), `trunk build --release`, `node freebuff-status/render.mjs`
-- [ ] Nächster Teil des Steuerberater-Kassenbuchs: manuelle Buchungen im Kassenbuch bearbeiten/löschen (bisher in der Buchhaltung), Druckansicht und Bearbeiten des Ausstellernamens; Sichtprüfung am echten nativen Fenster (hell/dunkel) bleibt offen
+- [ ] Sichtprüfung am echten nativen Fenster (hell/dunkel) und optional PDF-Export der Druckansicht bleiben offen
+
+## Runde 185 — Steuerberater-Kassenbuch: Bearbeiten, Löschen, Druckansicht, Aussteller (2026-12-26)
+
+- [x] `LedgerTransaction` trägt `journal_id: Option<Uuid>`; Journalbuchungen werden im Kassenbuch eindeutig erkannt
+- [x] „Manuelle Buchungen“ unter der Tabelle: **Bearbeiten** öffnet den vorausgefüllten Dialog und aktualisiert denselben Journaleintrag; **Löschen** fragt nach und entfernt den Eintrag; Kennzahlen, Endbestand, Kasse/Bank, Tabelle und Journal stimmen sofort
+- [x] Rückmeldungen als Badge („Buchung gespeichert“, „Buchung aktualisiert“, „Buchung gelöscht“, „Ausstellername gespeichert“); Fehler bleiben im offenen Dialog
+- [x] **Drucken** öffnet eine saubere Monatsseite ohne Tabs, Aktionen, Suche oder Filter (Aussteller, Zeitraum, Kennzahlen, Tabelle, Fußzeile); Escape schließt Druck/Dialoge zuerst
+- [x] **Aussteller** bearbeiten (Dialog, Pflichtfeld, Setting `tax_advisor_ledger_owner`, gilt für Exporte und Druck)
+- [x] 22 neue Texte in de/en/fr/es, Katalog 4066; 2 neue UI-Tests, 655 gesamt
+- [x] Browser-Belege hell/dunkel `r185-*` und `docs/artifacts/gui-parity/r185-browser-proof.md`; 0 JS-Ausnahmen
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy, `cargo test -p socdof-ui --lib` (655), Core-Ledger-Tests, `trunk build --release`, `node freebuff-status/render.mjs`
+- [ ] Offen: native Sichtprüfung am echten Fenster; optional PDF-Export der Druckansicht

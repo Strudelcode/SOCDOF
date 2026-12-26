@@ -6690,3 +6690,17 @@ Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fe
 **Tests/Texte/Belege.** 4 neue UI-Tests (`tax_ledger_collects_trips_manual_bookings_and_opening_balances`, `tax_ledger_rejects_invalid_bookings_and_keeps_the_dialog_open`, `tax_ledger_renders_empty_and_filtered_states`, `escape_leaves_the_tax_ledger_tab`), 653 gesamt; 44 neue Texte in de/en/fr/es, Katalog 4044. Browser-Belege `r184-*` hell/dunkel und `r184-browser-proof.md`, 0 JS-Ausnahmen.
 
 **Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (653), `trunk build --release`, `node freebuff-status/render.mjs`.
+
+## Runde 185 — Steuerberater-Kassenbuch: Bearbeiten, Löschen, Druckansicht, Aussteller (2026-12-26)
+
+**Feature.** Der Runde-184-Reiter „Steuerberater“ in der Therapiepraxis ist vollständig: Manuelle Buchungen lassen sich bearbeiten und nach Rückfrage löschen, der Monat hat eine saubere Druckansicht, und der Ausstellername ist editierbar und bleibt gespeichert.
+
+**Datenpfad.** `LedgerTransaction` im Kern `tax_advisor_ledger` trägt jetzt `journal_id: Option<Uuid>`; Journaleinträge liefern ihre ID mit, andere Quellen `None`. Nur Zeilen mit Journal-Bezug erscheinen unter „Manuelle Buchungen“. Bearbeiten aktualisiert denselben `JournalEntry` (`update_journal_entry`), Löschen entfernt ihn nach Bestätigung (`delete_journal_entry`); danach wird das Kassenbuch neu geladen, sodass Kennzahlen, Endbestand, Kasse/Bank und Tabelle sofort stimmen. Der Aussteller liegt im Setting `tax_advisor_ledger_owner`, wird beim Laden gelesen und vor Exporten/Druck verwendet.
+
+**Bedienung.** Unter der Tabelle listet „Manuelle Buchungen“ jede Journalbuchung des Monats mit „Bearbeiten“ (öffnet den vorausgefüllten Dialog „Buchung bearbeiten“) und „Löschen“ (Dialog „Buchung löschen“ mit Bestätigung). Erfolge erscheinen als Badge „Buchung aktualisiert“, „Buchung gelöscht“, „Ausstellername gespeichert“; Fehler bleiben im offenen Dialog. „Drucken“ öffnet eine reine Monatsseite ohne Tabs, Aktionen, Suche oder Filter (Aussteller, Zeitraum, Kennzahlen, Tabelle, Fußzeile); Escape schließt zuerst Druckansicht/Dialoge und verlässt erst danach den Reiter. „Aussteller“ öffnet den Dialog „Ausstellernamen bearbeiten“ (leere Eingabe wird abgelehnt).
+
+**Tests/Texte/Belege.** Zwei neue UI-Tests (`tax_ledger_edits_and_deletes_manual_bookings_with_live_totals`, `tax_ledger_issuer_persists_and_the_print_sheet_has_no_controls`), 655 gesamt; 22 neue Texte in de/en/fr/es, Katalog 4066. Browser-Belege `r185-*` hell/dunkel (Bearbeiten, Fehler, Aktualisiert, Löschen-Bestätigung, Gelöscht, Aussteller, Druckansicht) und `r185-browser-proof.md`, 0 JS-Ausnahmen.
+
+**Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (655), Core-Ledger-Tests (5), `trunk build --release`, `node freebuff-status/render.mjs`.
+
+**Grenzen/Nächster Schritt.** Die Druckansicht ist eine Bildschirmvorschau; ein PDF-Export und eine native Sichtprüfung am echten Fenster bleiben offen.

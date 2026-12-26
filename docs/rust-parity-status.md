@@ -20,6 +20,13 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 185 (2026-12-26).** Das **Steuerberater-Kassenbuch** der Therapiepraxis ist vollständig:
+> manuelle Buchungen bearbeiten und nach Rückfrage löschen (Kennzahlen, Endbestand und Journal
+> sofort aktuell), saubere Monats-Druckansicht ohne Bedienelemente, Ausstellername editierbar und
+> persistiert. `LedgerTransaction` trägt dafür `journal_id`. 22 neue Texte (Katalog 4066),
+> 2 neue UI-Tests (655 gesamt), Belege `r185-*` hell/dunkel und `r185-browser-proof.md`,
+> 0 JS-Ausnahmen. Offen: native Sichtprüfung und optionaler PDF-Export der Druckansicht.
+
 > **Runde 184 (2026-12-26).** Die Therapiepraxis hat jetzt das **Steuerberater-Kassenbuch**
 > der Vorlage: neuer Reiter „Steuerberater“ mit Jahres-/Monatswechsel, Kennzahlen, Tabelle,
 > Suche und Konto-Filter, manuellen Buchungen als echte Journaleinträge, Anfangssaldo je Jahr
@@ -475,7 +482,7 @@ der Filter ist ein Substring der Szenen-ID.
 - 14 Einstellungs-Sektionen, 20 Launcher-Module (vollständig, `table` ist neu)
 - 4.044 i18n-Keys je Sprache (de/en/fr/es), `catalogue-keys.json` generiert
 - `cargo test -p socdof-core --lib`: 446 Tests, 0 Fehler
-- `cargo test -p socdof-ui --lib`: 653 Tests, 0 Fehler (Runde 184); `cargo test -p socdof-ui --test visual`: 2/2;
+- `cargo test -p socdof-ui --lib`: 655 Tests, 0 Fehler (Runde 185); `cargo test -p socdof-ui --test visual`: 2/2;
   `--test taskbar_menu`: 6/6
 - Telefon-Sweep: 1.464 Fälle (360/390/412/432 px × Light/Dark) ohne Überlauf
 - `cargo fmt --check` und `cargo clippy --all-targets -D warnings` sauber (2026-11-28)

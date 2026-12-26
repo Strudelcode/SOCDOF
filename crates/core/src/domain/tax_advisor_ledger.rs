@@ -54,6 +54,8 @@ pub struct LedgerTransaction {
     pub kind: LedgerKind,
     /// Cash or bank.
     pub channel: LedgerChannel,
+    /// Journal entry behind a manual booking, when this transaction comes from the journal.
+    pub journal_id: Option<Uuid>,
 }
 
 impl LedgerTransaction {
@@ -70,6 +72,7 @@ impl LedgerTransaction {
             amount: Money::from_cents(amount.cents().abs()),
             kind,
             channel,
+            journal_id: None,
         }
     }
 }
@@ -246,7 +249,7 @@ pub fn build_tax_advisor_transactions(
     }
 
     for entry in journal_entries {
-        transactions.push(LedgerTransaction::new(
+        let mut transaction = LedgerTransaction::new(
             entry.booked_at,
             entry.description.clone(),
             entry.gross(),
@@ -258,7 +261,9 @@ pub fn build_tax_advisor_transactions(
                 BookingChannel::Cash => LedgerChannel::Cash,
                 BookingChannel::Bank => LedgerChannel::Bank,
             },
-        ));
+        );
+        transaction.journal_id = Some(entry.id);
+        transactions.push(transaction);
     }
 
     transactions.sort_by(|left, right| {
@@ -985,6 +990,7 @@ mod tests {
             amount: Money::from_cents(amount),
             kind,
             channel,
+            journal_id: None,
         }
     }
 
