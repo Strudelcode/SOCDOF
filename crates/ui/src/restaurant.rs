@@ -5,7 +5,7 @@ use crate::components::{
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::theme::Theme;
-use crate::tokens::FONT_SMALL;
+use crate::tokens::{FONT_SMALL, RADIUS_CONTROL, RADIUS_DIALOG};
 use egui::{Context, RichText};
 use socdof_core::domain::invoice::{Invoice, InvoiceLine, InvoiceStatus};
 use socdof_core::domain::pos::{PaymentMethod as PosPaymentMethod, PosOrder, PosOrderLine};
@@ -792,9 +792,11 @@ fn ribbon_counters(
 }
 
 /// One pill of the view switcher, with the count badge of the reference.
+#[allow(clippy::too_many_arguments)]
 fn restaurant_tab(
     ui: &mut egui::Ui,
     theme: &Theme,
+    focus: &mut FocusState,
     icon: crate::icons::Icon,
     label: &str,
     count: usize,
@@ -812,20 +814,28 @@ fn restaurant_tab(
             .layout_no_wrap(title_text, egui::FontId::proportional(FONT_SMALL), text);
     let width = 14.0 + 14.0 + 8.0 + title.size().x + 12.0;
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 32.0), egui::Sense::hover());
-    let response = ui.interact(rect, control_id(name), egui::Sense::click());
+    let hit =
+        crate::components::custom_control(ui, focus, control_id(name), rect, egui::Sense::click());
     if active {
         ui.painter().rect(
             rect,
-            egui::Rounding::same(9.0),
+            egui::Rounding::same(12.0),
             theme.palette.surface,
             egui::Stroke::new(1.0_f32, theme.palette.border),
         );
-    } else if response.hovered() {
+    } else if hit.hover_t > 0.0 {
         ui.painter().rect_filled(
             rect,
-            egui::Rounding::same(9.0),
-            crate::tokens::with_alpha(theme.palette.text, 8),
+            egui::Rounding::same(12.0),
+            crate::motion::mix(
+                egui::Color32::TRANSPARENT,
+                crate::tokens::with_alpha(theme.palette.text, 8),
+                hit.hover_t,
+            ),
         );
+    }
+    if hit.focused {
+        focus.ring_round(ui, theme, rect, 12.0);
     }
     icon.draw(
         ui.painter(),
@@ -845,29 +855,44 @@ fn restaurant_tab(
         title,
         text,
     );
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
+    let _ = hit
+        .response
+        .clone()
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    hit.activated
 }
 
 /// Small selectable chip used by the area and category filters.
-fn select_chip(ui: &mut egui::Ui, theme: &Theme, label: &str, active: bool, name: &str) -> bool {
+fn select_chip(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    focus: &mut FocusState,
+    label: &str,
+    active: bool,
+    name: &str,
+) -> bool {
     let font = egui::FontId::proportional(FONT_SMALL);
     let galley = ui
         .painter()
         .layout_no_wrap(label.to_string(), font, theme.palette.text);
     let (rect, _) =
         ui.allocate_exact_size(galley.size() + egui::vec2(24.0, 12.0), egui::Sense::hover());
-    let response = ui.interact(rect, control_id(name), egui::Sense::click());
+    let hit =
+        crate::components::custom_control(ui, focus, control_id(name), rect, egui::Sense::click());
     let fill = if active {
         theme.palette.warning
-    } else if response.hovered() {
-        crate::tokens::with_alpha(theme.palette.text, 14)
     } else {
-        crate::tokens::with_alpha(theme.palette.text, 7)
+        crate::motion::mix(
+            crate::tokens::with_alpha(theme.palette.text, 7),
+            crate::tokens::with_alpha(theme.palette.text, 14),
+            hit.hover_t,
+        )
     };
     ui.painter()
-        .rect_filled(rect, egui::Rounding::same(8.0), fill);
+        .rect_filled(rect, egui::Rounding::same(12.0), fill);
+    if hit.focused {
+        focus.ring_round(ui, theme, rect, 12.0);
+    }
     ui.painter().galley(
         rect.min + egui::vec2(12.0, 6.0),
         galley,
@@ -877,9 +902,11 @@ fn select_chip(ui: &mut egui::Ui, theme: &Theme, label: &str, active: bool, name
             theme.palette.text_muted
         },
     );
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
+    let _ = hit
+        .response
+        .clone()
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    hit.activated
 }
 
 /// One table of the floor plan: amber when occupied, ringed when selected.
@@ -888,6 +915,7 @@ fn table_tile(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &UiTexts,
+    focus: &mut FocusState,
     table: &RestaurantTable,
     order: Option<&TableOrder>,
     selected: bool,
@@ -895,29 +923,39 @@ fn table_tile(
     width: f32,
 ) -> bool {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 100.0), egui::Sense::hover());
-    let response = ui.interact(
-        rect,
+    let hit = crate::components::custom_control(
+        ui,
+        focus,
         control_id(&format!("restaurant-table-{}", table.name)),
+        rect,
         egui::Sense::click(),
     );
     let accent = theme.palette.warning;
     let occupied = order.is_some();
     let fill = if selected {
         crate::tokens::with_alpha(accent, 18)
-    } else if response.hovered() {
-        theme.palette.surface_muted
     } else {
-        theme.palette.surface
+        crate::motion::mix(
+            theme.palette.surface,
+            theme.palette.surface_muted,
+            hit.hover_t,
+        )
     };
     let stroke = if selected {
         egui::Stroke::new(1.6_f32, accent)
     } else if occupied {
         egui::Stroke::new(1.0_f32, crate::tokens::with_alpha(accent, 55))
     } else {
-        egui::Stroke::new(1.0_f32, theme.palette.border)
+        egui::Stroke::new(
+            1.0_f32,
+            crate::motion::mix(theme.palette.border, theme.accent.border, hit.hover_t),
+        )
     };
     ui.painter()
-        .rect(rect, egui::Rounding::same(14.0), fill, stroke);
+        .rect(rect, egui::Rounding::same(RADIUS_DIALOG), fill, stroke);
+    if hit.focused {
+        focus.ring_round(ui, theme, rect, RADIUS_DIALOG);
+    }
     let inner = rect.shrink(12.0);
     let clipped = ui.painter().with_clip_rect(rect.shrink(2.0));
     let mut head = ui.child_ui(
@@ -994,9 +1032,11 @@ fn table_tile(
             );
         }
     }
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
+    let _ = hit
+        .response
+        .clone()
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    hit.activated
 }
 
 /// Lays out one line of text and cuts it with an ellipsis at `width`.
@@ -1023,33 +1063,39 @@ fn truncated_line(
 fn dish_tile(
     ui: &mut egui::Ui,
     theme: &Theme,
+    focus: &mut FocusState,
     dish: &MenuItem,
     currency: &str,
     width: f32,
 ) -> bool {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 84.0), egui::Sense::hover());
-    let response = ui.interact(
-        rect,
+    let hit = crate::components::custom_control(
+        ui,
+        focus,
         control_id(&format!("restaurant-dish-{}", dish.id)),
+        rect,
         egui::Sense::click(),
     );
     ui.painter().rect(
         rect,
-        egui::Rounding::same(11.0),
-        if response.hovered() {
-            crate::tokens::with_alpha(theme.palette.warning, 12)
-        } else {
-            theme.palette.surface_muted
-        },
+        egui::Rounding::same(RADIUS_CONTROL),
+        crate::motion::mix(
+            theme.palette.surface_muted,
+            crate::tokens::with_alpha(theme.palette.warning, 12),
+            hit.hover_t,
+        ),
         egui::Stroke::new(
             1.0_f32,
-            if response.hovered() {
-                crate::tokens::with_alpha(theme.palette.warning, 60)
-            } else {
-                theme.palette.border
-            },
+            crate::motion::mix(
+                theme.palette.border,
+                crate::tokens::with_alpha(theme.palette.warning, 60),
+                hit.hover_t,
+            ),
         ),
     );
+    if hit.focused {
+        focus.ring_round(ui, theme, rect, RADIUS_CONTROL);
+    }
     let inner = rect.shrink(10.0);
     let clipped = ui.painter().with_clip_rect(rect.shrink(2.0));
     let mut head = ui.child_ui(
@@ -1091,7 +1137,7 @@ fn dish_tile(
     ui.painter().rect_filled(
         plus,
         egui::Rounding::same(6.0),
-        if response.hovered() {
+        if hit.hover_t > 0.0 {
             theme.palette.warning
         } else {
             theme.palette.surface
@@ -1102,15 +1148,17 @@ fn dish_tile(
         egui::Align2::CENTER_CENTER,
         "+",
         egui::FontId::proportional(12.0),
-        if response.hovered() {
+        if hit.hover_t > 0.0 {
             crate::theme::contrast_text(theme.palette.warning)
         } else {
             theme.palette.text_muted
         },
     );
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
+    let _ = hit
+        .response
+        .clone()
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    hit.activated
 }
 
 /// Monogram of a dish, used where the bundled font has no emoji glyph.
@@ -1334,6 +1382,7 @@ pub fn restaurant_window(
                             if restaurant_tab(
                                 ui,
                                 theme,
+                                focus,
                                 icon,
                                 texts.get(key),
                                 count,
@@ -1362,6 +1411,7 @@ pub fn restaurant_window(
                                         ui,
                                         theme,
                                         texts,
+                                        focus,
                                         state,
                                         &currency,
                                         false,
@@ -1401,6 +1451,7 @@ pub fn restaurant_window(
                             ui,
                             theme,
                             texts,
+                            focus,
                             state,
                             &currency,
                             &mut category,
@@ -1411,6 +1462,7 @@ pub fn restaurant_window(
                             ui,
                             theme,
                             texts,
+                            focus,
                             state,
                             &currency,
                             true,
@@ -1472,6 +1524,7 @@ pub fn restaurant_window(
                                     col,
                                     theme,
                                     texts,
+                                    focus,
                                     order,
                                     time_of(order.opened_at),
                                     &mut status_change,
@@ -1544,7 +1597,7 @@ pub fn restaurant_window(
                             );
                         });
                         ui.add_space(8.0);
-                        menu_filter_row(ui, theme, texts, state, &mut category);
+                        menu_filter_row(ui, theme, texts, focus, state, &mut category);
                         ui.add_space(8.0);
                         let dishes = state.filtered_menu();
                         if dishes.is_empty() {
@@ -1947,6 +2000,7 @@ pub fn restaurant_window(
                             if select_chip(
                                 ui,
                                 theme,
+                                focus,
                                 texts.get(payment_key(Some(method))),
                                 state.payment_method == method,
                                 &format!("restaurant-pay-{method}"),
@@ -2383,6 +2437,7 @@ fn floor_and_menu(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &UiTexts,
+    focus: &mut FocusState,
     state: &mut RestaurantState,
     currency: &str,
     with_menu: bool,
@@ -2402,6 +2457,7 @@ fn floor_and_menu(
             if select_chip(
                 ui,
                 theme,
+                focus,
                 texts.get(key),
                 state.area_filter == value,
                 &format!("restaurant-area-{value}"),
@@ -2437,6 +2493,7 @@ fn floor_and_menu(
                     ui,
                     theme,
                     texts,
+                    focus,
                     table,
                     order,
                     state.selected_table == table.name,
@@ -2452,15 +2509,26 @@ fn floor_and_menu(
         });
     if with_menu {
         ui.add_space(12.0);
-        quick_menu(ui, theme, texts, state, currency, category, add_to_order);
+        quick_menu(
+            ui,
+            theme,
+            texts,
+            focus,
+            state,
+            currency,
+            category,
+            add_to_order,
+        );
     }
 }
 
 /// Quick picker under the floor plan: search, category chips and the dish tiles.
+#[allow(clippy::too_many_arguments)]
 fn quick_menu(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &UiTexts,
+    focus: &mut FocusState,
     state: &mut RestaurantState,
     currency: &str,
     category: &mut Option<String>,
@@ -2488,7 +2556,7 @@ fn quick_menu(
             });
         });
         ui.add_space(6.0);
-        menu_filter_row(ui, theme, texts, state, category);
+        menu_filter_row(ui, theme, texts, focus, state, category);
         ui.add_space(8.0);
         let dishes = state.filtered_menu();
         let columns = if ui.available_width() < 480.0 {
@@ -2505,7 +2573,7 @@ fn quick_menu(
             .spacing([8.0, 8.0])
             .show(ui, |ui| {
                 for (index, dish) in dishes.iter().enumerate() {
-                    if dish_tile(ui, theme, dish, currency, tile_width) {
+                    if dish_tile(ui, theme, focus, dish, currency, tile_width) {
                         *add_to_order = Some(dish.id);
                     }
                     if index % columns == columns - 1 {
@@ -2529,6 +2597,7 @@ fn menu_filter_row(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &UiTexts,
+    focus: &mut FocusState,
     state: &RestaurantState,
     category: &mut Option<String>,
 ) {
@@ -2536,6 +2605,7 @@ fn menu_filter_row(
         if select_chip(
             ui,
             theme,
+            focus,
             texts.get("restaurant_all"),
             state.category_filter == "all",
             "restaurant-cat-all",
@@ -2546,6 +2616,7 @@ fn menu_filter_row(
             if select_chip(
                 ui,
                 theme,
+                focus,
                 texts.get(category_key(cat)),
                 state.category_filter == cat,
                 &format!("restaurant-cat-{cat}"),
@@ -2846,6 +2917,7 @@ fn kitchen_card(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &UiTexts,
+    focus: &mut FocusState,
     order: &TableOrder,
     time: String,
     status_change: &mut Option<(Uuid, &'static str)>,
@@ -2915,12 +2987,30 @@ fn kitchen_card(
                         )
                         .sense(egui::Sense::click()),
                     );
-                    let response = ui.interact(
-                        response.rect,
+                    let rect = response.rect;
+                    let hit = crate::components::custom_control(
+                        ui,
+                        focus,
                         control_id(&format!("restaurant-kitchen-back-{}", order.id)),
+                        rect,
                         egui::Sense::click(),
                     );
-                    if response.clicked() {
+                    if hit.hover_t > 0.0 {
+                        ui.painter().rect(
+                            rect,
+                            egui::Rounding::same(RADIUS_CONTROL),
+                            crate::motion::mix(
+                                egui::Color32::TRANSPARENT,
+                                theme.accent.light,
+                                hit.hover_t,
+                            ),
+                            egui::Stroke::NONE,
+                        );
+                    }
+                    if hit.focused {
+                        focus.ring(ui, theme, rect);
+                    }
+                    if hit.activated {
                         *status_change = Some((order.id, "ordered"));
                     }
                 });
@@ -2938,12 +3028,30 @@ fn kitchen_card(
                         )
                         .sense(egui::Sense::click()),
                     );
-                    let response = ui.interact(
-                        response.rect,
+                    let rect = response.rect;
+                    let hit = crate::components::custom_control(
+                        ui,
+                        focus,
                         control_id(&format!("restaurant-kitchen-ready-{}", order.id)),
+                        rect,
                         egui::Sense::click(),
                     );
-                    if response.clicked() {
+                    if hit.hover_t > 0.0 {
+                        ui.painter().rect(
+                            rect,
+                            egui::Rounding::same(RADIUS_CONTROL),
+                            crate::motion::mix(
+                                egui::Color32::TRANSPARENT,
+                                theme.accent.light,
+                                hit.hover_t,
+                            ),
+                            egui::Stroke::NONE,
+                        );
+                    }
+                    if hit.focused {
+                        focus.ring(ui, theme, rect);
+                    }
+                    if hit.activated {
                         *status_change = Some((order.id, "ready"));
                     }
                 });

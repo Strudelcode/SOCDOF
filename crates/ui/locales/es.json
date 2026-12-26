@@ -2522,6 +2522,8 @@
   "reports_flow_balance": "Saldo",
   "reports_flow_empty_hint": "No hay ingresos ni gastos en este año. Elige otro año o registra apuntes en Contabilidad.",
   "reports_flow_empty_title": "Sin datos en el año",
+  "reports_reload": "Recargar",
+  "reports_flow_this_year": "Año actual",
   "reports_flow_expense": "Gastos",
   "reports_flow_hint": "Pasa el ratón por el gráfico o haz clic y usa las flechas para leer los valores mensuales.",
   "reports_flow_income": "Ingresos",

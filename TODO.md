@@ -1252,3 +1252,13 @@
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/App/CLI und Web wasm, `cargo test -p socdof-ui --lib` (657), `trunk build --release`, `node freebuff-status/render.mjs`
 - [ ] Offen (Runde 188): native Sichtprüfung am echten Fenster; restliche Spezial-Controls in Widgets, Restaurant und Textwerk nutzen noch eigene Hover-/Fokusspuren; weitere Leerzustände ohne Aktion (z. B. Einkauf, Rechnungen, Berichte) auf den neuen Aktions-Baustein heben
 - [ ] Offen (Altbestand, nicht im Gate): `cargo test -p socdof-ui --test visual` hat veraltete Golden-Snapshots aus Vorrunden (1 von 2 Tests grün, viele Szenen-Goldens passen nicht mehr zur App); mit `UPDATE_SNAPSHOTS=1` in einer eigenen Runde neu aufnehmen
+
+## Runde 188 — Spezial-Controls, Leerzustände und Goldens (2026-12-26)
+
+- [x] Neuer gemeinsamer Baustein `components::custom_control` (Fokus-Registrierung, Klick-Fokus, Enter/Space-Aktivierung, `motion::hover_t`); Textwerk (Band, Dokumentleiste, Stil-/Zeichen-/Ausrichtungszellen, Dialoge), Widgets (Karten, Schnellchips, Filter, Zahnrad/Konfigurieren/Anheften, Einstellungsdialog, Segment-Schalter) und Restaurant (Tabs, Filter-Chips, Tisch- und Gerichtekacheln, Küchenknöpfe) nutzen ihn mit Fokusring und weichem Hover-Verlauf
+- [x] Leerzustände auf `components::empty_state_action` gehoben: Einkauf (Neue Bestellung / Filter zurücksetzen), Rechnungen (Filter zurücksetzen), Angebote (Neues Angebot / Filter zurücksetzen), Berichte (Neu laden / Aktuelles Jahr)
+- [x] 2 neue Texte `reports_reload` und `reports_flow_this_year` in de/en/fr/es, Katalog 4071; 1 neuer UI-Test `custom_control_takes_keyboard_focus_and_activates_with_enter`, 658 UI-Tests; Leerzustands-Asserts in Einkauf und Berichte erweitert
+- [x] Golden-Snapshots mit `UPDATE_SNAPSHOTS=1 cargo test -p socdof-ui --test visual` neu erzeugt (124 Dateien; Grund: nachgeportete Screens, gemeinsame Kit-Bausteine, Tab-Leiste, Dialogbreiten und neue Leerzustände); danach ist `cargo test -p socdof-ui --test visual` ohne Update grün und im Gate
+- [x] Browser-Belege hell/dunkel `r188-*` und `docs/artifacts/gui-parity/r188-browser-proof.md`; Tastaturfokus in Widgets, Restaurant und Textwerk, Leerzustände Einkauf/Rechnungen/Berichte; 0 JS-Ausnahmen
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/App/CLI und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (658), `cargo test -p socdof-ui --test visual`, `trunk build --release`, `node freebuff-status/render.mjs`
+- [ ] Offen: native Sichtprüfung am echten Fenster (hell/dunkel); weitere Leerzustände ohne Aktion (z. B. Lagerbewegungen, Flotte, Projekte, Benutzer, Studio, Support, Galerie, Einstellungen) auf `empty_state_action` heben

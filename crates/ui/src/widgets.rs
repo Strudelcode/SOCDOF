@@ -1593,7 +1593,7 @@ pub fn widgets_app(
     for (index, item) in filtered.iter().enumerate() {
         let height = heights[index];
         let card = Rect::from_min_size(Pos2::new(card_left, top), Vec2::new(card_width, height));
-        widget_card(ui, &painter, theme, &labels, item, card, layer, now);
+        widget_card(ui, &painter, theme, &labels, item, card, focus, layer, now);
         top += height + 20.0;
     }
 
@@ -1624,7 +1624,7 @@ pub fn widgets_app(
         );
     }
 
-    widget_settings_modal(ui, theme, &labels, layer, now);
+    widget_settings_modal(ui, theme, &labels, focus, layer, now);
 
     if layer.filter_open {
         let menu = Rect::from_min_size(
@@ -1649,14 +1649,26 @@ pub fn widgets_app(
                 Pos2::new(menu.left() + 6.0, menu.top() + 28.0 + row as f32 * 32.0),
                 Vec2::new(menu.width() - 12.0, 28.0),
             );
-            let response = ui.interact(
-                rect,
+            let hit = crate::components::custom_control(
+                ui,
+                focus,
                 Id::new(("socdof-widgets-filter-option", row)),
+                rect,
                 Sense::click(),
             );
             let selected = layer.filter == *option;
             if selected {
                 painter.rect(rect, Rounding::same(12.0), theme.accent.light, Stroke::NONE);
+            } else if hit.hover_t > 0.0 {
+                painter.rect(
+                    rect,
+                    Rounding::same(12.0),
+                    crate::motion::mix(Color32::TRANSPARENT, theme.accent.light, hit.hover_t),
+                    Stroke::NONE,
+                );
+            }
+            if hit.focused {
+                focus.ring(ui, theme, rect);
             }
             painter.text(
                 Pos2::new(rect.left() + 10.0, rect.center().y),
@@ -1695,7 +1707,7 @@ pub fn widgets_app(
                 FontId::new(10.0, egui::FontFamily::Monospace),
                 theme.palette.text_muted,
             );
-            if response.clicked() {
+            if hit.activated {
                 layer.filter = *option;
                 layer.filter_open = false;
             }
@@ -1708,6 +1720,7 @@ fn segmented(
     ui: &mut Ui,
     painter: &egui::Painter,
     theme: &Theme,
+    focus: &mut FocusState,
     rect: Rect,
     options: &[&str],
     selected: usize,
@@ -1720,31 +1733,37 @@ fn segmented(
             Pos2::new(rect.left() + index as f32 * (cell_width + 4.0), rect.top()),
             Vec2::new(cell_width, rect.height()),
         );
-        let response = ui.interact(
-            cell,
+        let hit = crate::components::custom_control(
+            ui,
+            focus,
             Id::new(("socdof-widgets-seg", rect.top() as i32, index)),
+            cell,
             Sense::click(),
         );
         let active = index == selected;
+        let fill = if active {
+            theme.accent.base
+        } else {
+            crate::motion::mix(
+                theme.palette.background,
+                theme.palette.surface_muted,
+                hit.hover_t,
+            )
+        };
+        let stroke = if active {
+            theme.accent.base
+        } else {
+            crate::motion::mix(theme.palette.border, theme.accent.border, hit.hover_t)
+        };
         painter.rect(
             cell,
             Rounding::same(8.0),
-            if active {
-                theme.accent.base
-            } else if response.hovered() {
-                theme.palette.surface_muted
-            } else {
-                theme.palette.background
-            },
-            Stroke::new(
-                1.0_f32,
-                if active {
-                    theme.accent.base
-                } else {
-                    theme.palette.border
-                },
-            ),
+            fill,
+            Stroke::new(1.0_f32, stroke),
         );
+        if hit.focused {
+            focus.ring(ui, theme, cell);
+        }
         painter.text(
             cell.center(),
             egui::Align2::CENTER_CENTER,
@@ -1756,7 +1775,7 @@ fn segmented(
                 theme.palette.text
             },
         );
-        if response.clicked() {
+        if hit.activated {
             picked = Some(index);
         }
     }
@@ -1768,6 +1787,7 @@ fn modal_button(
     ui: &mut Ui,
     painter: &egui::Painter,
     theme: &Theme,
+    focus: &mut FocusState,
     rect: Rect,
     label: &str,
     primary: bool,
@@ -1777,21 +1797,16 @@ fn modal_button(
         rect.left() as i32,
         rect.top() as i32,
     ));
-    let response = ui.interact(rect, id, Sense::click());
-    painter.rect(
-        rect,
-        Rounding::same(12.0),
-        if primary {
-            if response.hovered() {
-                theme.accent.hover
-            } else {
-                theme.accent.base
-            }
-        } else {
-            theme.palette.surface_muted
-        },
-        Stroke::NONE,
-    );
+    let hit = crate::components::custom_control(ui, focus, id, rect, Sense::click());
+    let fill = if primary {
+        crate::motion::mix(theme.accent.base, theme.accent.hover, hit.hover_t)
+    } else {
+        crate::motion::mix(theme.palette.surface_muted, theme.accent.light, hit.hover_t)
+    };
+    painter.rect(rect, Rounding::same(12.0), fill, Stroke::NONE);
+    if hit.focused {
+        focus.ring(ui, theme, rect);
+    }
     painter.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
@@ -1803,7 +1818,7 @@ fn modal_button(
             theme.palette.text
         },
     );
-    response.clicked()
+    hit.activated
 }
 
 /// Small uppercase section label of the customizer.
@@ -1822,6 +1837,7 @@ fn widget_settings_modal(
     ui: &mut Ui,
     theme: &Theme,
     labels: &WidgetLabels,
+    focus: &mut FocusState,
     layer: &mut WidgetLayer,
     now: i64,
 ) {
@@ -1865,18 +1881,35 @@ fn widget_settings_modal(
         Pos2::new(panel.right() - 22.0, panel.top() + 26.0),
         Vec2::splat(22.0),
     );
-    let close_response = ui.interact(close, Id::new("socdof-widgets-modal-close"), Sense::click());
+    let close_hit = crate::components::custom_control(
+        ui,
+        focus,
+        Id::new("socdof-widgets-modal-close"),
+        close,
+        Sense::click(),
+    );
+    if close_hit.hover_t > 0.0 {
+        painter.rect(
+            close,
+            Rounding::same(8.0),
+            crate::motion::mix(Color32::TRANSPARENT, theme.accent.light, close_hit.hover_t),
+            Stroke::NONE,
+        );
+    }
     Icon::Close.draw(
         &painter,
         Rect::from_center_size(close.center(), Vec2::splat(13.0)),
-        if close_response.hovered() {
+        if close_hit.response.hovered() || close_hit.focused {
             theme.palette.text
         } else {
             theme.palette.text_muted
         },
         1.8,
     );
-    if close_response.clicked() {
+    if close_hit.focused {
+        focus.ring(ui, theme, close);
+    }
+    if close_hit.activated {
         layer.settings = None;
         return;
     }
@@ -1892,6 +1925,7 @@ fn widget_settings_modal(
         ui,
         &painter,
         theme,
+        focus,
         Rect::from_min_size(Pos2::new(left, y), Vec2::new(width, 26.0)),
         &BACKGROUND_MODES,
         draft.background,
@@ -1905,6 +1939,7 @@ fn widget_settings_modal(
         ui,
         &painter,
         theme,
+        focus,
         Rect::from_min_size(Pos2::new(left, y), Vec2::new(width, 26.0)),
         &FONT_STYLES,
         draft.font,
@@ -1947,6 +1982,7 @@ fn widget_settings_modal(
         ui,
         &painter,
         theme,
+        focus,
         Rect::from_min_size(Pos2::new(left, y), Vec2::new(half, 26.0)),
         &["Normal", "Hintergrund"],
         draft.layer,
@@ -1958,6 +1994,7 @@ fn widget_settings_modal(
         ui,
         &painter,
         theme,
+        focus,
         lock,
         if draft.locked { "Gesperrt" } else { "Sperren" },
         draft.locked,
@@ -1974,6 +2011,7 @@ fn widget_settings_modal(
                 ui,
                 &painter,
                 theme,
+                focus,
                 Rect::from_min_size(Pos2::new(left, y), Vec2::new(width, 26.0)),
                 &["Digital", "Analog"],
                 draft.clock_type,
@@ -1987,6 +2025,7 @@ fn widget_settings_modal(
                 ui,
                 &painter,
                 theme,
+                focus,
                 Rect::from_min_size(Pos2::new(left, y), Vec2::new(width, 26.0)),
                 &["24 h", "12 h"],
                 draft.clock_format,
@@ -2038,28 +2077,36 @@ fn widget_settings_modal(
                     Vec2::new((width - 12.0) / 4.0, 24.0),
                 );
                 let active = draft.quick_actions.contains(&index);
-                let response = ui.interact(
-                    chip,
+                let hit = crate::components::custom_control(
+                    ui,
+                    focus,
                     Id::new(("socdof-widgets-quick", index)),
+                    chip,
                     Sense::click(),
                 );
+                let fill = if active {
+                    theme.accent.base.linear_multiply(0.16)
+                } else {
+                    crate::motion::mix(
+                        theme.palette.background,
+                        theme.palette.surface_muted,
+                        hit.hover_t,
+                    )
+                };
+                let stroke = if active {
+                    theme.accent.base
+                } else {
+                    crate::motion::mix(theme.palette.border, theme.accent.border, hit.hover_t)
+                };
                 painter.rect(
                     chip,
                     Rounding::same(8.0),
-                    if active {
-                        theme.accent.base.linear_multiply(0.16)
-                    } else {
-                        theme.palette.background
-                    },
-                    Stroke::new(
-                        1.0_f32,
-                        if active {
-                            theme.accent.base
-                        } else {
-                            theme.palette.border
-                        },
-                    ),
+                    fill,
+                    Stroke::new(1.0_f32, stroke),
                 );
+                if hit.focused {
+                    focus.ring(ui, theme, chip);
+                }
                 painter.text(
                     chip.center(),
                     egui::Align2::CENTER_CENTER,
@@ -2071,7 +2118,7 @@ fn widget_settings_modal(
                         theme.palette.text
                     },
                 );
-                if response.clicked() {
+                if hit.activated {
                     if let Some(position) =
                         draft.quick_actions.iter().position(|entry| *entry == index)
                     {
@@ -2096,14 +2143,14 @@ fn widget_settings_modal(
     ] {
         let plus = Rect::from_min_size(Pos2::new(right - 26.0, y - 11.0), Vec2::splat(24.0));
         let minus = Rect::from_min_size(Pos2::new(right - 54.0, y - 11.0), Vec2::splat(24.0));
-        if modal_button(ui, &painter, theme, minus, "−", false) {
+        if modal_button(ui, &painter, theme, focus, minus, "−", false) {
             if label == "Breite" {
                 draft.width = (draft.width - 20.0).max(minimum);
             } else {
                 draft.height = (draft.height - 20.0).max(minimum);
             }
         }
-        if modal_button(ui, &painter, theme, plus, "+", false) {
+        if modal_button(ui, &painter, theme, focus, plus, "+", false) {
             if label == "Breite" {
                 draft.width = (draft.width + 20.0).min(maximum);
             } else {
@@ -2143,11 +2190,11 @@ fn widget_settings_modal(
         Pos2::new(cancel.right() + 8.0, footer_y),
         Vec2::new((width - 8.0) * 0.5, 32.0),
     );
-    if modal_button(ui, &painter, theme, cancel, "Abbrechen", false) {
+    if modal_button(ui, &painter, theme, focus, cancel, "Abbrechen", false) {
         layer.settings = None;
         return;
     }
-    if modal_button(ui, &painter, theme, save, "Speichern", true) {
+    if modal_button(ui, &painter, theme, focus, save, "Speichern", true) {
         let note_color = draft.note_color;
         layer.set_options(kind, draft);
         if kind == WidgetKind::Notes {
@@ -2166,6 +2213,7 @@ fn widget_card(
     labels: &WidgetLabels,
     item: &CatalogItem,
     rect: Rect,
+    focus: &mut FocusState,
     layer: &mut WidgetLayer,
     now: i64,
 ) {
@@ -2205,30 +2253,42 @@ fn widget_card(
         Pos2::new(rect.right() - 32.0, rect.top() + 36.0),
         Vec2::splat(28.0),
     );
-    let gear_response = ui.interact(
-        gear,
+    let gear_hit = crate::components::custom_control(
+        ui,
+        focus,
         Id::new(("socdof-widgets-gear", item.kind as u8)),
+        gear,
         Sense::click(),
     );
-    if gear_response.hovered() {
+    if gear_hit.hover_t > 0.0 {
         painter.rect(
             gear,
             Rounding::same(12.0),
-            theme.palette.surface_muted,
+            crate::motion::mix(
+                Color32::TRANSPARENT,
+                theme.palette.surface_muted,
+                gear_hit.hover_t,
+            ),
             Stroke::NONE,
         );
     }
     Icon::Settings.draw(
         painter,
         Rect::from_center_size(gear.center(), Vec2::splat(16.0)),
-        if gear_response.hovered() {
+        if gear_hit.response.hovered() || gear_hit.focused {
             theme.accent.base
         } else {
             theme.palette.text_muted
         },
         1.7,
     );
-    gear_response.clone().on_hover_text(labels.configure);
+    if gear_hit.focused {
+        focus.ring(ui, theme, gear);
+    }
+    if gear_hit.activated {
+        layer.settings = Some((item.kind, layer.options(item.kind)));
+    }
+    gear_hit.response.clone().on_hover_text(labels.configure);
 
     let configured = layer.options(item.kind);
     let preview = Rect::from_min_size(
@@ -2251,15 +2311,21 @@ fn widget_card(
         Pos2::new(rect.left() + 20.0, footer_top),
         Vec2::new(40.0, 38.0),
     );
-    let configure_response = ui.interact(
-        configure,
+    let configure_hit = crate::components::custom_control(
+        ui,
+        focus,
         Id::new(("socdof-widgets-configure", item.kind as u8)),
+        configure,
         Sense::click(),
     );
     painter.rect(
         configure,
         Rounding::same(16.0),
-        theme.palette.surface_muted,
+        crate::motion::mix(
+            theme.palette.surface_muted,
+            theme.accent.light,
+            configure_hit.hover_t,
+        ),
         Stroke::NONE,
     );
     Icon::Settings.draw(
@@ -2268,30 +2334,42 @@ fn widget_card(
         theme.palette.text,
         1.7,
     );
-    configure_response.clone().on_hover_text(labels.configure);
+    if configure_hit.focused {
+        focus.ring(ui, theme, configure);
+    }
+    if configure_hit.activated {
+        layer.settings = Some((item.kind, layer.options(item.kind)));
+    }
+    configure_hit
+        .response
+        .clone()
+        .on_hover_text(labels.configure);
 
     let pinned = layer.pinned.contains(&item.kind);
     let pin = Rect::from_min_max(
         Pos2::new(configure.right() + 8.0, footer_top),
         Pos2::new(rect.right() - 20.0, footer_top + 38.0),
     );
-    let pin_response = ui.interact(
-        pin,
+    let pin_hit = crate::components::custom_control(
+        ui,
+        focus,
         Id::new(("socdof-widgets-pin", item.kind as u8)),
+        pin,
         Sense::click(),
     );
-    painter.rect(
-        pin,
-        Rounding::same(16.0),
-        if pinned {
-            theme.palette.surface_muted
-        } else if pin_response.hovered() {
-            theme.accent.hover
-        } else {
-            theme.accent.base
-        },
-        Stroke::NONE,
-    );
+    let pin_fill_bg = if pinned {
+        crate::motion::mix(
+            theme.palette.surface_muted,
+            theme.accent.light,
+            pin_hit.hover_t,
+        )
+    } else {
+        crate::motion::mix(theme.accent.base, theme.accent.hover, pin_hit.hover_t)
+    };
+    painter.rect(pin, Rounding::same(16.0), pin_fill_bg, Stroke::NONE);
+    if pin_hit.focused {
+        focus.ring(ui, theme, pin);
+    }
     let pin_fill = if pinned {
         theme.palette.text
     } else {
@@ -2320,10 +2398,10 @@ fn widget_card(
     );
 
     // The gear and the configure tile open the customizer; only the pin button pins.
-    if gear_response.clicked() || configure_response.clicked() {
+    if gear_hit.activated || configure_hit.activated {
         layer.settings = Some((item.kind, layer.options(item.kind)));
     }
-    if pin_response.clicked() {
+    if pin_hit.activated {
         if pinned {
             layer.pinned.retain(|kind| *kind != item.kind);
         } else {

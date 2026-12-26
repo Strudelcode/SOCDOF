@@ -2542,6 +2542,8 @@ pub const UI_KEYS: &[&str] = &[
     "reports_flow_balance",
     "reports_flow_empty_hint",
     "reports_flow_empty_title",
+    "reports_reload",
+    "reports_flow_this_year",
     "reports_flow_expense",
     "reports_flow_hint",
     "reports_flow_income",

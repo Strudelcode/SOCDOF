@@ -719,7 +719,7 @@ pub fn textwerk_window(
     ui: &mut Ui,
     theme: &Theme,
     texts: &UiTexts,
-    _focus: &mut FocusState,
+    focus: &mut FocusState,
     state: &mut TextwerkState,
     store: &Store,
     now: i64,
@@ -734,7 +734,7 @@ pub fn textwerk_window(
 
     let labels = Labels::new(texts.language());
     if state.dialog.is_some() {
-        editor_dialog(ctx, theme, state);
+        editor_dialog(ctx, theme, focus, state);
     }
     let mut y = area.top();
 
@@ -790,22 +790,33 @@ pub fn textwerk_window(
             Vec2::splat(22.0),
         );
         let id = Id::new(("socdof-textwerk-doc", index));
-        let response = ui.interact(button, id, Sense::click());
-        if index == 1 && response.clicked() {
+        let hit = crate::components::custom_control(ui, focus, id, button, Sense::click());
+        if index == 1 && hit.activated {
             state.undo();
-        } else if index == 2 && response.clicked() {
+        } else if index == 2 && hit.activated {
             state.redo();
+        }
+        if hit.hover_t > 0.0 {
+            painter.rect(
+                button,
+                Rounding::same(8.0),
+                theme.accent.light,
+                Stroke::NONE,
+            );
         }
         icon.draw(
             &painter,
             Rect::from_center_size(button.center(), Vec2::splat(15.0)),
-            if response.hovered() {
+            if hit.response.hovered() || hit.focused {
                 Color32::WHITE
             } else {
                 Color32::from_rgb(0xd6, 0xe2, 0xf2)
             },
             1.7,
         );
+        if hit.focused {
+            focus.ring(ui, theme, button);
+        }
     }
     y = doc_bar.bottom();
 
@@ -828,11 +839,21 @@ pub fn textwerk_window(
             Vec2::new(tab_width, strip.height()),
         );
         let id = Id::new(("socdof-textwerk-tab", index));
-        let response = ui.interact(rect, id, Sense::click());
-        if response.clicked() {
+        let hit = crate::components::custom_control(ui, focus, id, rect, Sense::click());
+        if hit.activated {
             state.tab = *tab;
         }
         let active = state.tab == *tab;
+        if hit.hover_t > 0.0 && !active {
+            painter.rect_filled(
+                rect.shrink2(Vec2::new(4.0, 4.0)),
+                Rounding::same(8.0),
+                theme.accent.light,
+            );
+        }
+        if hit.focused {
+            focus.ring(ui, theme, rect.shrink(2.0));
+        }
         painter.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
@@ -864,7 +885,7 @@ pub fn textwerk_window(
     );
     painter.rect_filled(ribbon, Rounding::same(0.0), panel_fill(theme));
     paint_ribbon(
-        ui, &painter, theme, texts, &labels, ribbon, state, store, now,
+        ui, &painter, theme, texts, &labels, ribbon, focus, state, store, now,
     );
     if let Some(key) = state.notice {
         let color = if key.ends_with("error") {
@@ -1117,6 +1138,7 @@ fn paint_ribbon(
     texts: &UiTexts,
     labels: &Labels,
     rect: Rect,
+    focus: &mut FocusState,
     state: &mut TextwerkState,
     store: &Store,
     now: i64,
@@ -1126,7 +1148,7 @@ fn paint_ribbon(
         Pos2::new(rect.right() - 12.0, rect.bottom() - 6.0),
     );
     match state.tab {
-        RibbonTab::Home => paint_home(ui, painter, theme, labels, inner, state),
+        RibbonTab::Home => paint_home(ui, painter, theme, labels, inner, focus, state),
         RibbonTab::File => {
             let actions = [
                 (labels.new_document(), Icon::Plus),
@@ -1136,7 +1158,7 @@ fn paint_ribbon(
                 (labels.export(), Icon::Download),
                 (texts.get("textwerk_save_document"), Icon::BookOpen),
             ];
-            if let Some(index) = paint_action_row(ui, painter, theme, inner, &actions, 0) {
+            if let Some(index) = paint_action_row(ui, painter, theme, inner, focus, &actions, 0) {
                 match index {
                     0 => {
                         state.body.clear();
@@ -1172,7 +1194,7 @@ fn paint_ribbon(
                 (labels.link(), Icon::FileText),
                 (labels.page_break(), Icon::FileText),
             ];
-            if let Some(index) = paint_action_row(ui, painter, theme, inner, &actions, 0) {
+            if let Some(index) = paint_action_row(ui, painter, theme, inner, focus, &actions, 0) {
                 match index {
                     0 => state.insert_text("\nSpalte 1\tSpalte 2\nWert 1\tWert 2\n"),
                     1 => state.open_dialog(DialogKind::Image),
@@ -1187,7 +1209,7 @@ fn paint_ribbon(
                 (labels.orientation(), Icon::Monitor),
                 (labels.columns(), Icon::Widgets),
             ];
-            if let Some(index) = paint_action_row(ui, painter, theme, inner, &actions, 0) {
+            if let Some(index) = paint_action_row(ui, painter, theme, inner, focus, &actions, 0) {
                 match index {
                     0 => state.margins = (state.margins + 1) % 3,
                     1 => state.landscape = !state.landscape,
@@ -1207,6 +1229,7 @@ fn paint_ribbon(
                 theme,
                 labels,
                 row,
+                focus,
                 &mut [
                     (labels.ruler(), &mut state.ruler),
                     (labels.spell_check(), &mut state.spell),
@@ -1215,7 +1238,7 @@ fn paint_ribbon(
             y += 40.0;
             let zoom_row =
                 Rect::from_min_size(Pos2::new(inner.left(), y), Vec2::new(inner.width(), 34.0));
-            paint_zoom_row(ui, painter, theme, labels, zoom_row, state);
+            paint_zoom_row(ui, painter, theme, labels, zoom_row, focus, state);
         }
         RibbonTab::Review => {
             let mut y = inner.top();
@@ -1227,6 +1250,7 @@ fn paint_ribbon(
                 theme,
                 labels,
                 row,
+                focus,
                 &mut [(labels.spell_check(), &mut state.spell)],
             );
             y += 40.0;
@@ -1237,6 +1261,7 @@ fn paint_ribbon(
                 painter,
                 theme,
                 comment_row,
+                focus,
                 &[(labels.comment(), Icon::FileText)],
                 0,
             );
@@ -1245,7 +1270,12 @@ fn paint_ribbon(
 }
 
 /// Paints the modal file dialog and performs its action when the user confirms it.
-fn editor_dialog(ctx: &egui::Context, theme: &Theme, state: &mut TextwerkState) {
+fn editor_dialog(
+    ctx: &egui::Context,
+    theme: &Theme,
+    focus: &mut FocusState,
+    state: &mut TextwerkState,
+) {
     let Some(mut dialog) = state.dialog.clone() else {
         return;
     };
@@ -1336,14 +1366,21 @@ fn editor_dialog(ctx: &egui::Context, theme: &Theme, state: &mut TextwerkState) 
             for (index, entry) in entries.iter().enumerate() {
                 let row = Rect::from_min_size(Pos2::new(left, row_y), Vec2::new(width, 21.0));
                 let id = Id::new(("socdof-textwerk-dialog-entry", index));
-                let response = ui.interact(row, id, Sense::click());
-                if response.hovered() {
+                let hit = crate::components::custom_control(ui, focus, id, row, Sense::click());
+                if hit.hover_t > 0.0 {
                     painter.rect(
                         row,
                         Rounding::same(6.0),
-                        theme.palette.surface_muted,
+                        crate::motion::mix(
+                            Color32::TRANSPARENT,
+                            theme.palette.surface_muted,
+                            hit.hover_t,
+                        ),
                         Stroke::NONE,
                     );
+                }
+                if hit.focused {
+                    focus.ring(ui, theme, row);
                 }
                 painter.text(
                     Pos2::new(left + 4.0, row.center().y),
@@ -1360,7 +1397,7 @@ fn editor_dialog(ctx: &egui::Context, theme: &Theme, state: &mut TextwerkState) 
                         theme.palette.text
                     },
                 );
-                if response.clicked() {
+                if hit.activated {
                     if entry.is_dir {
                         dialog.dir = dialog.dir.join(&entry.name);
                         dialog.refresh();
@@ -1476,25 +1513,22 @@ fn editor_dialog(ctx: &egui::Context, theme: &Theme, state: &mut TextwerkState) 
                     true,
                 ),
             ] {
-                let response = ui.interact(
-                    rect,
+                let hit = crate::components::custom_control(
+                    ui,
+                    focus,
                     Id::new(("socdof-textwerk-dialog-button", rect.left() as i32)),
+                    rect,
                     Sense::click(),
                 );
-                painter.rect(
-                    rect,
-                    Rounding::same(10.0),
-                    if primary {
-                        if response.hovered() {
-                            theme.accent.hover
-                        } else {
-                            theme.accent.base
-                        }
-                    } else {
-                        theme.palette.surface_muted
-                    },
-                    Stroke::NONE,
-                );
+                let fill = if primary {
+                    crate::motion::mix(theme.accent.base, theme.accent.hover, hit.hover_t)
+                } else {
+                    crate::motion::mix(theme.palette.surface_muted, theme.accent.light, hit.hover_t)
+                };
+                painter.rect(rect, Rounding::same(10.0), fill, Stroke::NONE);
+                if hit.focused {
+                    focus.ring(ui, theme, rect);
+                }
                 painter.text(
                     rect.center(),
                     egui::Align2::CENTER_CENTER,
@@ -1506,7 +1540,7 @@ fn editor_dialog(ctx: &egui::Context, theme: &Theme, state: &mut TextwerkState) 
                         theme.palette.text
                     },
                 );
-                if response.clicked() {
+                if hit.activated {
                     if primary {
                         confirm = true;
                     } else {
@@ -1585,6 +1619,7 @@ fn paint_home(
     theme: &Theme,
     labels: &Labels,
     rect: Rect,
+    focus: &mut FocusState,
     state: &mut TextwerkState,
 ) {
     // Undo and redo.
@@ -1597,6 +1632,7 @@ fn paint_home(
         Icon::Refresh,
         undo,
         false,
+        focus,
         || state.undo(),
     );
     let redo = Rect::from_min_size(Pos2::new(undo.right() + 8.0, rect.top()), Vec2::splat(30.0));
@@ -1608,6 +1644,7 @@ fn paint_home(
         Icon::Refresh,
         redo,
         false,
+        focus,
         || state.redo(),
     );
 
@@ -1620,7 +1657,7 @@ fn paint_home(
             Vec2::new(style_width, 34.0),
         );
         let id = Id::new(("socdof-textwerk-style", index));
-        if ui.interact(cell, id, Sense::click()).clicked() {
+        if tw_control(ui, theme, focus, id, cell) {
             state.size = *size;
             state.bold = index < 3;
             state.italic = index == 3;
@@ -1672,6 +1709,7 @@ fn paint_home(
         painter,
         theme,
         family,
+        focus,
         FAMILIES[state.family.min(FAMILIES.len() - 1)].0,
     ) {
         state.family = (state.family + 1) % FAMILIES.len();
@@ -1687,6 +1725,7 @@ fn paint_home(
         painter,
         theme,
         size_rect,
+        focus,
         &format!("{:.0}", state.font_size()),
     ) {
         state.size = (state.size + 1) % SIZES.len();
@@ -1712,7 +1751,8 @@ fn paint_home(
             Vec2::new(42.0, 30.0),
         );
         let id = Id::new(("socdof-textwerk-char", index));
-        let response = ui.interact(cell, id, Sense::click());
+        let hit = crate::components::custom_control(ui, focus, id, cell, Sense::click());
+        let activated = hit.activated;
         let active = match index {
             0 => state.bold,
             1 => state.italic,
@@ -1721,7 +1761,7 @@ fn paint_home(
             4 => state.superscript,
             _ => state.subscript,
         };
-        if response.clicked() {
+        if activated {
             match index {
                 0 => {
                     state.bold = !state.bold;
@@ -1767,8 +1807,16 @@ fn paint_home(
                 }
             }
         }
-        if active || response.hovered() {
-            painter.rect(cell, Rounding::same(8.0), theme.accent.light, Stroke::NONE);
+        if active || hit.hover_t > 0.0 {
+            painter.rect(
+                cell,
+                Rounding::same(8.0),
+                crate::motion::mix(Color32::TRANSPARENT, theme.accent.light, hit.hover_t),
+                Stroke::NONE,
+            );
+        }
+        if hit.focused {
+            focus.ring(ui, theme, cell);
         }
         let mut font = FontId::new(
             15.0,
@@ -1852,7 +1900,7 @@ fn paint_home(
             Stroke::new(1.0_f32, Color32::from_rgb(0xc7, 0xd2, 0xdf)),
         );
         let id = Id::new(("socdof-textwerk-color", index));
-        if ui.interact(cell, id, Sense::click()).clicked() {
+        if tw_control(ui, theme, focus, id, cell) {
             state.color = index;
             state.format_selection(|style| style.color = index);
         }
@@ -1885,7 +1933,7 @@ fn paint_home(
             Stroke::new(1.0_f32, Color32::from_rgb(0xc7, 0xd2, 0xdf)),
         );
         let id = Id::new(("socdof-textwerk-highlight", index));
-        if ui.interact(cell, id, Sense::click()).clicked() {
+        if tw_control(ui, theme, focus, id, cell) {
             state.highlight = index;
             state.format_selection(|style| style.highlight = index);
         }
@@ -1913,8 +1961,7 @@ fn paint_home(
             Vec2::new(54.0, 32.0),
         );
         let id = Id::new(("socdof-textwerk-align", index));
-        let response = ui.interact(cell, id, Sense::click());
-        if response.clicked() {
+        if tw_control(ui, theme, focus, id, cell) {
             state.align = *value;
         }
         if state.align == *value {
@@ -1961,7 +2008,7 @@ fn paint_home(
             Vec2::new(54.0, 32.0),
         );
         let id = Id::new(("socdof-textwerk-list", index));
-        if ui.interact(cell, id, Sense::click()).clicked() {
+        if tw_control(ui, theme, focus, id, cell) {
             let next = if state.list == *value {
                 ListStyle::None
             } else {
@@ -2021,7 +2068,7 @@ fn paint_home(
             Vec2::new(52.0, 24.0),
         );
         let id = Id::new(("socdof-textwerk-edit", index));
-        if ui.interact(cell, id, Sense::click()).clicked() && index == 0 {
+        if tw_control(ui, theme, focus, id, cell) && index == 0 {
             state.find_open = !state.find_open;
         }
         icon.draw(
@@ -2076,12 +2123,22 @@ fn paint_home(
     let _ = labels;
 }
 
+/// One custom ribbon control on the shared hover, focus and keyboard tracks.
+fn tw_control(ui: &mut Ui, theme: &Theme, focus: &mut FocusState, id: Id, rect: Rect) -> bool {
+    let hit = crate::components::custom_control(ui, focus, id, rect, Sense::click());
+    if hit.focused {
+        focus.ring(ui, theme, rect);
+    }
+    hit.activated
+}
+
 /// Paints a row of labelled icon buttons.
 fn paint_action_row(
     ui: &mut Ui,
     painter: &egui::Painter,
     theme: &Theme,
     rect: Rect,
+    focus: &mut FocusState,
     actions: &[(&str, Icon)],
     _selected: usize,
 ) -> Option<usize> {
@@ -2092,12 +2149,20 @@ fn paint_action_row(
             Vec2::new(78.0, 56.0),
         );
         let id = Id::new(("socdof-textwerk-action", index));
-        let response = ui.interact(cell, id, Sense::click());
-        if response.clicked() {
+        let hit = crate::components::custom_control(ui, focus, id, cell, Sense::click());
+        if hit.activated {
             clicked = Some(index);
         }
-        if response.hovered() {
-            painter.rect(cell, Rounding::same(8.0), theme.accent.light, Stroke::NONE);
+        if hit.hover_t > 0.0 {
+            painter.rect(
+                cell,
+                Rounding::same(8.0),
+                crate::motion::mix(Color32::TRANSPARENT, theme.accent.light, hit.hover_t),
+                Stroke::NONE,
+            );
+        }
+        if hit.focused {
+            focus.ring(ui, theme, cell);
         }
         icon.draw(
             painter,
@@ -2126,6 +2191,7 @@ fn paint_toggle_row(
     theme: &Theme,
     _labels: &Labels,
     rect: Rect,
+    focus: &mut FocusState,
     toggles: &mut [(&'static str, &mut bool)],
 ) {
     for (index, item) in toggles.iter_mut().enumerate() {
@@ -2135,20 +2201,19 @@ fn paint_toggle_row(
             Vec2::new(100.0, 30.0),
         );
         let id = Id::new(("socdof-textwerk-toggle", index));
-        let response = ui.interact(cell, id, Sense::click());
-        if response.clicked() {
+        let hit = crate::components::custom_control(ui, focus, id, cell, Sense::click());
+        if hit.activated {
             *value = !*value;
         }
-        painter.rect(
-            cell,
-            Rounding::same(8.0),
-            if *value {
-                theme.accent.light
-            } else {
-                theme.palette.surface_muted
-            },
-            Stroke::NONE,
-        );
+        let fill = if *value {
+            theme.accent.light
+        } else {
+            crate::motion::mix(theme.palette.surface_muted, theme.accent.light, hit.hover_t)
+        };
+        painter.rect(cell, Rounding::same(8.0), fill, Stroke::NONE);
+        if hit.focused {
+            focus.ring(ui, theme, cell);
+        }
         painter.text(
             cell.center(),
             egui::Align2::CENTER_CENTER,
@@ -2170,6 +2235,7 @@ fn paint_zoom_row(
     theme: &Theme,
     labels: &Labels,
     rect: Rect,
+    focus: &mut FocusState,
     state: &mut TextwerkState,
 ) {
     let minus = Rect::from_min_size(rect.min, Vec2::new(30.0, 30.0));
@@ -2179,7 +2245,7 @@ fn paint_zoom_row(
     );
     for (rect, delta) in [(minus, -10.0_f32), (plus, 10.0)] {
         let id = Id::new(("socdof-textwerk-zoom", delta as i32));
-        if ui.interact(rect, id, Sense::click()).clicked() {
+        if tw_control(ui, theme, focus, id, rect) {
             state.zoom = (state.zoom + delta).clamp(50.0, 200.0);
         }
     }
@@ -2222,15 +2288,25 @@ fn paint_icon_button(
     icon: Icon,
     rect: Rect,
     active: bool,
+    focus: &mut FocusState,
     mut action: impl FnMut(),
 ) {
     let id = Id::new(("socdof-textwerk-icon", label));
-    let response = ui.interact(rect, id, Sense::click());
-    if response.clicked() {
+    let hit = crate::components::custom_control(ui, focus, id, rect, Sense::click());
+    if hit.activated {
         action();
     }
-    if active || response.hovered() {
-        painter.rect(rect, Rounding::same(8.0), theme.accent.light, Stroke::NONE);
+    if active || hit.hover_t > 0.0 {
+        let fill = crate::motion::mix(theme.palette.surface, theme.accent.light, hit.hover_t);
+        painter.rect(
+            rect,
+            Rounding::same(8.0),
+            if active { theme.accent.light } else { fill },
+            Stroke::NONE,
+        );
+    }
+    if hit.focused {
+        focus.ring(ui, theme, rect);
     }
     icon.draw(
         painter,
@@ -2257,6 +2333,7 @@ fn paint_dropdown(
     painter: &egui::Painter,
     theme: &Theme,
     rect: Rect,
+    focus: &mut FocusState,
     value: &str,
 ) -> bool {
     let id = Id::new((
@@ -2264,13 +2341,18 @@ fn paint_dropdown(
         rect.left() as i32,
         rect.top() as i32,
     ));
-    let response = ui.interact(rect, id, Sense::click());
+    let hit = crate::components::custom_control(ui, focus, id, rect, Sense::click());
+    let fill = crate::motion::mix(theme.palette.surface, theme.accent.light, hit.hover_t);
+    let stroke = crate::motion::mix(theme.palette.border, theme.accent.border, hit.hover_t);
     painter.rect(
         rect,
         Rounding::same(6.0),
-        theme.palette.surface,
-        Stroke::new(1.0_f32, theme.palette.border),
+        fill,
+        Stroke::new(1.0_f32, stroke),
     );
+    if hit.focused {
+        focus.ring(ui, theme, rect);
+    }
     painter.text(
         Pos2::new(rect.left() + 8.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
@@ -2288,7 +2370,7 @@ fn paint_dropdown(
         1.5,
     );
     // The dropdowns cycle through their options, so every entry stays reachable.
-    response.clicked()
+    hit.activated
 }
 
 /// Editor strings in the four catalogue languages.

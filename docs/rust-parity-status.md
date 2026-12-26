@@ -20,6 +20,13 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 188 (2026-12-26).** Spezial-Controls in Textwerk, Widgets und Restaurant nutzen den
+> gemeinsamen Baustein `components::custom_control` (Fokusring, Enter/Space, weicher Hover-Verlauf);
+> Leerzustände in Einkauf, Rechnungen, Angebote und Berichte haben Aktionen; Golden-Snapshots neu
+> erzeugt (124 Dateien) und `--test visual` ist grün und im Gate. 2 neue Texte (Katalog 4071),
+> 1 neuer UI-Test (658 gesamt), Belege `r188-*` hell/dunkel und `r188-browser-proof.md`,
+> 0 JS-Ausnahmen. Offen bleiben native Sichtprüfung und weitere Leerzustände ohne Aktion.
+
 > **Runde 187 (2026-12-26).** Optik- und Bedienrunde quer durch die App: gemeinsame Tab-Leiste
 > (Primary/Ghost, 40 px, Radius 12, 4 px Abstand) in allen Hauptmodulen und Einstellungen,
 > Dialogbreiten-Tokens (Bestätigung 420 / Formular 560 / breit 720), neuer Leerzustand-Baustein mit
@@ -496,9 +503,9 @@ der Filter ist ein Substring der Szenen-ID.
 ## 6. Zahlen
 
 - 14 Einstellungs-Sektionen, 20 Launcher-Module (vollständig, `table` ist neu)
-- 4.069 i18n-Keys je Sprache (de/en/fr/es), `catalogue-keys.json` generiert
+- 4.071 i18n-Keys je Sprache (de/en/fr/es), `catalogue-keys.json` generiert
 - `cargo test -p socdof-core --lib`: 446 Tests, 0 Fehler
-- `cargo test -p socdof-ui --lib`: 657 Tests, 0 Fehler (Runde 187); `cargo test -p socdof-ui --test visual`: semantischer Test grün, die Golden-Snapshots sind aus Vorrunden veraltet (nicht Teil des Gates);
+- `cargo test -p socdof-ui --lib`: 658 Tests, 0 Fehler (Runde 188); `cargo test -p socdof-ui --test visual`: 2/2 grün, Golden-Snapshots in Runde 188 neu erzeugt (im Gate);
   `--test taskbar_menu`: 6/6
 - Telefon-Sweep: 1.464 Fälle (360/390/412/432 px × Light/Dark) ohne Überlauf
 - `cargo fmt --check` und `cargo clippy --all-targets -D warnings` sauber (2026-11-28)

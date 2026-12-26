@@ -17,7 +17,7 @@ use socdof_core::money::Money;
 use socdof_core::store::reports::{status_index, MonthlyFlow, Report, YearFlow, STATUS_ORDER};
 use socdof_core::store::Store;
 
-use crate::components::{badge, button, button_with_id, card, empty_state, ButtonVariant, Tone};
+use crate::components::{badge, button, button_with_id, card, ButtonVariant, Tone};
 use crate::focus::FocusState;
 use crate::i18n::UiTexts;
 use crate::theme::Theme;
@@ -297,14 +297,24 @@ fn body(
 
     let Some(report) = state.report.clone() else {
         ui.add_space(12.0);
+        let mut reload = false;
         card(ui, theme, |ui| {
-            empty_state(
+            if crate::components::empty_state_action(
                 ui,
                 theme,
+                focus,
                 texts.get("reports_empty_title"),
                 texts.get("reports_empty_hint"),
-            );
+                texts.get("reports_reload"),
+            )
+            .activated
+            {
+                reload = true;
+            }
         });
+        if reload {
+            state.select_period(state.period);
+        }
         return;
     };
 
@@ -374,7 +384,7 @@ fn body(
     }
 
     ui.add_space(12.0);
-    flow_card(ui, theme, texts, focus, state);
+    flow_card(ui, theme, texts, focus, state, now);
 
     ui.add_space(12.0);
     // Width-aware rows: four fixed columns squeezed the money values into single characters at
@@ -561,6 +571,7 @@ fn flow_card(
     texts: &UiTexts,
     focus: &mut FocusState,
     state: &mut ReportsState,
+    now: i64,
 ) {
     let flow = state.flow.clone();
     let year = state.year;
@@ -633,15 +644,26 @@ fn flow_card(
         };
         if !flow.has_data() {
             ui.add_space(8.0);
+            let mut reset_year = false;
             let empty = ui.scope(|ui| {
-                empty_state(
+                if crate::components::empty_state_action(
                     ui,
                     theme,
+                    focus,
                     texts.get("reports_flow_empty_title"),
                     texts.get("reports_flow_empty_hint"),
-                );
+                    texts.get("reports_flow_this_year"),
+                )
+                .activated
+                {
+                    reset_year = true;
+                }
             });
             crate::parity::record("reports", "flow-empty", empty.response.rect);
+            if reset_year {
+                let current = socdof_core::date::civil_from_millis(now).0;
+                state.select_year(current);
+            }
             return;
         }
 

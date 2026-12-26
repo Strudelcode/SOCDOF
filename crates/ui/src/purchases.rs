@@ -1102,18 +1102,36 @@ fn list_view(
             ui.separator();
         }
         if state.orders.is_empty() {
-            // Same empty state as the other modules: glyph, title and hint from the shared helper.
-            let (title, hint) = if state.query.trim().is_empty() && state.status_filter.is_none() {
-                ("purchases_empty_title", "purchases_empty_hint")
-            } else {
+            // Same empty state as the other modules: glyph, title and hint from the shared helper,
+            // with a direct action: create the first order or clear the active filter.
+            let reset = !(state.query.trim().is_empty() && state.status_filter.is_none());
+            let (title, hint) = if reset {
                 ("purchases_empty_filter", "")
+            } else {
+                ("purchases_empty_title", "purchases_empty_hint")
             };
-            crate::components::empty_state(
+            let action = if reset {
+                texts.get("empty_reset_filter")
+            } else {
+                texts.get("purchases_new")
+            };
+            if crate::components::empty_state_action(
                 ui,
                 theme,
+                focus,
                 texts.get(title),
                 if hint.is_empty() { "" } else { texts.get(hint) },
-            );
+                action,
+            )
+            .activated
+            {
+                if reset {
+                    state.query.clear();
+                    state.status_filter = None;
+                } else {
+                    state.start_new(now);
+                }
+            }
         } else if narrow {
             for order in &state.orders {
                 egui::Frame::none()

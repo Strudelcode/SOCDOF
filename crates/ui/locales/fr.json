@@ -2522,6 +2522,8 @@
   "reports_flow_balance": "Solde",
   "reports_flow_empty_hint": "Aucune recette ni dépense pour cette année. Choisissez une autre année ou saisissez des écritures en Comptabilité.",
   "reports_flow_empty_title": "Aucune donnée cette année",
+  "reports_reload": "Recharger",
+  "reports_flow_this_year": "Année en cours",
   "reports_flow_expense": "Dépenses",
   "reports_flow_hint": "Survolez le graphique, ou cliquez-le et utilisez les flèches, pour lire les valeurs mensuelles.",
   "reports_flow_income": "Recettes",

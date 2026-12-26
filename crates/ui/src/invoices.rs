@@ -2317,7 +2317,19 @@ fn list_view(
                 } else {
                     "invoices_no_results_hint"
                 };
-                empty_state(ui, theme, texts.get("invoices_no_results"), texts.get(hint));
+                if crate::components::empty_state_action(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("invoices_no_results"),
+                    texts.get(hint),
+                    texts.get("empty_reset_filter"),
+                )
+                .activated
+                {
+                    state.query.clear();
+                    state.status_filter = None;
+                }
             } else {
                 ui.add_space(28.0);
                 ui.vertical_centered(|ui| {
@@ -2593,33 +2605,33 @@ fn offers_list_view(
             ui.add_space(12.0);
             ui.separator();
             if searching || filtering {
-                empty_state(
+                if crate::components::empty_state_action(
                     ui,
                     theme,
+                    focus,
                     texts.get("offers_no_results"),
                     texts.get("offers_empty_hint"),
-                );
+                    texts.get("empty_reset_filter"),
+                )
+                .activated
+                {
+                    state.query.clear();
+                    state.offer_filter = None;
+                }
             } else {
                 ui.add_space(20.0);
-                empty_state(
+                if crate::components::empty_state_action(
                     ui,
                     theme,
+                    focus,
                     texts.get("offers_empty_title"),
                     texts.get("offers_empty_hint"),
-                );
-                ui.vertical_centered(|ui| {
-                    if button(
-                        ui,
-                        theme,
-                        focus,
-                        texts.get("offers_new"),
-                        ButtonVariant::Primary,
-                    )
-                    .activated
-                    {
-                        create = true;
-                    }
-                });
+                    texts.get("offers_new"),
+                )
+                .activated
+                {
+                    create = true;
+                }
                 ui.add_space(12.0);
             }
         });

@@ -81,6 +81,46 @@ impl Activated {
     }
 }
 
+/// State of a custom-drawn control that runs on the shared hover, focus and keyboard tracks.
+///
+/// Use it for painted rows, tiles, chips and icon controls that cannot use [`button`] directly.
+/// The caller draws its own surface with `hover_t` and calls [`FocusState::ring`] when `focused` is
+/// true; pointer and keyboard activation both arrive in `activated`.
+#[derive(Debug)]
+pub struct CustomControl {
+    /// Raw egui response, for hover text and layout.
+    pub response: Response,
+    /// Whether the control was clicked or activated with Enter/Space.
+    pub activated: bool,
+    /// Whether the control currently owns keyboard focus.
+    pub focused: bool,
+    /// Current hover/focus blend in `0..=1`, driven by the shared motion timing.
+    pub hover_t: f32,
+}
+
+/// Draws a custom control and returns its shared interaction state.
+pub fn custom_control(
+    ui: &mut Ui,
+    focus: &mut FocusState,
+    id: Id,
+    rect: Rect,
+    sense: Sense,
+) -> CustomControl {
+    let focused = focus.register(id);
+    let response = ui.interact(rect, id, sense);
+    if response.clicked() {
+        focus.set_focus(Some(id));
+    }
+    let activated = response.clicked() || focus.activate(id);
+    let hover_t = crate::motion::hover_t(ui.ctx(), id, response.hovered() || focused);
+    CustomControl {
+        response,
+        activated,
+        focused,
+        hover_t,
+    }
+}
+
 /// Draws a button and returns its response.
 pub fn button(
     ui: &mut Ui,
@@ -1412,6 +1452,65 @@ mod tests {
             "height {}",
             rect.height()
         );
+    }
+
+    #[test]
+    fn custom_control_takes_keyboard_focus_and_activates_with_enter() {
+        let ctx = crate::theme::headless_context();
+        let theme = Theme::new(crate::theme::Appearance::Light, "indigo");
+        let mut focus = FocusState::default();
+        let a = Id::new("custom-control-a");
+        let b = Id::new("custom-control-b");
+        let run = |events: Vec<egui::Event>, focus: &mut FocusState| -> [bool; 2] {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(400.0, 200.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = [false; 2];
+            let _ = ctx.run(input, |ctx| {
+                focus.begin_frame(ctx);
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    for (index, id) in [a, b].into_iter().enumerate() {
+                        let rect = egui::Rect::from_min_size(
+                            egui::Pos2::new(20.0 + index as f32 * 120.0, 20.0),
+                            egui::vec2(100.0, 32.0),
+                        );
+                        let hit = custom_control(ui, focus, id, rect, Sense::click());
+                        if hit.focused {
+                            focus.ring(ui, &theme, rect);
+                        }
+                        out[index] = hit.activated;
+                    }
+                });
+                focus.finish_frame();
+            });
+            out
+        };
+        // First frame registers the controls in reading order.
+        let _ = run(Vec::new(), &mut focus);
+        focus.focus_first();
+        // Tab moves the keyboard focus from the first to the second control.
+        let _ = run(
+            vec![crate::focus::key_event(
+                egui::Key::Tab,
+                egui::Modifiers::NONE,
+            )],
+            &mut focus,
+        );
+        assert_eq!(focus.focused(), Some(b));
+        // Enter activates only the focused control.
+        let activated = run(
+            vec![crate::focus::key_event(
+                egui::Key::Enter,
+                egui::Modifiers::NONE,
+            )],
+            &mut focus,
+        );
+        assert_eq!(activated, [false, true]);
     }
 
     #[test]

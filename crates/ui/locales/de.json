@@ -2522,6 +2522,8 @@
   "reports_flow_balance": "Saldo",
   "reports_flow_empty_hint": "Für dieses Jahr gibt es keine Einnahmen oder Ausgaben. Wähle ein anderes Jahr oder erfasse Buchungen in der Buchhaltung.",
   "reports_flow_empty_title": "Keine Daten im Jahr",
+  "reports_reload": "Neu laden",
+  "reports_flow_this_year": "Aktuelles Jahr",
   "reports_flow_expense": "Ausgaben",
   "reports_flow_hint": "Mauszeiger über das Diagramm oder Klick und Pfeiltasten zeigen die Monatswerte.",
   "reports_flow_income": "Einnahmen",
