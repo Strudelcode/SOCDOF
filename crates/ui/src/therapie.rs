@@ -13,8 +13,13 @@
 
 use egui::{Context, RichText, Vec2};
 use socdof_core::document_layout;
+use socdof_core::domain::accounting::{BookingChannel, JournalEntry, JournalKind};
 use socdof_core::domain::contact::{Contact, ContactKind};
 use socdof_core::domain::invoice::{Invoice, InvoiceLine, InvoiceStatus};
+use socdof_core::domain::tax_advisor_ledger::{
+    build_tax_advisor_transactions, build_yearly_ledger, export_monthly_ledger_csv,
+    export_tax_advisor_excel_xml, LedgerChannel, LedgerTransaction, MonthlyLedgerData,
+};
 use socdof_core::domain::therapy::{
     self, TherapyAppointment, TherapyAppointmentStatus, TherapyClient, TherapySession,
     TherapySummary, TherapyTrip,
@@ -25,7 +30,8 @@ use socdof_core::store::Store;
 use uuid::Uuid;
 
 use crate::components::{
-    badge, button, card, empty_state, modal, search_field_reserved, toolbar, ButtonVariant, Tone,
+    badge, button, card, empty_state, modal, modal_foreground, search_field_reserved, toolbar,
+    ButtonVariant, Tone,
 };
 use crate::controls::text_field;
 use crate::focus::FocusState;
@@ -57,6 +63,8 @@ pub enum TherapieView {
     Mileage,
     /// Planned practice appointments.
     Appointments,
+    /// Tax-advisor cash and bank ledger.
+    Ledger,
 }
 
 /// Editable values of one client.
@@ -108,6 +116,51 @@ impl ClientDraft {
         client.updated_at = now;
         client
     }
+}
+
+/// State of the tax-advisor cash and bank ledger inside the practice screen.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TherapyLedgerState {
+    /// Selected calendar year; zero picks the current year on first load.
+    pub year: i32,
+    /// Selected zero-based month.
+    pub month_index: usize,
+    /// Owner or practice name printed in exports.
+    pub owner: String,
+    /// Language used for workbook labels.
+    pub language: String,
+    /// Currency symbol used in amounts.
+    pub currency: String,
+    /// Twelve monthly ledgers of the selected year.
+    pub months: Vec<MonthlyLedgerData>,
+    /// Search text of the monthly transaction table.
+    pub query: String,
+    /// Channel filter: 0 all, 1 cash, 2 bank.
+    pub method_filter: u8,
+    /// Whether the opening balance dialog is open.
+    pub carryover_open: bool,
+    /// Editable opening cash balance.
+    pub cash_input: String,
+    /// Editable opening bank balance.
+    pub bank_input: String,
+    /// Whether the manual booking dialog is open.
+    pub entry_open: bool,
+    /// Date of the manual booking as YYYY-MM-DD.
+    pub entry_date: String,
+    /// Description of the manual booking.
+    pub entry_description: String,
+    /// Gross amount of the manual booking as typed.
+    pub entry_amount: String,
+    /// True for income, false for expense.
+    pub entry_income: bool,
+    /// True for cash, false for bank.
+    pub entry_cash: bool,
+    /// Set when the monthly CSV export is requested.
+    pub csv_export: bool,
+    /// Set when the yearly Excel export is requested.
+    pub excel_export: bool,
+    loaded_year: i32,
+    reload: bool,
 }
 
 /// State of the therapy screen.
@@ -202,6 +255,8 @@ pub struct TherapieState {
     pub error: Option<&'static str>,
     /// Catalogue key of the last success message.
     pub status: Option<&'static str>,
+    /// State of the tax-advisor ledger tab.
+    pub ledger: TherapyLedgerState,
     /// Set when the back button was activated.
     pub back: bool,
     loaded_query: String,
@@ -416,6 +471,202 @@ impl TherapieState {
         self.error = None;
         self.status = None;
         Ok(())
+    }
+
+    /// Opens the tax-advisor cash and bank ledger tab.
+    pub fn open_ledger(&mut self, store: &Store, now: i64) -> socdof_core::CoreResult<()> {
+        self.trips = store.therapy_trips()?;
+        self.ledger.reload = true;
+        self.view = TherapieView::Ledger;
+        self.error = None;
+        self.status = None;
+        self.refresh_ledger(store, now)
+    }
+
+    /// Reloads the ledger when the year changed or a booking was written.
+    pub fn refresh_ledger(&mut self, store: &Store, now: i64) -> socdof_core::CoreResult<()> {
+        if !self.ledger.reload && self.ledger.loaded_year == self.ledger.year {
+            return Ok(());
+        }
+        let company = store.company_profile()?;
+        self.ledger.owner = if company.bank_account_holder.trim().is_empty() {
+            company.name.clone()
+        } else {
+            company.bank_account_holder.clone()
+        };
+        self.ledger.language = company.language.as_str().to_string();
+        self.ledger.currency = if company.currency.trim().is_empty() {
+            "€".to_string()
+        } else {
+            company.currency.clone()
+        };
+
+        let invoices = store.list_invoices()?;
+        let purchases = store.list_purchase_orders()?;
+        let pos_orders = store.list_pos_orders()?;
+        let mut payments = Vec::new();
+        for invoice in invoices
+            .iter()
+            .filter(|invoice| invoice.status == InvoiceStatus::Paid)
+        {
+            if let Some(payment) = store.invoice_payment(invoice.id)? {
+                payments.push(payment);
+            }
+        }
+        let journal_entries = store.list_journal_entries()?;
+        let billing_items = store.list_billing_items()?;
+        let therapy_trips = store.therapy_trips()?;
+        let transactions = build_tax_advisor_transactions(
+            &invoices,
+            &payments,
+            &purchases,
+            &pos_orders,
+            &journal_entries,
+            &billing_items,
+            &therapy_trips,
+        );
+
+        let (current_year, _, _) = socdof_core::date::civil_from_millis(now);
+        let current_year = i32::try_from(current_year).unwrap_or(1970);
+        if self.ledger.year == 0 {
+            self.ledger.year = current_year;
+        }
+        let year = self.ledger.year;
+        let carryover_key = format!("tax_advisor_ledger_initial_carryover_{year}");
+        let carryover = store.get_setting(&carryover_key)?;
+        let initial_cash = carryover
+            .as_ref()
+            .and_then(|value| value.get(concat!("cash", "_cents")))
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0);
+        let initial_bank = carryover
+            .as_ref()
+            .and_then(|value| value.get(concat!("bank", "_cents")))
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0);
+        self.ledger.cash_input = Money::from_cents(initial_cash).to_decimal_string();
+        self.ledger.bank_input = Money::from_cents(initial_bank).to_decimal_string();
+        let month_names = ledger_month_names(&self.ledger.language);
+        self.ledger.months = build_yearly_ledger(
+            year,
+            &transactions,
+            &month_names,
+            Money::from_cents(initial_cash),
+            Money::from_cents(initial_bank),
+        );
+        self.ledger.month_index = self.ledger.month_index.min(11);
+        self.ledger.loaded_year = year;
+        self.ledger.reload = false;
+        Ok(())
+    }
+
+    /// Switches the ledger to another year and reloads it.
+    pub fn set_ledger_year(
+        &mut self,
+        store: &Store,
+        now: i64,
+        year: i32,
+    ) -> socdof_core::CoreResult<()> {
+        self.ledger.year = year;
+        self.ledger.reload = true;
+        self.refresh_ledger(store, now)?;
+        self.ledger.carryover_open = false;
+        Ok(())
+    }
+
+    /// Saves the opening cash and bank balances; returns `false` for invalid input.
+    pub fn save_ledger_carryover(
+        &mut self,
+        store: &Store,
+        now: i64,
+    ) -> socdof_core::CoreResult<bool> {
+        let cash = Money::parse(&self.ledger.cash_input);
+        let bank = Money::parse(&self.ledger.bank_input);
+        let (Some(cash), Some(bank)) = (cash, bank) else {
+            self.error = Some("therapie_ledger_error_balance");
+            self.status = None;
+            return Ok(false);
+        };
+        if cash.cents() < 0 || bank.cents() < 0 {
+            self.error = Some("therapie_ledger_error_balance");
+            self.status = None;
+            return Ok(false);
+        }
+        let key = format!("tax_advisor_ledger_initial_carryover_{}", self.ledger.year);
+        let value = serde_json::json!({
+            "cash_cents": cash.cents(),
+            "bank_cents": bank.cents()
+        });
+        store.put_setting(&key, &value)?;
+        self.ledger.reload = true;
+        self.refresh_ledger(store, now)?;
+        self.error = None;
+        self.status = Some("therapie_ledger_saved");
+        Ok(true)
+    }
+
+    /// Validates and stores a manual cash or bank booking as a journal entry.
+    pub fn save_ledger_entry(&mut self, store: &Store, now: i64) -> socdof_core::CoreResult<bool> {
+        self.error = None;
+        self.status = None;
+        let date_text = self.ledger.entry_date.trim();
+        let timestamp = (date_text.len() == 10)
+            .then(|| socdof_core::date::parse_iso8601(&format!("{date_text}T00:00:00Z")))
+            .flatten();
+        if timestamp.is_none() {
+            self.error = Some("therapie_ledger_error_date");
+            return Ok(false);
+        }
+        if self.ledger.entry_description.trim().is_empty() {
+            self.error = Some("therapie_ledger_error_description");
+            return Ok(false);
+        }
+        let Some(amount) = Money::parse(&self.ledger.entry_amount) else {
+            self.error = Some("therapie_ledger_error_amount");
+            return Ok(false);
+        };
+        if amount.cents() <= 0 {
+            self.error = Some("therapie_ledger_error_amount");
+            return Ok(false);
+        }
+        let mut entry = JournalEntry::new(now);
+        entry.booked_at = timestamp.unwrap_or(now);
+        entry.description = self.ledger.entry_description.trim().to_string();
+        entry.account = "Praxis".to_string();
+        entry.counter_account = if self.ledger.entry_cash {
+            "Kasse".to_string()
+        } else {
+            "Bank".to_string()
+        };
+        entry.amount = amount;
+        entry.tax_rate_bp = 0;
+        entry.kind = if self.ledger.entry_income {
+            JournalKind::Income
+        } else {
+            JournalKind::Expense
+        };
+        entry.channel = if self.ledger.entry_cash {
+            BookingChannel::Cash
+        } else {
+            BookingChannel::Bank
+        };
+        entry.updated_at = now;
+        if let Err(code) = entry.validate() {
+            self.error = Some(match code.as_str() {
+                "description_required" => "therapie_ledger_error_description",
+                _ => "therapie_ledger_error_amount",
+            });
+            return Ok(false);
+        }
+        store.insert_journal_entry(&entry)?;
+        self.ledger.reload = true;
+        self.refresh_ledger(store, now)?;
+        self.ledger.entry_description.clear();
+        self.ledger.entry_amount.clear();
+        self.ledger.entry_open = false;
+        self.error = None;
+        self.status = Some("therapie_ledger_saved");
+        Ok(true)
     }
 
     /// Clears the mileage editor without changing stored records.
@@ -1167,6 +1418,7 @@ fn tabs(
             (TherapieView::List, "therapie_tab_clients"),
             (TherapieView::Appointments, "therapie_tab_appointments"),
             (TherapieView::Mileage, "therapie_tab_mileage"),
+            (TherapieView::Ledger, "therapie_tab_ledger"),
         ] {
             let variant = if current == view {
                 ButtonVariant::Primary
@@ -1183,6 +1435,7 @@ fn tabs(
         Some(TherapieView::List) => state.open_clients(store),
         Some(TherapieView::Appointments) => state.open_appointments(store),
         Some(TherapieView::Mileage) => state.open_mileage(store),
+        Some(TherapieView::Ledger) => state.open_ledger(store, socdof_core::now_millis()),
         _ => return,
     };
     if result.is_err() {
@@ -1425,6 +1678,719 @@ fn overview_view(
 
 /// Planned practice appointments with search, status filter and an editor dialog.
 #[allow(clippy::too_many_lines)]
+fn ledger_month_names(language: &str) -> Vec<String> {
+    let names = match language {
+        "en" => [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ],
+        "fr" => [
+            "Janvier",
+            "Février",
+            "Mars",
+            "Avril",
+            "Mai",
+            "Juin",
+            "Juillet",
+            "Août",
+            "Septembre",
+            "Octobre",
+            "Novembre",
+            "Décembre",
+        ],
+        "es" => [
+            "Enero",
+            "Febrero",
+            "Marzo",
+            "Abril",
+            "Mayo",
+            "Junio",
+            "Julio",
+            "Agosto",
+            "Septiembre",
+            "Octubre",
+            "Noviembre",
+            "Diciembre",
+        ],
+        _ => [
+            "Januar",
+            "Februar",
+            "März",
+            "April",
+            "Mai",
+            "Juni",
+            "Juli",
+            "August",
+            "September",
+            "Oktober",
+            "November",
+            "Dezember",
+        ],
+    };
+    names.iter().map(|name| (*name).to_string()).collect()
+}
+
+fn safe_file_component(value: &str) -> String {
+    let cleaned: String = value
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches('_');
+    if trimmed.is_empty() {
+        "Praxis".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Tax-advisor cash and bank ledger: monthly balances, filters, manual bookings and exports.
+#[allow(clippy::too_many_arguments)]
+fn ledger_view(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut TherapieState,
+    store: &Store,
+    now: i64,
+) {
+    screen_header(
+        ui,
+        theme,
+        texts,
+        focus,
+        state,
+        texts.get("therapie_ledger_title"),
+        texts.get("therapie_ledger_subtitle"),
+    );
+    ui.add_space(8.0);
+    messages(ui, theme, texts, state);
+    tabs(ui, theme, texts, focus, state, store);
+    ui.add_space(8.0);
+
+    let year = state.ledger.year;
+    let month_index = state.ledger.month_index.min(11);
+    let month_label = state
+        .ledger
+        .months
+        .get(month_index)
+        .map(|month| format!("{} {}", month.month_name, month.year))
+        .unwrap_or_else(|| year.to_string());
+
+    let mut year_delta = 0_i32;
+    let mut month_delta = 0_i32;
+    let mut open_carryover = false;
+    let mut open_entry = false;
+    let mut csv_export = false;
+    let mut excel_export = false;
+    card(ui, theme, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.label(
+            RichText::new(texts.get("therapie_ledger_title"))
+                .size(FONT_TITLE)
+                .strong(),
+        );
+        ui.label(
+            RichText::new(texts.get("therapie_ledger_subtitle"))
+                .size(FONT_SMALL)
+                .color(theme.palette.text_muted),
+        );
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            if button(ui, theme, focus, "‹", ButtonVariant::Secondary).activated {
+                year_delta = -1;
+            }
+            ui.label(RichText::new(year.to_string()).strong());
+            if button(ui, theme, focus, "›", ButtonVariant::Secondary).activated {
+                year_delta = 1;
+            }
+            ui.add_space(8.0);
+            if button(ui, theme, focus, "‹", ButtonVariant::Secondary).activated {
+                month_delta = -1;
+            }
+            ui.label(RichText::new(month_label).strong());
+            if button(ui, theme, focus, "›", ButtonVariant::Secondary).activated {
+                month_delta = 1;
+            }
+        });
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("therapie_ledger_opening_balance"),
+                ButtonVariant::Secondary,
+            )
+            .activated
+            {
+                open_carryover = true;
+            }
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("therapie_ledger_new_entry"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                open_entry = true;
+            }
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("therapie_ledger_csv_month"),
+                ButtonVariant::Secondary,
+            )
+            .activated
+            {
+                csv_export = true;
+            }
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("therapie_ledger_export"),
+                ButtonVariant::Primary,
+            )
+            .activated
+            {
+                excel_export = true;
+            }
+        });
+    });
+
+    if year_delta != 0 {
+        let target = year + year_delta;
+        if state.set_ledger_year(store, now, target).is_err() {
+            state.error = Some("therapie_error_load");
+        }
+    }
+    if month_delta != 0 {
+        let mut next = state.ledger.month_index as i32 + month_delta;
+        let mut year_shift = 0;
+        if next < 0 {
+            next = 11;
+            year_shift = -1;
+        } else if next > 11 {
+            next = 0;
+            year_shift = 1;
+        }
+        if year_shift != 0
+            && state
+                .set_ledger_year(store, now, state.ledger.year + year_shift)
+                .is_err()
+        {
+            state.error = Some("therapie_error_load");
+        }
+        state.ledger.month_index = next.clamp(0, 11) as usize;
+    }
+    if open_carryover {
+        state.ledger.carryover_open = true;
+    }
+    if open_entry {
+        if state.ledger.entry_date.trim().is_empty() {
+            state.ledger.entry_date = socdof_core::date::format_iso8601(now)
+                .split('T')
+                .next()
+                .unwrap_or("2026-01-01")
+                .to_string();
+        }
+        state.ledger.entry_open = true;
+        state.error = None;
+    }
+    ui.add_space(10.0);
+
+    let month = state
+        .ledger
+        .months
+        .get(state.ledger.month_index.min(11))
+        .cloned();
+    let currency = state.ledger.currency.clone();
+    let money = |value: Money| value.format_localized(&currency);
+    if let Some(month) = month.as_ref() {
+        let summary = [
+            ("therapie_ledger_carryover", month.carry_over_total()),
+            ("therapie_ledger_income", month.total_income()),
+            ("therapie_ledger_expense", month.total_expense()),
+            ("therapie_ledger_balance", month.current_balance_total()),
+        ];
+        if ui.available_width() < crate::components::FORM_STACK_WIDTH {
+            for row in summary.chunks(2) {
+                ui.columns(2, |columns| {
+                    for (index, (label, value)) in row.iter().enumerate() {
+                        kpi(&mut columns[index], theme, texts.get(label), &money(*value));
+                    }
+                });
+                ui.add_space(6.0);
+            }
+        } else {
+            ui.columns(summary.len(), |columns| {
+                for (index, (label, value)) in summary.iter().enumerate() {
+                    kpi(&mut columns[index], theme, texts.get(label), &money(*value));
+                }
+            });
+        }
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(format!(
+                "{}: {} · {}: {}",
+                texts.get("therapie_ledger_cash"),
+                money(month.current_balance_cash),
+                texts.get("therapie_ledger_bank"),
+                money(month.current_balance_bank)
+            ))
+            .size(FONT_SMALL)
+            .color(theme.palette.text_muted),
+        );
+        ui.add_space(10.0);
+
+        card(ui, theme, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                search_field_reserved(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.ledger.query,
+                    texts.get("therapie_ledger_search"),
+                    220.0,
+                );
+                for (value, key) in [
+                    (0_u8, "therapie_ledger_filter_all"),
+                    (1, "therapie_ledger_filter_cash"),
+                    (2, "therapie_ledger_filter_bank"),
+                ] {
+                    let variant = if state.ledger.method_filter == value {
+                        ButtonVariant::Primary
+                    } else {
+                        ButtonVariant::Ghost
+                    };
+                    if button(ui, theme, focus, texts.get(key), variant).activated {
+                        state.ledger.method_filter = value;
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            let needle = state.ledger.query.trim().to_lowercase();
+            let rows: Vec<&LedgerTransaction> = month
+                .transactions
+                .iter()
+                .filter(|transaction| {
+                    let wanted_channel = match state.ledger.method_filter {
+                        1 => Some(LedgerChannel::Cash),
+                        2 => Some(LedgerChannel::Bank),
+                        _ => None,
+                    };
+                    let channel_ok =
+                        wanted_channel.map_or(true, |channel| channel == transaction.channel);
+                    let search_ok = needle.is_empty()
+                        || transaction.description.to_lowercase().contains(&needle);
+                    channel_ok && search_ok
+                })
+                .collect();
+            if rows.is_empty() {
+                if state.ledger.query.trim().is_empty() && state.ledger.method_filter == 0 {
+                    empty_state(
+                        ui,
+                        theme,
+                        texts.get("therapie_ledger_empty"),
+                        texts.get("therapie_ledger_empty_hint"),
+                    );
+                } else {
+                    empty_state(
+                        ui,
+                        theme,
+                        texts.get("therapie_ledger_no_match"),
+                        texts.get("therapie_ledger_empty_hint"),
+                    );
+                }
+            } else {
+                egui::Grid::new("socdof-therapy-tax-ledger")
+                    .num_columns(5)
+                    .spacing(egui::vec2(16.0, 8.0))
+                    .show(ui, |ui| {
+                        for key in [
+                            "therapie_ledger_col_date",
+                            "therapie_ledger_col_description",
+                            "therapie_ledger_col_type",
+                            "therapie_ledger_col_income",
+                            "therapie_ledger_col_expense",
+                        ] {
+                            ui.label(
+                                RichText::new(texts.get(key))
+                                    .size(FONT_SMALL)
+                                    .strong()
+                                    .color(theme.palette.text_muted),
+                            );
+                        }
+                        ui.end_row();
+                        for transaction in &rows {
+                            ui.label(transaction.date.clone());
+                            ui.label(transaction.description.clone());
+                            ui.label(texts.get(match transaction.channel {
+                                LedgerChannel::Cash => "therapie_ledger_channel_cash",
+                                LedgerChannel::Bank => "therapie_ledger_channel_bank",
+                            }));
+                            let is_income = transaction.kind
+                                == socdof_core::domain::tax_advisor_ledger::LedgerKind::Income;
+                            ui.label(if is_income {
+                                money(transaction.amount)
+                            } else {
+                                "–".to_string()
+                            });
+                            ui.label(if is_income {
+                                "–".to_string()
+                            } else {
+                                money(transaction.amount)
+                            });
+                            ui.end_row();
+                        }
+                    });
+            }
+        });
+    } else {
+        empty_state(
+            ui,
+            theme,
+            texts.get("therapie_ledger_empty"),
+            texts.get("therapie_ledger_empty_hint"),
+        );
+    }
+
+    // Opening balance dialog.
+    let mut carryover_open = state.ledger.carryover_open;
+    let mut save_carryover = false;
+    {
+        modal_foreground(
+            ui.ctx(),
+            theme,
+            &mut carryover_open,
+            texts.get("therapie_ledger_opening_title"),
+            440.0,
+            |ui| {
+                text_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.ledger.cash_input,
+                    texts.get("therapie_ledger_cash_start"),
+                    "0.00",
+                    None,
+                );
+                text_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.ledger.bank_input,
+                    texts.get("therapie_ledger_bank_start"),
+                    "0.00",
+                    None,
+                );
+                ui.add_space(10.0);
+                let mut close = false;
+                ui.horizontal(|ui| {
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("therapie_save"),
+                        ButtonVariant::Primary,
+                    )
+                    .activated
+                    {
+                        save_carryover = true;
+                    }
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("therapie_cancel"),
+                        ButtonVariant::Ghost,
+                    )
+                    .activated
+                    {
+                        close = true;
+                    }
+                });
+                close
+            },
+        );
+    }
+    if save_carryover {
+        match state.save_ledger_carryover(store, now) {
+            Ok(true) => state.ledger.carryover_open = false,
+            Ok(false) => state.ledger.carryover_open = true,
+            Err(_) => {
+                state.error = Some("therapie_ledger_error_save");
+                state.ledger.carryover_open = true;
+            }
+        }
+    } else {
+        state.ledger.carryover_open = carryover_open;
+    }
+
+    // Manual booking dialog.
+    let mut entry_open = state.ledger.entry_open;
+    let mut save_entry = false;
+    {
+        modal_foreground(
+            ui.ctx(),
+            theme,
+            &mut entry_open,
+            texts.get("therapie_ledger_entry_title"),
+            460.0,
+            |ui| {
+                text_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.ledger.entry_date,
+                    texts.get("therapie_ledger_date"),
+                    "YYYY-MM-DD",
+                    None,
+                );
+                text_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.ledger.entry_description,
+                    texts.get("therapie_ledger_description"),
+                    texts.get("therapie_ledger_description"),
+                    None,
+                );
+                text_field(
+                    ui,
+                    theme,
+                    focus,
+                    &mut state.ledger.entry_amount,
+                    texts.get("therapie_ledger_amount"),
+                    "0.00",
+                    None,
+                );
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(texts.get("therapie_ledger_kind"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    for (income, key) in [
+                        (true, "therapie_ledger_kind_income"),
+                        (false, "therapie_ledger_kind_expense"),
+                    ] {
+                        let variant = if state.ledger.entry_income == income {
+                            ButtonVariant::Primary
+                        } else {
+                            ButtonVariant::Ghost
+                        };
+                        if button(ui, theme, focus, texts.get(key), variant).activated {
+                            state.ledger.entry_income = income;
+                        }
+                    }
+                });
+                ui.label(
+                    RichText::new(texts.get("therapie_ledger_channel"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    for (cash, key) in [
+                        (true, "therapie_ledger_channel_cash"),
+                        (false, "therapie_ledger_channel_bank"),
+                    ] {
+                        let variant = if state.ledger.entry_cash == cash {
+                            ButtonVariant::Primary
+                        } else {
+                            ButtonVariant::Ghost
+                        };
+                        if button(ui, theme, focus, texts.get(key), variant).activated {
+                            state.ledger.entry_cash = cash;
+                        }
+                    }
+                });
+                if let Some(key) = state.error {
+                    ui.add_space(6.0);
+                    badge(ui, theme, texts.get(key), Tone::Danger);
+                }
+                ui.add_space(10.0);
+                let mut close = false;
+                ui.horizontal(|ui| {
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("therapie_save"),
+                        ButtonVariant::Primary,
+                    )
+                    .activated
+                    {
+                        save_entry = true;
+                    }
+                    if button(
+                        ui,
+                        theme,
+                        focus,
+                        texts.get("therapie_cancel"),
+                        ButtonVariant::Ghost,
+                    )
+                    .activated
+                    {
+                        close = true;
+                    }
+                });
+                close
+            },
+        );
+    }
+    if save_entry {
+        match state.save_ledger_entry(store, now) {
+            Ok(true) => state.ledger.entry_open = false,
+            Ok(false) => state.ledger.entry_open = true,
+            Err(_) => {
+                state.error = Some("therapie_ledger_error_save");
+                state.ledger.entry_open = true;
+            }
+        }
+    } else {
+        state.ledger.entry_open = entry_open;
+    }
+
+    // Exports keep the same filenames and payloads as the accounting ledger.
+    if csv_export {
+        state.ledger.csv_export = true;
+    }
+    if excel_export {
+        state.ledger.excel_export = true;
+    }
+    if state.ledger.csv_export {
+        if let Some(month) = state.ledger.months.get(state.ledger.month_index.min(11)) {
+            let csv = export_monthly_ledger_csv(month, &state.ledger.owner);
+            let filename = format!(
+                "Kassenbuch_{}_{}_{}_{}.csv",
+                safe_file_component(&state.ledger.owner),
+                month.year,
+                month.month + 1,
+                safe_file_component(&month.month_name)
+            );
+            #[cfg(target_arch = "wasm32")]
+            {
+                match crate::file_save::save_document_typed(
+                    &filename,
+                    csv.as_bytes(),
+                    "text/csv;charset=utf-8",
+                ) {
+                    Ok(_) => {
+                        state.status = Some("therapie_ledger_saved");
+                        state.error = None;
+                    }
+                    Err(_) => {
+                        state.error = Some("therapie_ledger_error_save");
+                        state.status = None;
+                    }
+                }
+            }
+            #[cfg(all(not(target_arch = "wasm32"), feature = "dialogs"))]
+            {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name(&filename)
+                    .add_filter("CSV", &["csv"])
+                    .save_file()
+                {
+                    if std::fs::write(path, csv.as_bytes()).is_ok() {
+                        state.status = Some("therapie_ledger_saved");
+                        state.error = None;
+                    } else {
+                        state.error = Some("therapie_ledger_error_save");
+                        state.status = None;
+                    }
+                }
+            }
+            #[cfg(all(not(target_arch = "wasm32"), not(feature = "dialogs")))]
+            {
+                let _ = filename;
+                ui.ctx().output_mut(|output| output.copied_text = csv);
+                state.error = None;
+                state.status = Some("therapie_ledger_saved");
+            }
+        }
+        state.ledger.csv_export = false;
+    }
+    if state.ledger.excel_export {
+        let workbook = export_tax_advisor_excel_xml(
+            state.ledger.year,
+            &state.ledger.owner,
+            &state.ledger.currency,
+            &state.ledger.language,
+            &state.ledger.months,
+        );
+        let filename = format!(
+            "Ein_und_Ausgaben_{}_{}.xls",
+            safe_file_component(&state.ledger.owner),
+            state.ledger.year
+        );
+        #[cfg(target_arch = "wasm32")]
+        {
+            match crate::file_save::save_document_typed(
+                &filename,
+                workbook.as_bytes(),
+                "application/vnd.ms-excel;charset=utf-8",
+            ) {
+                Ok(_) => {
+                    state.status = Some("therapie_ledger_saved");
+                    state.error = None;
+                }
+                Err(_) => {
+                    state.error = Some("therapie_ledger_error_save");
+                    state.status = None;
+                }
+            }
+        }
+        #[cfg(all(not(target_arch = "wasm32"), feature = "dialogs"))]
+        {
+            if let Some(path) = rfd::FileDialog::new()
+                .set_file_name(&filename)
+                .add_filter("Excel SpreadsheetML", &["xls"])
+                .save_file()
+            {
+                if std::fs::write(path, workbook.as_bytes()).is_ok() {
+                    state.status = Some("therapie_ledger_saved");
+                    state.error = None;
+                } else {
+                    state.error = Some("therapie_ledger_error_save");
+                    state.status = None;
+                }
+            }
+        }
+        #[cfg(all(not(target_arch = "wasm32"), not(feature = "dialogs")))]
+        {
+            let _ = filename;
+            ui.ctx().output_mut(|output| output.copied_text = workbook);
+            state.error = None;
+            state.status = Some("therapie_ledger_saved");
+        }
+        state.ledger.excel_export = false;
+    }
+}
+
 fn appointments_view(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -2072,10 +3038,14 @@ pub fn therapie_window(
             TherapieView::Form => state.cancel_edit(),
             TherapieView::Mileage => state.view = TherapieView::Overview,
             TherapieView::Appointments => state.view = TherapieView::Overview,
+            TherapieView::Ledger => state.view = TherapieView::Overview,
         }
     }
 
     if state.refresh(store).is_err() {
+        state.error = Some("therapie_error_load");
+    }
+    if state.view == TherapieView::Ledger && state.refresh_ledger(store, now).is_err() {
         state.error = Some("therapie_error_load");
     }
 
@@ -2086,6 +3056,7 @@ pub fn therapie_window(
         TherapieView::Form => form_view(ui, theme, texts, focus, state, store, now),
         TherapieView::Mileage => mileage_view(ui, theme, texts, focus, state, store),
         TherapieView::Appointments => appointments_view(ui, theme, texts, focus, state, store, now),
+        TherapieView::Ledger => ledger_view(ui, theme, texts, focus, state, store, now),
     });
 
     appointment_dialog(ctx, theme, texts, focus, state, store, now);
@@ -3720,6 +4691,191 @@ mod tests {
         let (store, _state, texts) = seeded();
         seed_sample(&store, &texts).expect("second seed");
         assert_eq!(store.list_therapy_clients().expect("clients").len(), 2);
+    }
+
+    #[test]
+    fn tax_ledger_collects_trips_manual_bookings_and_opening_balances() {
+        let store = Store::open_in_memory().expect("store");
+        let mut state = TherapieState::new();
+        state.open_mileage(&store).expect("open mileage");
+        state.trip_date = "2026-11-14".to_string();
+        state.trip_departure = "Praxis".to_string();
+        state.trip_destination = "Bozen".to_string();
+        state.trip_purpose = "Hausbesuch".to_string();
+        state.trip_start_km = "100".to_string();
+        state.trip_end_km = "142".to_string();
+        state.trip_rate = "0,38".to_string();
+        state.save_trip(&store).expect("save trip");
+
+        state
+            .open_ledger(&store, SAMPLE_NOW_MS)
+            .expect("open ledger");
+        assert_eq!(state.view, TherapieView::Ledger);
+        assert_eq!(state.ledger.year, 2026);
+        state.ledger.cash_input = "100,00".to_string();
+        state.ledger.bank_input = "200,00".to_string();
+        assert!(state
+            .save_ledger_carryover(&store, SAMPLE_NOW_MS)
+            .expect("carryover"));
+
+        state.ledger.entry_date = "2026-11-15".to_string();
+        state.ledger.entry_description = "Material Kasse".to_string();
+        state.ledger.entry_amount = "25,00".to_string();
+        state.ledger.entry_income = false;
+        state.ledger.entry_cash = true;
+        assert!(state
+            .save_ledger_entry(&store, SAMPLE_NOW_MS)
+            .expect("entry"));
+
+        state.ledger.month_index = 10;
+        let november = &state.ledger.months[10];
+        assert_eq!(november.carry_over_cash, Money::from_cents(10_000));
+        assert_eq!(november.carry_over_bank, Money::from_cents(20_000));
+        assert_eq!(november.expense_bank, Money::from_cents(1_596));
+        assert_eq!(november.expense_cash, Money::from_cents(2_500));
+        assert_eq!(november.current_balance_cash, Money::from_cents(7_500));
+        assert_eq!(november.current_balance_bank, Money::from_cents(18_404));
+        assert!(november
+            .transactions
+            .iter()
+            .any(|transaction| transaction.description.contains("Kilometergeld")));
+        assert!(november
+            .transactions
+            .iter()
+            .any(|transaction| transaction.description == "Material Kasse"));
+        assert!(store
+            .get_setting("tax_advisor_ledger_initial_carryover_2026")
+            .expect("setting")
+            .is_some());
+
+        let painted = render(&mut state, &store);
+        assert!(painted.contains("Material Kasse"));
+        assert!(painted.contains("Steuerberater-Kassenbuch"));
+
+        state
+            .set_ledger_year(&store, SAMPLE_NOW_MS, 2025)
+            .expect("previous year");
+        assert_eq!(state.ledger.months[0].year, 2025);
+        assert_eq!(state.ledger.months[10].expense_cash, Money::ZERO);
+    }
+
+    #[test]
+    fn tax_ledger_rejects_invalid_bookings_and_keeps_the_dialog_open() {
+        let store = Store::open_in_memory().expect("store");
+        let mut state = TherapieState::new();
+        state
+            .open_ledger(&store, SAMPLE_NOW_MS)
+            .expect("open ledger");
+        state.ledger.entry_open = true;
+
+        state.ledger.entry_date = "14.11.2026".to_string();
+        state.ledger.entry_description = "Buchung".to_string();
+        state.ledger.entry_amount = "10,00".to_string();
+        assert!(!state
+            .save_ledger_entry(&store, SAMPLE_NOW_MS)
+            .expect("date"));
+        assert_eq!(state.error, Some("therapie_ledger_error_date"));
+        assert!(state.ledger.entry_open);
+        assert!(store.list_journal_entries().expect("journal").is_empty());
+
+        state.ledger.entry_date = "2026-11-14".to_string();
+        state.ledger.entry_description = "  ".to_string();
+        assert!(!state
+            .save_ledger_entry(&store, SAMPLE_NOW_MS)
+            .expect("description"));
+        assert_eq!(state.error, Some("therapie_ledger_error_description"));
+
+        state.ledger.entry_description = "Buchung".to_string();
+        state.ledger.entry_amount = "0".to_string();
+        assert!(!state
+            .save_ledger_entry(&store, SAMPLE_NOW_MS)
+            .expect("amount"));
+        assert_eq!(state.error, Some("therapie_ledger_error_amount"));
+
+        state.ledger.cash_input = "-1,00".to_string();
+        state.ledger.bank_input = "0".to_string();
+        assert!(!state
+            .save_ledger_carryover(&store, SAMPLE_NOW_MS)
+            .expect("carryover"));
+        assert_eq!(state.error, Some("therapie_ledger_error_balance"));
+
+        state.ledger.entry_amount = "10,00".to_string();
+        assert!(state
+            .save_ledger_entry(&store, SAMPLE_NOW_MS)
+            .expect("save"));
+        assert!(!state.ledger.entry_open);
+        assert_eq!(state.status, Some("therapie_ledger_saved"));
+        assert_eq!(store.list_journal_entries().expect("journal").len(), 1);
+    }
+
+    #[test]
+    fn tax_ledger_renders_empty_and_filtered_states() {
+        let store = Store::open_in_memory().expect("store");
+        let mut state = TherapieState::new();
+        state
+            .open_ledger(&store, SAMPLE_NOW_MS)
+            .expect("open ledger");
+        state.ledger.month_index = 10;
+        let texts = UiTexts::embedded(Language::De).expect("de");
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("therapie_ledger_empty")));
+        assert!(painted.contains(texts.get("therapie_ledger_empty_hint")));
+        assert!(painted.contains(texts.get("therapie_ledger_csv_month")));
+
+        state.ledger.entry_date = "2026-11-15".to_string();
+        state.ledger.entry_description = "Kassenbuchung".to_string();
+        state.ledger.entry_amount = "12,50".to_string();
+        state.ledger.entry_income = true;
+        state.ledger.entry_cash = true;
+        assert!(state
+            .save_ledger_entry(&store, SAMPLE_NOW_MS)
+            .expect("save"));
+        state.ledger.method_filter = 2;
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("therapie_ledger_no_match")));
+        state.ledger.method_filter = 1;
+        let painted = render(&mut state, &store);
+        assert!(painted.contains("Kassenbuchung"));
+    }
+
+    #[test]
+    fn escape_leaves_the_tax_ledger_tab() {
+        let store = Store::open_in_memory().expect("store");
+        let mut state = TherapieState::new();
+        state
+            .open_ledger(&store, SAMPLE_NOW_MS)
+            .expect("open ledger");
+        let ctx = crate::theme::headless_context();
+        let texts = UiTexts::embedded(Language::De).expect("catalogue");
+        let theme = Theme::new(Appearance::Light, "indigo");
+        let mut focus = FocusState::default();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(900.0, 1600.0),
+            )),
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            therapie(
+                ctx,
+                &theme,
+                &texts,
+                &mut focus,
+                &mut state,
+                &store,
+                SAMPLE_NOW_MS,
+            );
+        });
+        assert_eq!(state.view, TherapieView::Overview);
+        assert!(!state.back);
     }
 
     #[test]

@@ -1858,6 +1858,7 @@ fn sweep_therapie(
         TherapieView::Form,
         TherapieView::Mileage,
         TherapieView::Appointments,
+        TherapieView::Ledger,
     ] {
         if view == TherapieView::Detail {
             if let Some(client) = state.clients.first() {
@@ -1866,6 +1867,8 @@ fn sweep_therapie(
             }
         } else if view == TherapieView::Form {
             state.start_new();
+        } else if view == TherapieView::Ledger {
+            state.open_ledger(store, now).expect("open ledger");
         } else {
             state.view = view;
         }
@@ -1876,6 +1879,7 @@ fn sweep_therapie(
             TherapieView::Form => "therapie_form_title",
             TherapieView::Mileage => "therapie_mileage_title",
             TherapieView::Appointments => "therapie_appointments_title",
+            TherapieView::Ledger => "therapie_ledger_title",
         };
         report.case(&format!("therapy {view:?}"), texts.get(title), |ctx| {
             crate::therapie::therapie(ctx, theme, texts, focus, &mut state, store, now);

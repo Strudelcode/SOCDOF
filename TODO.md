@@ -1206,3 +1206,15 @@
 - [x] Browser-Belege hell/dunkel `r183-*` und `docs/artifacts/gui-parity/r183-browser-proof.md`; 0 JS-Ausnahmen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (649), `trunk build --release`, `node freebuff-status/render.mjs`
 - [ ] Sichtprüfung am echten nativen Fenster (hell/dunkel) bleibt offen
+
+## Runde 184 — Steuerberater-Kassenbuch in der Therapiepraxis (2026-12-26)
+
+- [x] Neuer Reiter **Steuerberater** in der Therapiepraxis (`crates/ui/src/therapie.rs`, `TherapieView::Ledger`) mit Monats- und Jahreswechsel (auch über den Jahresrand), Kennzahlen (Übertrag, Einnahmen, Ausgaben, Endbestand) und Kasse/Bank-Stand
+- [x] Buchungstabelle je Monat mit Suche, Konto-Filter (Alle/Kasse/Bank), Leerzustand und getrenntem „keine Treffer“-Zustand; Daten aus dem Kern `tax_advisor_ledger` (Praxis-Honorare, Kilometergeld, Rechnungen, POS, Einkäufe, Journal)
+- [x] Manuelle Buchung als Dialog (Datum, Beschreibung, Betrag, Einnahme/Ausgabe, Kasse/Bank), validiert und als Journaleintrag gespeichert; Fehler bleiben im offenen Dialog sichtbar; Anfangssaldo je Jahr wird in den Einstellungen gespeichert (geteilt mit der Buchhaltung)
+- [x] Exporte: CSV des gewählten Monats und Excel-Jahresmappe über denselben Kern wie die Buchhaltung, im Browser als Download
+- [x] 44 neue Texte in de/en/fr/es in `UI_KEYS` und allen vier Locale-Dateien; Katalog auf 4044 Keys regeneriert
+- [x] 4 neue UI-Tests (`tax_ledger_collects_trips_manual_bookings_and_opening_balances`, `tax_ledger_rejects_invalid_bookings_and_keeps_the_dialog_open`, `tax_ledger_renders_empty_and_filtered_states`, `escape_leaves_the_tax_ledger_tab`), 653 UI-Tests gesamt
+- [x] Browser-Belege hell/dunkel `r184-*` und `docs/artifacts/gui-parity/r184-browser-proof.md`; 0 JS-Ausnahmen
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (653), `trunk build --release`, `node freebuff-status/render.mjs`
+- [ ] Nächster Teil des Steuerberater-Kassenbuchs: manuelle Buchungen im Kassenbuch bearbeiten/löschen (bisher in der Buchhaltung), Druckansicht und Bearbeiten des Ausstellernamens; Sichtprüfung am echten nativen Fenster (hell/dunkel) bleibt offen

@@ -20,6 +20,15 @@ Sie ergänzt die Detaildokumente:
 
 ## 1. Was 1:1 fertig ist
 
+> **Runde 184 (2026-12-26).** Die Therapiepraxis hat jetzt das **Steuerberater-Kassenbuch**
+> der Vorlage: neuer Reiter „Steuerberater“ mit Jahres-/Monatswechsel, Kennzahlen, Tabelle,
+> Suche und Konto-Filter, manuellen Buchungen als echte Journaleinträge, Anfangssaldo je Jahr
+> (persistiert, geteilt mit der Buchhaltung), CSV-Monats- und Excel-Jahresexport. Die Daten kommen
+> aus dem gemeinsamen Kern `tax_advisor_ledger` (Praxis-Honorare, Kilometergeld, Rechnungen, POS,
+> Einkäufe, Journal). 44 neue Texte in de/en/fr/es (Katalog 4044), 4 neue UI-Tests (653 gesamt, inklusive Escape vom Reiter),
+> Belege `r184-*` hell/dunkel und `r184-browser-proof.md`, 0 JS-Ausnahmen. Offener nächster Teil:
+> manuelle Buchungen im Kassenbuch bearbeiten/löschen, Druckansicht und Ausstellername.
+
 > **Runde 183 (2026-12-25).** Konsistenz-Weg fortgesetzt: **Dashboard** nutzt in den Karten
 > „Letzte Rechnungen“ und „Letzte Lagerbuchungen“ jetzt den gemeinsamen Leerzustand
 > `components::empty_state` mit Symbol, Titel und Hinweis (der eigene `card_empty`-Helfer ist weg,
@@ -464,9 +473,9 @@ der Filter ist ein Substring der Szenen-ID.
 ## 6. Zahlen
 
 - 14 Einstellungs-Sektionen, 20 Launcher-Module (vollständig, `table` ist neu)
-- 4.000 i18n-Keys je Sprache (de/en/fr/es), `catalogue-keys.json` generiert
+- 4.044 i18n-Keys je Sprache (de/en/fr/es), `catalogue-keys.json` generiert
 - `cargo test -p socdof-core --lib`: 446 Tests, 0 Fehler
-- `cargo test -p socdof-ui --lib`: 649 Tests, 0 Fehler (Runde 183); `cargo test -p socdof-ui --test visual`: 2/2;
+- `cargo test -p socdof-ui --lib`: 653 Tests, 0 Fehler (Runde 184); `cargo test -p socdof-ui --test visual`: 2/2;
   `--test taskbar_menu`: 6/6
 - Telefon-Sweep: 1.464 Fälle (360/390/412/432 px × Light/Dark) ohne Überlauf
 - `cargo fmt --check` und `cargo clippy --all-targets -D warnings` sauber (2026-11-28)

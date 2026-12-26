@@ -6678,3 +6678,15 @@ Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fe
 **Tests/Texte/Belege.** 1 neuer UI-Test (649 gesamt); keine neuen i18n-Keys (Katalog 4000). Browser-Belege `r183-*` hell/dunkel und `docs/artifacts/gui-parity/r183-browser-proof.md`, 0 JS-Ausnahmen.
 
 **Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (649), `trunk build --release`, `node freebuff-status/render.mjs`.
+
+## Runde 184 — Steuerberater-Kassenbuch in der Therapiepraxis (2026-12-26)
+
+**Feature.** Die Therapiepraxis bekommt das in der TS-Vorlage vorhandene Steuerberater-Kassenbuch (`TherapyTaxAdvisorLedgerModal.tsx`, `taxAdvisorLedgerManager.ts`). Der bestehende Kern `socdof_core::domain::tax_advisor_ledger` liefert die vereinheitlichten Buchungen aus Praxis-Honoraren, Kilometergeld, Rechnungen, POS, Einkäufen und Journaleinträgen; die UI setzt darauf den neuen Reiter `TherapieView::Ledger` in `crates/ui/src/therapie.rs` auf.
+
+**Bedienung.** Jahres- und Monatswechsel (mit Jahresübergang), Kennzahlen Übertrag/Einnahmen/Ausgaben/Endbestand, Kasse- und Bank-Stand, Tabelle mit Suche und Konto-Filter, getrennte Leerzustände, Dialog für manuelle Buchungen (Datum, Beschreibung, Betrag, Einnahme/Ausgabe, Kasse/Bank) und Anfangssaldo je Jahr. Anfangssaldo und manuelle Buchungen sind echte persistierte Daten: Anfangssaldo in den Einstellungen unter demselben Schlüssel wie die Buchhaltung, manuelle Buchungen als Journaleinträge (`JournalEntry`, Konto `Praxis`, Steuersatz 0). Validierungsfehler bleiben im offenen Dialog sichtbar. CSV-Monatsexport und Excel-Jahresexport nutzen die bestehenden Kernexporte und laden im Browser als Datei herunter.
+
+**Grenzen/Nächster Schritt.** Bearbeiten/Löschen manueller Buchungen im Kassenbuch (bisher über die Buchhaltung), Druckansicht und Bearbeiten des Ausstellernamens fehlen noch; als nächster Schritt in `TODO.md` und `docs/fuer-strudelgame-offen.md` beschrieben.
+
+**Tests/Texte/Belege.** 4 neue UI-Tests (`tax_ledger_collects_trips_manual_bookings_and_opening_balances`, `tax_ledger_rejects_invalid_bookings_and_keeps_the_dialog_open`, `tax_ledger_renders_empty_and_filtered_states`, `escape_leaves_the_tax_ledger_tab`), 653 gesamt; 44 neue Texte in de/en/fr/es, Katalog 4044. Browser-Belege `r184-*` hell/dunkel und `r184-browser-proof.md`, 0 JS-Ausnahmen.
+
+**Geprüft.** `cargo fmt --all -- --check`, Clippy Core/UI/CLI/App sowie Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (653), `trunk build --release`, `node freebuff-status/render.mjs`.
