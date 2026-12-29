@@ -1992,3 +1992,5 @@ Gates: `cargo fmt --all -- --check`, Clippy `-D warnings` für `socdof-ui --all-
 Restrisiko: Browser-Build und echter Klick auf die Nadel samt Seiten-Reload sind hier nicht gelaufen. Der
 Test belegt Host-Logik und Speicher-Rundlauf, nicht den wasm-Build, die Trefferfläche der Nadel oder den
 Browser-Reload selbst.
+
+Runde 192 ist fertig: Serienbestellungen sind im Browser hell und dunkel komplett belegt; die Galerie ist im Web-Build repariert (echte Komponentengalerie über eigenen `GalleryState`, „Desktop öffnen“ führt zurück); die Leerzustände Studio und Benutzer sind hell und dunkel belegt. Die neue Funktion sind **Serienangebote** (wiederkehrende Angebote aus einer Vorlage, analog zu Serienrechnungen und Serienbestellungen): Schema v36, 18 neue Sprachschlüssel, Katalog 4154, Belege `r192-27..44` hell und dunkel, 0 JS-Ausnahmen. Offen: native Sichtprüfung und der „Öffnen“-Knopf im App Store, der im Web-Host noch nicht ausgewertet wird.

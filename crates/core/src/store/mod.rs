@@ -22,6 +22,7 @@ use crate::domain::project::{Project, ProjectTask};
 use crate::domain::purchase::PurchaseOrder;
 use crate::domain::quick_billing::{QuickDish, QuickReceipt};
 use crate::domain::recurring_invoice::RecurringInvoice;
+use crate::domain::recurring_offer::RecurringOffer;
 use crate::domain::recurring_purchase::RecurringPurchase;
 use crate::domain::restaurant::{MenuItem, TableOrder};
 use crate::domain::session::{LoginOutcome, Session};
@@ -53,6 +54,7 @@ pub mod projects;
 pub mod purchase_orders;
 pub mod quick_billing;
 pub mod recurring_invoices;
+pub mod recurring_offers;
 pub mod recurring_purchases;
 pub mod reports;
 pub mod restaurant;
@@ -67,7 +69,7 @@ pub mod users;
 pub mod workspace;
 
 /// Schema version written to `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 35;
+pub const SCHEMA_VERSION: i64 = 36;
 
 const SCHEMA_V10: &str = r#"
 -- Contact persons of a company ("sub-contacts" in the legacy application). They belong to exactly
@@ -857,6 +859,11 @@ impl Store {
             version = 35;
         }
 
+        if version < 36 {
+            self.conn.execute_batch(SCHEMA_V36)?;
+            version = 36;
+        }
+
         self.conn.pragma_update(None, "user_version", version)?;
 
         // The built-in roles exist in every database, including fresh ones, so permission checks
@@ -1474,6 +1481,68 @@ impl Store {
                 periods += 1;
             }
             self.update_recurring_invoice(&schedule)?;
+        }
+        Ok(created)
+    }
+
+    /// Lists all recurring offer schedules ordered by next run date.
+    pub fn recurring_offers(&self) -> CoreResult<Vec<RecurringOffer>> {
+        recurring_offers::list(&self.conn)
+    }
+
+    /// Inserts one recurring offer schedule.
+    pub fn insert_recurring_offer(&self, schedule: &RecurringOffer) -> CoreResult<()> {
+        recurring_offers::insert(&self.conn, schedule)
+    }
+
+    /// Updates one recurring offer schedule.
+    pub fn update_recurring_offer(&self, schedule: &RecurringOffer) -> CoreResult<()> {
+        recurring_offers::update(&self.conn, schedule)
+    }
+
+    /// Deletes one recurring offer schedule.
+    pub fn delete_recurring_offer(&self, id: uuid::Uuid) -> CoreResult<()> {
+        recurring_offers::delete(&self.conn, id)
+    }
+
+    /// Creates one draft offer from a schedule right now and moves its next run forward.
+    pub fn run_recurring_offer_now(&self, id: uuid::Uuid, now: i64) -> CoreResult<Offer> {
+        let mut schedule = self
+            .recurring_offers()?
+            .into_iter()
+            .find(|schedule| schedule.id == id)
+            .ok_or_else(|| CoreError::NotFound(format!("recurring_offer {id}")))?;
+        let offer = self.insert_offer_numbered(now, |number| schedule.offer_at(number, now))?;
+        schedule.last_run_at = Some(now);
+        schedule.last_offer_id = Some(offer.id);
+        schedule.last_offer_number = Some(offer.number.clone());
+        schedule.next_run_at = schedule.advance_from(schedule.next_run_at.max(now));
+        self.update_recurring_offer(&schedule)?;
+        Ok(offer)
+    }
+
+    /// Creates draft offers for every due active schedule and advances each schedule.
+    ///
+    /// One offer is created per elapsed period, capped at 24 periods per schedule and call.
+    pub fn run_recurring_offers_due(&self, now: i64) -> CoreResult<Vec<Offer>> {
+        let mut created = Vec::new();
+        for mut schedule in self.recurring_offers()? {
+            if !schedule.active || schedule.next_run_at > now {
+                continue;
+            }
+            let mut periods = 0;
+            while schedule.next_run_at <= now && periods < 24 {
+                let issued_at = schedule.next_run_at;
+                let offer =
+                    self.insert_offer_numbered(now, |number| schedule.offer_at(number, issued_at))?;
+                schedule.last_run_at = Some(now);
+                schedule.last_offer_id = Some(offer.id);
+                schedule.last_offer_number = Some(offer.number.clone());
+                schedule.next_run_at = schedule.advance_from(issued_at);
+                created.push(offer);
+                periods += 1;
+            }
+            self.update_recurring_offer(&schedule)?;
         }
         Ok(created)
     }
@@ -2924,6 +2993,29 @@ CREATE TABLE IF NOT EXISTS recurring_purchase_orders (
 
 CREATE INDEX IF NOT EXISTS idx_recurring_purchase_orders_next
     ON recurring_purchase_orders(active, next_run_at);
+"#;
+
+/// Schema v36: recurring offer schedules copied from an offer template.
+const SCHEMA_V36: &str = r#"
+CREATE TABLE IF NOT EXISTS recurring_offers (
+    id                    TEXT PRIMARY KEY,
+    name                  TEXT NOT NULL,
+    template_offer_id     TEXT,
+    contact_id            TEXT NOT NULL REFERENCES contacts(id) ON DELETE RESTRICT,
+    currency_symbol       TEXT NOT NULL DEFAULT '€',
+    subject               TEXT,
+    note                  TEXT,
+    lines_json            TEXT NOT NULL,
+    interval              TEXT NOT NULL DEFAULT 'monthly',
+    next_run_at           INTEGER NOT NULL,
+    active                INTEGER NOT NULL DEFAULT 1,
+    last_run_at           INTEGER,
+    last_offer_id         TEXT,
+    last_offer_number     TEXT,
+    created_at            INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_recurring_offers_next ON recurring_offers(active, next_run_at);
 "#;
 
 /// Schema v28: planned practice appointments of the therapy appointments tab.

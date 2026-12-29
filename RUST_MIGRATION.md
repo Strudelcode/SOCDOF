@@ -6767,3 +6767,13 @@ Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fe
 - **i18n:** 30 Schlüssel `recurring_purchases_*` in `UI_KEYS` und `de/en/fr/es.json`; Katalog `4136 keys written`.
 - **Browser:** `r191-serienbestellung-*` dunkel (voller Ablauf) und hell (Liste/Leerzustand); 0 JS-Ausnahmen.
 - **Goldens:** Einkaufs- und Serien-Szenen nach der Layout-Ergänzung aktualisiert; `cargo test -p socdof-ui --test visual` grün.
+
+## Runde 192 — Serienangebote, Galerie im Web-Build und Browser-Belege (2026-12-29)
+
+- **Browser-Belege:** Serienbestellungen im Web-Build hell und dunkel komplett durchgeklickt (Vorlage BE-2026-0001, Anlegen, Fällige erzeugen, Pausieren, Fortsetzen, Löschen, Bestellungen bleiben); Belege `r192-01..18`. Leerzustände Studio und Benutzer hell und dunkel mit frischem Konto `r192-23..26`; Serienangebote hell und dunkel `r192-27..44`; Proof `docs/artifacts/gui-parity/r192-browser-proof.md`; 0 JS-Ausnahmen.
+- **Galerie-Fix:** `crates/web/src/lib.rs` hielt für „Zur Galerie“ keinen Galerie-Zustand und zeichnete weiter den Desktop. Neu: Feld `gallery: Option<Box<GalleryState>>`; „Zur Galerie“ öffnet die echte Komponentengalerie mit Demo-Store, „Desktop öffnen“ schließt sie und zeigt den echten Desktop; bei „Desktop öffnen“ oder Anmeldung wird der Zustand verworfen. Belege `r192-19..22`.
+- **Core:** `domain/recurring_offer.rs` (`RecurringOffer`, `offer_at`, `advance_from`) und `store/recurring_offers.rs` (Tabelle `recurring_offers`, CRUD, `run_recurring_offers_due`, `run_recurring_offer_now`, Nummernkreis `ANG-YYYY-NNNN`); Schema v36, Migration; neue Core-Tests.
+- **UI:** Rechnungen → Angebote: Toolbar-Knopf „Serienangebote“, `DocumentTab::RecurringOffers`, Liste mit Aktiv/Pausiert, Dialog aus Vorlage-Angebot, „Fällige erzeugen“, „Jetzt erzeugen“, Pausieren/Fortsetzen, Löschen mit Rückfrage; UI-Test `recurring_offer_schedules_create_offers_pause_and_delete`.
+- **i18n:** 18 Schlüssel `recurring_offers_*` in `UI_KEYS` und `de/en/fr/es.json`; Katalog `4154 keys`.
+- **Tests:** 662 UI-Tests und 2/2 Bildvergleiche grün; Goldens unverändert.
+- **Offen:** native Sichtprüfung; der „Öffnen“-Knopf einer App-Store-Karte wirkt im Web-Host noch nicht (`AppStoreState::open_request`).

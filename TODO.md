@@ -1276,7 +1276,7 @@
 
 - [x] `empty_stock_states_offer_an_action` läuft im Standardlauf mit (Modul ohne Feature-Gate, 660 UI-Tests)
 - [x] Browser-Einzelbelege hell: Lagerbewegungen, Flotte, Benutzer, Studio, Support
-- [ ] Galerie im Web-Build erreichbar machen (Kommandopfad „Zur Galerie“ zeigt leeren Desktop; Komponenten-Galerie hat keinen Web-Host)
+- [x] Galerie im Web-Build erreichbar machen (erledigt Runde 192: eigener `GalleryState` im Web-Host)
 - [ ] Serienrechnungen im Browser mit Vorlage-Rechnung durchklicken (Anlegen, Fällige erzeugen, Pausieren, Löschen); im frischen Browserkonto fehlte eine Vorlage-Rechnung
 - [x] Funktionsrunde: drei Vorschläge geprüft (Serienrechnungen, wiederkehrende Bestellungen beim Lieferanten, Wartungsverträge mit Terminplan); **Serienrechnungen** als größte gewählt und gebaut
 - [x] Serienrechnungen: Core-Domäne, Store (Schema v34), UI-Reiter, Toolbar-Knopf, Dialoge, 35 i18n-Schlüssel, Tests, Goldens, Doku
@@ -1290,4 +1290,16 @@
 - [x] Serienbestellungen: Core-Domäne, Store (Schema v35), UI-Ansicht, Dialoge, 30 i18n-Schlüssel, Tests, Goldens, Doku
 - [x] Browser-Belege Serienbestellungen dunkel (voller Ablauf) und hell (Einstieg)
 - [ ] Native Sichtprüfung der neuen Dialoge bleibt offen
-- [ ] Serienbestellungen hell im vollen Ablauf durchklicken (bisher nur Einstieg hell)
+- [x] Serienbestellungen hell im vollen Ablauf durchklicken (erledigt Runde 192)
+
+## Runde 192 — Serienangebote, Galerie-Web-Fix und Browser-Belege (2026-12-29)
+
+- [x] Serienbestellungen im Web-Build hell und dunkel komplett durchgeklickt und belegt (Vorlage BE-2026-0001, Anlegen, Fällige erzeugen, Pausieren, Fortsetzen, Löschen, Bestellungen bleiben); `r192-01..18`
+- [x] Galerie im Web-Build repariert: eigener `GalleryState` (Demo-Store) in `crates/web/src/lib.rs`; „Zur Galerie“ öffnet die echte Komponentengalerie, „Desktop öffnen“ führt zurück; `r192-19..22` hell und dunkel
+- [x] Leerzustände Studio (ohne Briefkopf, „Beispieldaten laden“) und Benutzer („Keine Benutzer gefunden“, „Filter zurücksetzen“) mit frischem Konto hell und dunkel belegt; `r192-23..26`
+- [x] Funktionsrunde: **Serienangebote** (wiederkehrende Angebote, analog Serienrechnungen/Serienbestellungen): `crates/core/src/domain/recurring_offer.rs`, `crates/core/src/store/recurring_offers.rs`, Schema v36 (`recurring_offers`), Migration, Store-Methoden; UI in `crates/ui/src/invoices.rs` (`DocumentTab::RecurringOffers`, Knopf „Serienangebote“, Dialog, Liste mit „Fällige erzeugen“, „Jetzt erzeugen“, Pausieren/Fortsetzen, Löschen); 18 neue Schlüssel `recurring_offers_*` in de/en/fr/es, Katalog 4154; Tests in Core und UI
+- [x] Serienangebote im Web-Build hell und dunkel komplett belegt (`r192-27..44`): Vorlage ANG/2026/0001, Serie ANG/2026/0002, erzeugtes Angebot ANG/2026/0003, nächste Ausführung 29.01.2027, nach dem Löschen bleiben alle Angebote erhalten
+- [x] Belege `r192-01..44` und `docs/artifacts/gui-parity/r192-browser-proof.md`; 0 JS-Ausnahmen
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/App/CLI und Web wasm `-D warnings`, `cargo test -p socdof-core`, `cargo test -p socdof-ui --lib`, `cargo test -p socdof-ui --test visual`, `trunk build --release`, `node freebuff-status/render.mjs`
+- [ ] Offen: native Sichtprüfung der neuen Dialoge (Serienangebote) am echten Fenster
+- [ ] Offen (neu gefunden): Der „Öffnen“-Knopf einer App-Store-Karte wirkt im Web-Host noch nicht (`AppStoreState::open_request` wird dort nicht verarbeitet)

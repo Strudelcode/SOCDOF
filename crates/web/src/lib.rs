@@ -57,6 +57,7 @@ use socdof_ui::editor::{editor_window, EditorState};
 use socdof_ui::feedback::{feedback_window, FeedbackConfig, FeedbackKind, FeedbackState};
 use socdof_ui::fleet::{fleet_window, FleetState, FleetView};
 use socdof_ui::focus::FocusState;
+use socdof_ui::gallery::{gallery as component_gallery, GalleryState};
 use socdof_ui::i18n::{load_texts, UiTexts};
 use socdof_ui::invoices::{invoices_window, DocumentTab, InvoicesState, InvoicesView};
 use socdof_ui::pos::{pos_window, PosState};
@@ -285,6 +286,10 @@ struct WebApp {
     /// The user ended the app through the X; the browser shows the shutdown screen instead of an
     /// unclosable tab.
     quit: bool,
+    /// Open component gallery behind the desktop. The native shell leaves the desktop for the
+    /// gallery on "Zur Galerie"; the browser host owns the same screen here, with its own demo
+    /// store, and returns to the real desktop when the gallery's "Desktop öffnen" button runs.
+    gallery: Option<Box<GalleryState>>,
 }
 
 impl WebApp {
@@ -379,6 +384,7 @@ impl WebApp {
             sound_volume: 80,
             app_store_was_open: false,
             quit: false,
+            gallery: None,
         }
     }
 
@@ -1286,8 +1292,14 @@ impl WebApp {
                 false,
             );
         }
-        // `back` leaves the desktop in the native shell. The browser has no gallery behind it, so
-        // the desktop simply stays; the windows keep running.
+        // "Zur Galerie" leaves the desktop for the component gallery, exactly like the native shell.
+        // It runs on its own demo store; the real workspace and its windows stay untouched.
+        if outcome.back && self.gallery.is_none() {
+            match GalleryState::new(self.texts.language(), self.appearance, &self.accent_id) {
+                Ok(state) => self.gallery = Some(Box::new(state)),
+                Err(_) => self.error = Some("auth_error_storage"),
+            }
+        }
         if let Some(app) = outcome.open_app {
             if self.open_screen(app, now).is_err() {
                 self.error = Some("auth_error_storage");
@@ -1861,6 +1873,18 @@ impl eframe::App for WebApp {
             self.render_shutdown(ctx, &theme);
             self.focus.finish_frame();
             return;
+        }
+        // The component gallery is a full screen of its own, backed by its own demo store. The
+        // "Desktop öffnen" card switches its `desktop_open` flag; that hands the screen back to the
+        // real, signed-in desktop of this browser tab.
+        if let Some(gallery_state) = self.gallery.as_mut() {
+            if gallery_state.desktop_open || gallery_state.auth_open {
+                self.gallery = None;
+            } else {
+                component_gallery(ctx, gallery_state);
+                ctx.request_repaint_after(std::time::Duration::from_millis(400));
+                return;
+            }
         }
         let texts = self.texts.clone();
         let now = now_millis();
