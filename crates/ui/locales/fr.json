@@ -4152,5 +4152,18 @@
   "recurring_offers_deleted": "Série supprimée",
   "recurring_offers_delete_title": "Supprimer la série ?",
   "recurring_offers_delete_body": "La série est supprimée. Les offres déjà créées sont conservées.",
-  "recurring_offers_name_hint": "p. ex. Offre mensuelle"
+  "recurring_offers_name_hint": "p. ex. Offre mensuelle",
+  "inventory_button": "Inventaire",
+  "inventory_col_book": "Stock théorique",
+  "inventory_col_counted": "Compté",
+  "inventory_col_difference": "Écart",
+  "inventory_col_product": "Article",
+  "inventory_empty": "Aucun article disponible pour l'inventaire.",
+  "inventory_error_count": "Veuillez saisir un nombre entier positif ou nul.",
+  "inventory_error_save": "L'inventaire n'a pas pu être comptabilisé.",
+  "inventory_hint": "Saisissez les quantités comptées. Les écarts sont comptabilisés comme corrections de stock : un manque en perte d'inventaire, un excédent en entrée dans le dépôt.",
+  "inventory_none": "Aucun écart trouvé – rien comptabilisé.",
+  "inventory_save": "Comptabiliser l'inventaire",
+  "inventory_saved": "Inventaire comptabilisé.",
+  "inventory_title": "Compter l'inventaire"
 }

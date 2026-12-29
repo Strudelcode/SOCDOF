@@ -4152,5 +4152,18 @@
   "recurring_offers_deleted": "Serie gelöscht",
   "recurring_offers_delete_title": "Serie löschen?",
   "recurring_offers_delete_body": "Die Serie wird gelöscht. Bereits erzeugte Angebote bleiben erhalten.",
-  "recurring_offers_name_hint": "z. B. Monatliches Angebot"
+  "recurring_offers_name_hint": "z. B. Monatliches Angebot",
+  "inventory_button": "Inventur",
+  "inventory_col_book": "Bestand",
+  "inventory_col_counted": "Gezählt",
+  "inventory_col_difference": "Differenz",
+  "inventory_col_product": "Artikel",
+  "inventory_empty": "Keine Artikel für die Inventur vorhanden.",
+  "inventory_error_count": "Bitte eine ganze Zahl ab 0 eingeben.",
+  "inventory_error_save": "Inventur konnte nicht gebucht werden.",
+  "inventory_hint": "Gezählte Mengen eintragen. Abweichungen werden als Bestandskorrektur gebucht: Fehlbestand als Inventurverlust, Mehrbestand als Zugang ins Lager.",
+  "inventory_none": "Keine Abweichungen gefunden – nichts gebucht.",
+  "inventory_save": "Inventur buchen",
+  "inventory_saved": "Inventur gebucht.",
+  "inventory_title": "Inventur zählen"
 }

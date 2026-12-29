@@ -4152,5 +4152,18 @@
   "recurring_offers_deleted": "Serie eliminada",
   "recurring_offers_delete_title": "¿Eliminar la serie?",
   "recurring_offers_delete_body": "La serie se elimina. Las ofertas ya creadas se conservan.",
-  "recurring_offers_name_hint": "p. ej. Oferta mensual"
+  "recurring_offers_name_hint": "p. ej. Oferta mensual",
+  "inventory_button": "Inventario",
+  "inventory_col_book": "Stock contable",
+  "inventory_col_counted": "Contado",
+  "inventory_col_difference": "Diferencia",
+  "inventory_col_product": "Artículo",
+  "inventory_empty": "No hay artículos disponibles para el inventario.",
+  "inventory_error_count": "Introduzca un número entero de 0 o más.",
+  "inventory_error_save": "No se ha podido registrar el inventario.",
+  "inventory_hint": "Introduzca las cantidades contadas. Las diferencias se registran como correcciones de stock: el faltante como pérdida de inventario y el sobrante como entrada en el almacén.",
+  "inventory_none": "No se han encontrado diferencias: no se ha registrado nada.",
+  "inventory_save": "Registrar inventario",
+  "inventory_saved": "Inventario registrado.",
+  "inventory_title": "Contar inventario"
 }

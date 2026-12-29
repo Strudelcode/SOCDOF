@@ -1302,4 +1302,16 @@
 - [x] Belege `r192-01..44` und `docs/artifacts/gui-parity/r192-browser-proof.md`; 0 JS-Ausnahmen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/App/CLI und Web wasm `-D warnings`, `cargo test -p socdof-core`, `cargo test -p socdof-ui --lib`, `cargo test -p socdof-ui --test visual`, `trunk build --release`, `node freebuff-status/render.mjs`
 - [ ] Offen: native Sichtprüfung der neuen Dialoge (Serienangebote) am echten Fenster
-- [ ] Offen (neu gefunden): Der „Öffnen“-Knopf einer App-Store-Karte wirkt im Web-Host noch nicht (`AppStoreState::open_request` wird dort nicht verarbeitet)
+- [x] „Öffnen“-Knopf im App Store wirkt jetzt im Web-Host (erledigt Runde 193: `open_request` wird im Web-Host wie die Desktop-Kachel ausgewertet, nur aktive Module)
+
+## Runde 193 — Inventur und App-Store-„Öffnen“ im Web-Host (2026-12-29)
+
+- [x] Bug behoben: `crates/web/src/lib.rs` wertet `AppStoreState::open_request` aus wie die Desktop-Kachel (`open_screen`, `Window::new`/`windows.open`, `windows.focus`); nur aktive Module (`active_modules()`), sonst `app_store.error = Some("permission_denied")`
+- [x] Benutzeransicht regulär über „Öffnen“ belegt, hell und dunkel (`r193-10..12`, `r193-17..19`); Filter `xyz` zeigt „Keine Benutzer gefunden“ mit „Filter zurücksetzen“
+- [x] Funktionsrunde: **Inventur** im Lager: `crates/core/src/domain/inventory_count.rs` (`InventoryCount`, `difference`, `validate`, `entry`), `crates/core/src/store/stock_journal.rs` (`book`, `insert_batch` in einer Transaktion mit Rollback), `book_inventory_counts` in `crates/core/src/store/mod.rs`; UI in `crates/ui/src/stock_moves.rs` (Knopf „Inventur“, Dialog „Inventur zählen“, Live-Differenz, „Inventur buchen“, Fehlerhinweise, Erfolgsbadge); 13 neue Schlüssel `inventory_*` in de/en/fr/es, Katalog 4167; Schema bleibt v36
+- [x] Core-Tests: `InventoryCount` (3), `stocktake_batch_books_shortage_and_surplus_and_rolls_back_on_error`; UI-Tests `stocktake_books_shortage_and_surplus_and_reports_no_differences`, `stocktake_dialog_renders_title_table_and_save_action`
+- [x] Inventur im Web-Build hell und dunkel belegt (`r193-01..09`, `r193-13..16`): 10/4 ohne Abweichung nichts gebucht, `x` → „Bitte eine ganze Zahl ab 0 eingeben.“, 7/6 → −3/+2 gebucht, Journal „Inventur 29.12.2026“ (Inventurverlust −3, Lieferanten → Physisches Lager +2)
+- [x] Belege `r193-01..19` und `docs/artifacts/gui-parity/r193-browser-proof.md`; 0 JS-Ausnahmen (nur 404 `/favicon.ico`)
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/App/CLI und Web wasm `-D warnings`, `cargo test -p socdof-core`, `cargo test -p socdof-ui --lib` (664), `cargo test -p socdof-ui --test visual` (2/2), `trunk build --release`, `node freebuff-status/render.mjs`
+- [ ] Offen: native Sichtprüfung der Inventur (Dialog, Fehlerhinweis, Journal) am echten Fenster
+- [ ] Offen (neu gefunden): `AppStoreState::folder_request` („Desktop-Ordner“) wertet der Web-Host ebenfalls nicht aus

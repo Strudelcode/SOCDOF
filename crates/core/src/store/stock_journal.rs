@@ -6,9 +6,31 @@ use uuid::Uuid;
 
 /// Books one journal row and its physical stock effect atomically.
 pub fn insert(conn: &Connection, entry: &StockJournalEntry) -> CoreResult<i64> {
-    entry.validate().map_err(CoreError::Validation)?;
     let tx = conn.unchecked_transaction()?;
-    let current: Option<i64> = tx
+    let next = book(&tx, entry)?;
+    tx.commit()?;
+    Ok(next)
+}
+
+/// Books several journal rows in one transaction and returns the resulting stock levels.
+///
+/// All-or-nothing: when one row fails validation (for example a negative stock or a missing
+/// product) no row and no stock change is kept. Used by the stocktake, whose corrections belong
+/// together.
+pub fn insert_batch(conn: &Connection, entries: &[StockJournalEntry]) -> CoreResult<Vec<i64>> {
+    let tx = conn.unchecked_transaction()?;
+    let mut balances = Vec::with_capacity(entries.len());
+    for entry in entries {
+        balances.push(book(&tx, entry)?);
+    }
+    tx.commit()?;
+    Ok(balances)
+}
+
+/// Validates and writes one row inside the caller's transaction, returning the new stock level.
+fn book(conn: &Connection, entry: &StockJournalEntry) -> CoreResult<i64> {
+    entry.validate().map_err(CoreError::Validation)?;
+    let current: Option<i64> = conn
         .query_row(
             "SELECT stock FROM products WHERE id = ?1",
             params![entry.product_id.to_string()],
@@ -43,9 +65,9 @@ pub fn insert(conn: &Connection, entry: &StockJournalEntry) -> CoreResult<i64> {
             ),
             created_at: entry.created_at,
         };
-        super::products::apply_stock(&tx, &movement)?;
+        super::products::apply_stock(conn, &movement)?;
     }
-    tx.execute(
+    conn.execute(
         "INSERT INTO stock_journal_entries
             (id, product_id, source_location, dest_location, quantity, reference, notes, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -64,7 +86,6 @@ pub fn insert(conn: &Connection, entry: &StockJournalEntry) -> CoreResult<i64> {
             entry.created_at,
         ],
     )?;
-    tx.commit()?;
     Ok(next)
 }
 
@@ -257,5 +278,61 @@ mod tests {
             store.find_product(product.id).expect("find").unwrap().stock,
             2
         );
+    }
+
+    #[test]
+    fn stocktake_batch_books_shortage_and_surplus_and_rolls_back_on_error() {
+        let store = Store::open_in_memory().expect("store");
+        let mut coffee = Product::new("Coffee", 1);
+        coffee.stock = 10;
+        let mut tea = Product::new("Tea", 1);
+        tea.stock = 4;
+        store.insert_product(&coffee).expect("coffee");
+        store.insert_product(&tea).expect("tea");
+        let shortage = entry(
+            coffee.id,
+            3,
+            StockLocation::Warehouse,
+            StockLocation::InventoryLoss,
+            "Inventur 29.12.2026",
+            5,
+        );
+        let surplus = entry(
+            tea.id,
+            2,
+            StockLocation::Vendors,
+            StockLocation::Warehouse,
+            "Inventur 29.12.2026",
+            5,
+        );
+
+        // A failing row rolls the whole batch back: no journal row and no stock change.
+        let failing = entry(
+            tea.id,
+            99,
+            StockLocation::Warehouse,
+            StockLocation::Customers,
+            "Inventur 29.12.2026",
+            5,
+        );
+        assert!(matches!(
+            store.book_inventory_counts(&[shortage.clone(), failing]),
+            Err(CoreError::Validation(code)) if code == "stock_insufficient"
+        ));
+        assert_eq!(store.stock_journal_count().expect("count"), 0);
+        assert_eq!(store.find_product(coffee.id).unwrap().unwrap().stock, 10);
+        assert_eq!(store.find_product(tea.id).unwrap().unwrap().stock, 4);
+
+        let balances = store
+            .book_inventory_counts(&[shortage, surplus])
+            .expect("stocktake");
+        assert_eq!(balances, vec![7, 6]);
+        assert_eq!(store.find_product(coffee.id).unwrap().unwrap().stock, 7);
+        assert_eq!(store.find_product(tea.id).unwrap().unwrap().stock, 6);
+        let rows = store.list_stock_journal_entries().expect("journal");
+        assert_eq!(rows.len(), 2);
+        assert!(rows
+            .iter()
+            .all(|row| row.reference == "Inventur 29.12.2026"));
     }
 }

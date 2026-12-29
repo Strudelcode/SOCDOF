@@ -15,6 +15,7 @@ pub mod dunning;
 pub mod fattura;
 pub mod fattura_import;
 pub mod fleet;
+pub mod inventory_count;
 pub mod invoice;
 pub mod label;
 pub mod mail;

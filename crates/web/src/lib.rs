@@ -1242,6 +1242,30 @@ impl WebApp {
             self.toggle_desktop_pin(module);
             self.save_desktop_state(false, false, false, false, false, true);
         }
+        // The App Store's "Open" button asks for a module screen. The host owns the windows, so it
+        // opens the module here the same way a desktop tile does. A module the account may not use
+        // stays closed and reports the store error.
+        if let Some(module) = self.app_store.open_request.take() {
+            let app = AppId::new(module.as_str());
+            if self.active_modules().contains(&module) && self.open_screen(app, now).is_ok() {
+                if !self.windows.is_open(app) {
+                    let area = work_area(ctx.screen_rect());
+                    let index = self.windows.windows().len();
+                    self.windows.open(
+                        Window::new(
+                            app,
+                            app_title(texts, app_chrome(app.as_str())),
+                            app_window_rect(area, app, index),
+                        ),
+                        now,
+                    );
+                }
+                self.windows.focus(app);
+                self.app_store.error = None;
+            } else {
+                self.app_store.error = Some("permission_denied");
+            }
+        }
         // The desktop owns the windows: the active window is the module the host shows. Closing the
         // last window leaves the wallpaper.
         match self.windows.active() {

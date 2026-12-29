@@ -6777,3 +6777,12 @@ Aufrufer löschen ihren Dialogzustand sofort, ein generischer Schließzustand fe
 - **i18n:** 18 Schlüssel `recurring_offers_*` in `UI_KEYS` und `de/en/fr/es.json`; Katalog `4154 keys`.
 - **Tests:** 662 UI-Tests und 2/2 Bildvergleiche grün; Goldens unverändert.
 - **Offen:** native Sichtprüfung; der „Öffnen“-Knopf einer App-Store-Karte wirkt im Web-Host noch nicht (`AppStoreState::open_request`).
+
+## Runde 193 — Inventur und App-Store-„Öffnen“ im Web-Host (2026-12-29)
+
+- **Browser-Fix:** `crates/web/src/lib.rs` wertet `AppStoreState::open_request` aus wie die Desktop-Kachel: öffnet die gewählte App über `open_screen` und das Fenster (`Window::new`/`windows.open`, `windows.focus`); nur aktive Module (`active_modules()`), sonst `app_store.error = Some("permission_denied")`. Benutzeransicht über „Öffnen“ hell und dunkel belegt (`r193-10..12`, `r193-17..19`).
+- **Core:** `domain/inventory_count.rs` (`InventoryCount { book_stock, counted_stock }`, `difference`, `validate` mit `"stock_count_negative"`, `entry` erzeugt Buchungseintrag mit Beleg); `store/stock_journal.rs` `book` und `insert_batch` (eine Transaktion, Rollback bei Fehler); `store/mod.rs` `book_inventory_counts`.
+- **UI:** `crates/ui/src/stock_moves.rs`: Knopf „Inventur“ in der Lager-Kopfzeile, Dialog „Inventur zählen“ im Vordergrund mit Zeile je Artikel (Name, SKU, Buchbestand, „Gezählt“, Live-Differenz), „Inventur buchen“, „Abbrechen“, Escape schließt, Badge-Ausblendung; Fehlbestand `Warehouse → InventoryLoss`, Überschuss `Vendors → Warehouse`; keine Abweichung → „Keine Abweichungen gefunden – nichts gebucht.“; ungültig → „Bitte eine ganze Zahl ab 0 eingeben.“; Schema bleibt v36.
+- **i18n:** 13 Schlüssel `inventory_*` in `UI_KEYS` und `de/en/fr/es.json`; Katalog `4167 keys`.
+- **Tests:** Core-Tests Inventur (3) und Batch-Buchung mit Rollback; UI-Tests `stocktake_books_shortage_and_surplus_and_reports_no_differences`, `stocktake_dialog_renders_title_table_and_save_action`; UI-Lib 664, Bildvergleiche 2/2 grün.
+- **Offen:** native Sichtprüfung; im Web-Host wertet der Host `AppStoreState::folder_request` („Desktop-Ordner“) ebenfalls nicht aus.

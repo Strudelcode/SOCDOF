@@ -4152,5 +4152,18 @@
   "recurring_offers_deleted": "Schedule deleted",
   "recurring_offers_delete_title": "Delete schedule?",
   "recurring_offers_delete_body": "The schedule is deleted. Offers already created stay.",
-  "recurring_offers_name_hint": "e.g. Monthly offer"
+  "recurring_offers_name_hint": "e.g. Monthly offer",
+  "inventory_button": "Stocktake",
+  "inventory_col_book": "Book stock",
+  "inventory_col_counted": "Counted",
+  "inventory_col_difference": "Difference",
+  "inventory_col_product": "Article",
+  "inventory_empty": "No articles available for the stocktake.",
+  "inventory_error_count": "Enter a whole number of 0 or more.",
+  "inventory_error_save": "The stocktake could not be booked.",
+  "inventory_hint": "Enter counted quantities. Differences are booked as stock corrections: a shortage as inventory loss, a surplus as a receipt into the warehouse.",
+  "inventory_none": "No differences found – nothing booked.",
+  "inventory_save": "Book stocktake",
+  "inventory_saved": "Stocktake booked.",
+  "inventory_title": "Count stock"
 }

@@ -1,6 +1,6 @@
 # Für Strudelgame offen — was nur du tun kannst
 
-Stand: 29. Dezember 2026, Runde 192. Alles, was ohne dich machbar war, ist im Repository auf
+Stand: 29. Dezember 2026, Runde 193. Alles, was ohne dich machbar war, ist im Repository auf
 `main` erledigt und lokal geprüft. Dieses Dokument listet die Handgriffe, die deinen Account, deinen
 Rechner oder dein GitHub brauchen. Jeder Schritt ist für Einsteiger beschrieben.
 
@@ -270,3 +270,7 @@ Runde 190 ist fertig: Die Testlücke ist geschlossen — `empty_stock_states_off
 Runde 191 ist fertig: Der volle Serienrechnungs-Ablauf ist im Browser hell und dunkel mit echten Klicks belegt (Vorlage-Rechnung anlegen, Serie anlegen, Fällige erzeugen, pausieren, fortsetzen, löschen; erzeugte Rechnungen bleiben). Dabei fiel ein Fehler aus Runde 190 auf: Die Dialoge schlossen sich sofort selbst; das ist behoben. Die neue Funktion sind **Serienbestellungen** im Einkauf: Aus einer bestehenden Bestellung wird eine Serie mit Bezeichnung, Startdatum und Intervall angelegt; „Fällige erzeugen“ erzeugt Entwurfsbestellungen und schreibt die Serie fort, „Jetzt erzeugen“ sofort, Pausieren/Fortsetzen/Löschen inklusive. Schema v35, 30 neue Sprachschlüssel, Katalog 4136, 0 JS-Ausnahmen. Offen: native Sichtprüfung, voller Serienbestellungs-Ablauf hell.
 
 Zum Schluss prüfe Runde 192 am echten Fenster: Öffne **Rechnungen → Angebote**, lege ein Vorlage-Angebot an und klicke **Serienangebote**. Prüfe Leerzustand, Dialog **Neue Serie** (Vorlage, Bezeichnung, Datum, Intervall), Anlegen, **Fällige erzeugen**, **Jetzt erzeugen**, **Pausieren**, **Fortsetzen** und **Löschen** mit Rückfrage samt Hinweis, dass erzeugte Angebote bleiben; prüfe danach die Angebotsliste. Prüfe außerdem **Rechnungen → Angebote** und **Einkauf → Serienbestellungen** hell und dunkel und die Leerzustände **Studio** (ohne Briefkopf) und **Benutzer** (Filter ohne Treffer). Im Browser sind diese Wege mit `r192-01..44` hell und dunkel belegt (siehe `r192-browser-proof.md`); die Sichtprüfung am echten Fenster bleibt offen.
+
+Zum Schluss prüfe Runde 193 am echten Fenster: Öffne **Lager** und klicke **Inventur**. Prüfe den Dialog **Inventur zählen** mit einer Zeile je Artikel (Name, SKU, Buchbestand, Eingabefeld „Gezählt“, Live-Differenz). Gib Werte gleich dem Buchbestand ein und klicke **Inventur buchen** — es erscheint „Keine Abweichungen gefunden – nichts gebucht.“ Gib `x` ein — es erscheint „Bitte eine ganze Zahl ab 0 eingeben.“ Gib einen kleineren und einen größeren Wert ein und klicke **Inventur buchen** — es erscheint „Inventur gebucht.“, und im Journal stehen die neuen Buchungen mit dem Beleg **Inventur <Datum>** (Inventurverlust und Zugang vom Lieferanten). Öffne außerdem **App Store**, suche **Benutzer** und klicke **Öffnen**: Im Web-Build öffnet der Knopf jetzt die Benutzerverwaltung; im echten Fenster prüfe denselben Klick. Im Browser sind diese Wege mit `r193-01..19` hell und dunkel belegt (siehe `r193-browser-proof.md`).
+
+Hinweis Runde 193: Der Knopf **Desktop-Ordner** im App Store (`AppStoreState::folder_request`) wirkt im Web-Build noch nicht. Das ist bekannt und steht in `TODO.md`.

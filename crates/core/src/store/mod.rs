@@ -1767,6 +1767,14 @@ impl Store {
         stock_journal::insert(&self.conn, entry)
     }
 
+    /// Books all stocktake corrections atomically and returns the resulting stock levels.
+    ///
+    /// One failing row (negative stock, unknown product) rolls the whole stocktake back so the
+    /// journal and the balances stay consistent.
+    pub fn book_inventory_counts(&self, entries: &[StockJournalEntry]) -> CoreResult<Vec<i64>> {
+        stock_journal::insert_batch(&self.conn, entries)
+    }
+
     /// Lists the immutable double-entry stock journal, newest first.
     pub fn list_stock_journal_entries(&self) -> CoreResult<Vec<StockJournalEntry>> {
         stock_journal::list(&self.conn)

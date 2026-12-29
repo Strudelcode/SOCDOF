@@ -1,5 +1,6 @@
 //! Native double-entry stock journal embedded in the Products module.
 use egui::{Context, RichText, TextEdit, Ui};
+use socdof_core::domain::inventory_count::InventoryCount;
 use socdof_core::domain::product::Product;
 use socdof_core::domain::stock::{StockJournalEntry, StockLocation};
 use socdof_core::store::Store;
@@ -42,6 +43,17 @@ impl Default for StockMoveDraft {
     }
 }
 
+/// One editable line of the stocktake dialog: the article, its book stock and the counted text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct InventoryLine {
+    product_id: Uuid,
+    name: String,
+    sku: String,
+    unit: String,
+    book_stock: i64,
+    counted: String,
+}
+
 /// Search, filters, draft and result state for the stock journal.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct StockMovesState {
@@ -55,6 +67,9 @@ pub struct StockMovesState {
     pub balances: Vec<Product>,
     /// Whether the create-movement dialog is open.
     pub create_open: bool,
+    /// Whether the stocktake dialog is open.
+    pub inventory_open: bool,
+    inventory: Vec<InventoryLine>,
     draft: StockMoveDraft,
     loaded: bool,
     /// Translation key for the most recent validation or persistence error.
@@ -108,6 +123,67 @@ impl StockMovesState {
         self.create_open = true;
         if self.draft.product_id.is_none() {
             self.draft.product_id = self.balances.first().map(|product| product.id);
+        }
+    }
+
+    /// Opens the stocktake dialog with one empty count field per loaded article.
+    fn begin_inventory(&mut self) {
+        self.error = None;
+        self.status = None;
+        self.inventory = self
+            .balances
+            .iter()
+            .map(|product| InventoryLine {
+                product_id: product.id,
+                name: product.name.clone(),
+                sku: product.sku.clone(),
+                unit: product.unit.clone(),
+                book_stock: product.stock,
+                counted: String::new(),
+            })
+            .collect();
+        self.inventory_open = true;
+    }
+
+    /// Books the entered counts: every difference becomes a journal correction, an empty field
+    /// leaves the article untouched. The whole stocktake is one transaction.
+    fn save_inventory(&mut self, store: &Store, now: i64) {
+        self.status = None;
+        let reference = format!("Inventur {}", date_label(now));
+        let mut entries = Vec::new();
+        for line in &self.inventory {
+            let text = line.counted.trim();
+            if text.is_empty() {
+                continue;
+            }
+            let Ok(counted) = text.parse::<i64>() else {
+                self.error = Some("inventory_error_count");
+                return;
+            };
+            let count = InventoryCount::new(line.book_stock, counted);
+            if count.validate().is_err() {
+                self.error = Some("inventory_error_count");
+                return;
+            }
+            if let Some(entry) = count.entry(line.product_id, &reference, None, now) {
+                entries.push(entry);
+            }
+        }
+        if entries.is_empty() {
+            self.status = Some("inventory_none");
+            self.error = None;
+            self.inventory_open = false;
+            return;
+        }
+        match store.book_inventory_counts(&entries) {
+            Ok(_) => {
+                self.status = Some("inventory_saved");
+                self.error = None;
+                self.inventory_open = false;
+                self.loaded = false;
+                self.refresh(store);
+            }
+            Err(_) => self.error = Some("inventory_error_save"),
         }
     }
 
@@ -269,6 +345,10 @@ pub fn stock_moves_window(
         if state.create_open {
             // Escape closes only the transfer form first and keeps the journal on screen.
             state.create_open = false;
+        } else if state.inventory_open {
+            // The stocktake dialog closes first; the journal stays on screen.
+            state.inventory_open = false;
+            state.error = None;
         } else {
             back = true;
         }
@@ -323,6 +403,17 @@ pub fn stock_moves_window(
             {
                 export_csv(state, texts, now);
             }
+            if button(
+                ui,
+                theme,
+                focus,
+                texts.get("inventory_button"),
+                ButtonVariant::Secondary,
+            )
+            .activated
+            {
+                state.begin_inventory();
+            }
         });
     } else {
         ui.horizontal(|ui| {
@@ -366,6 +457,17 @@ pub fn stock_moves_window(
                 {
                     export_csv(state, texts, now);
                 }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("inventory_button"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    state.begin_inventory();
+                }
             });
         });
     }
@@ -379,7 +481,7 @@ pub fn stock_moves_window(
                     .color(theme.palette.text_muted),
             );
             ui.add_space(8.0);
-            if !state.create_open {
+            if !state.create_open && !state.inventory_open {
                 if let Some(error) = state.error {
                     badge(ui, theme, texts.get(error), Tone::Danger);
                 }
@@ -585,6 +687,7 @@ pub fn stock_moves_window(
             }
         });
     create_dialog(ctx, theme, texts, focus, state, store, now);
+    inventory_dialog(ctx, theme, texts, focus, state, store, now);
     back
 }
 
@@ -855,6 +958,150 @@ fn create_dialog(
     state.create_open = open && state.create_open;
     if save {
         state.save(store, now);
+    }
+}
+
+/// Foreground stocktake dialog: every article with its book stock and a field for the counted
+/// quantity. Differences are booked as inventory corrections when the user saves.
+fn inventory_dialog(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut StockMovesState,
+    store: &Store,
+    now: i64,
+) {
+    if !state.inventory_open {
+        return;
+    }
+    crate::components::modal_scrim(ctx);
+    let mut save = false;
+    let mut cancel = false;
+    egui::Area::new(egui::Id::new("stock-inventory"))
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .show(ctx, |ui| {
+            egui::Frame::none()
+                .fill(theme.palette.surface)
+                .stroke(egui::Stroke::new(1.0_f32, theme.palette.border))
+                .rounding(egui::Rounding::same(crate::tokens::RADIUS_DIALOG))
+                .inner_margin(egui::Margin::same(crate::tokens::CARD_PADDING))
+                .show(ui, |ui| {
+                    ui.set_width((ctx.screen_rect().width() - 96.0).clamp(300.0, 660.0));
+                    ui.label(
+                        RichText::new(texts.get("inventory_title"))
+                            .size(FONT_TITLE)
+                            .strong(),
+                    );
+                    ui.label(
+                        RichText::new(texts.get("inventory_hint"))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                    if let Some(error) = state.error {
+                        ui.add_space(6.0);
+                        badge(ui, theme, texts.get(error), Tone::Danger);
+                    }
+                    ui.add_space(8.0);
+                    if state.inventory.is_empty() {
+                        ui.label(
+                            RichText::new(texts.get("inventory_empty"))
+                                .size(FONT_SMALL)
+                                .color(theme.palette.text_muted),
+                        );
+                    } else {
+                        egui::ScrollArea::vertical()
+                            .id_source("stock-inventory-scroll")
+                            .max_height(320.0)
+                            .show(ui, |ui| {
+                                egui::Grid::new("stock-inventory-grid")
+                                    .num_columns(4)
+                                    .spacing(egui::vec2(14.0, 8.0))
+                                    .show(ui, |ui| {
+                                        for key in [
+                                            "inventory_col_product",
+                                            "inventory_col_book",
+                                            "inventory_col_counted",
+                                            "inventory_col_difference",
+                                        ] {
+                                            ui.label(
+                                                RichText::new(texts.get(key))
+                                                    .size(FONT_SMALL)
+                                                    .strong()
+                                                    .color(theme.palette.text_muted),
+                                            );
+                                        }
+                                        ui.end_row();
+                                        for line in &mut state.inventory {
+                                            ui.vertical(|ui| {
+                                                // The grid sizes the column to its widest line; a
+                                                // fixed minimum keeps long names on one line.
+                                                ui.set_min_width(160.0);
+                                                ui.label(RichText::new(&line.name).strong());
+                                                ui.label(
+                                                    RichText::new(&line.sku)
+                                                        .size(FONT_SMALL)
+                                                        .color(theme.palette.text_muted),
+                                                );
+                                            });
+                                            ui.label(format!("{} {}", line.book_stock, line.unit));
+                                            ui.add(
+                                                TextEdit::singleline(&mut line.counted)
+                                                    .desired_width(64.0)
+                                                    .hint_text("0"),
+                                            );
+                                            let difference = line
+                                                .counted
+                                                .trim()
+                                                .parse::<i64>()
+                                                .ok()
+                                                .map(|counted| counted - line.book_stock);
+                                            ui.label(match difference {
+                                                Some(value) if value > 0 => {
+                                                    format!("+{value}")
+                                                }
+                                                Some(value) => value.to_string(),
+                                                None => "—".to_string(),
+                                            });
+                                            ui.end_row();
+                                        }
+                                    });
+                            });
+                    }
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if button(
+                            ui,
+                            theme,
+                            focus,
+                            texts.get("inventory_save"),
+                            ButtonVariant::Primary,
+                        )
+                        .activated
+                        {
+                            save = true;
+                        }
+                        if button(
+                            ui,
+                            theme,
+                            focus,
+                            texts.get("stock_journal_cancel"),
+                            ButtonVariant::Secondary,
+                        )
+                        .activated
+                        {
+                            cancel = true;
+                        }
+                    });
+                });
+        });
+    if cancel {
+        state.inventory_open = false;
+        state.error = None;
+    }
+    if save {
+        state.save_inventory(store, now);
     }
 }
 
@@ -1231,6 +1478,117 @@ mod navigation_tests {
             store.find_product(product.id).expect("find").unwrap().stock,
             1
         );
+    }
+
+    #[test]
+    fn stocktake_books_shortage_and_surplus_and_reports_no_differences() {
+        let store = Store::open_in_memory().expect("store");
+        let mut coffee = Product::new("Coffee", 1);
+        coffee.stock = 10;
+        let mut tea = Product::new("Tea", 1);
+        tea.stock = 4;
+        store.insert_product(&coffee).expect("coffee");
+        store.insert_product(&tea).expect("tea");
+        let mut state = StockMovesState::default();
+        state.refresh(&store);
+        state.begin_inventory();
+        assert!(state.inventory_open);
+        assert_eq!(state.inventory.len(), 2);
+
+        // An invalid count keeps the dialog open and books nothing.
+        state.inventory[0].counted = "abc".to_string();
+        state.save_inventory(&store, 2_000);
+        assert_eq!(state.error, Some("inventory_error_count"));
+        assert!(state.inventory_open);
+        assert_eq!(store.stock_journal_count().expect("count"), 0);
+
+        // A negative count is rejected too.
+        state.inventory[0].counted = "-1".to_string();
+        state.save_inventory(&store, 2_000);
+        assert_eq!(state.error, Some("inventory_error_count"));
+        assert_eq!(store.stock_journal_count().expect("count"), 0);
+
+        // Counted quantities: shortage for coffee (10 -> 7), surplus for tea (4 -> 6).
+        state.inventory[0].counted = "7".to_string();
+        state.inventory[1].counted = "6".to_string();
+        state.save_inventory(&store, 2_000);
+        assert_eq!(state.status, Some("inventory_saved"));
+        assert!(state.error.is_none());
+        assert!(!state.inventory_open);
+        assert_eq!(store.find_product(coffee.id).unwrap().unwrap().stock, 7);
+        assert_eq!(store.find_product(tea.id).unwrap().unwrap().stock, 6);
+        let rows = store.list_stock_journal_entries().expect("journal");
+        assert_eq!(rows.len(), 2);
+        assert!(rows
+            .iter()
+            .all(|row| row.reference.starts_with("Inventur ")));
+        let loss = rows
+            .iter()
+            .find(|row| row.product_id == coffee.id)
+            .expect("coffee row");
+        assert_eq!(loss.quantity, 3);
+        assert_eq!(loss.source_location, StockLocation::Warehouse);
+        assert_eq!(loss.dest_location, StockLocation::InventoryLoss);
+        let gain = rows
+            .iter()
+            .find(|row| row.product_id == tea.id)
+            .expect("tea row");
+        assert_eq!(gain.quantity, 2);
+        assert_eq!(gain.source_location, StockLocation::Vendors);
+        assert_eq!(gain.dest_location, StockLocation::Warehouse);
+        assert_eq!(state.entries.len(), 2);
+
+        // Counting exactly the book stock reports no differences and books nothing.
+        state.begin_inventory();
+        state.inventory[0].counted = "7".to_string();
+        state.inventory[1].counted = "6".to_string();
+        state.save_inventory(&store, 3_000);
+        assert_eq!(state.status, Some("inventory_none"));
+        assert!(!state.inventory_open);
+        assert_eq!(store.stock_journal_count().expect("count"), 2);
+    }
+
+    #[test]
+    fn stocktake_dialog_renders_title_table_and_save_action() {
+        let store = Store::open_in_memory().expect("store");
+        let product = Product::new("Coffee", 1);
+        store.insert_product(&product).expect("product");
+        let theme = Theme::new(crate::theme::Appearance::Dark, "indigo");
+        let texts = load_texts(Language::De, &store).expect("texts");
+        let mut focus = FocusState::new();
+        let ctx = crate::theme::headless_context();
+        let mut state = StockMovesState::default();
+        state.refresh(&store);
+        state.begin_inventory();
+        let mut output = None;
+        for frame in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(1280.0, 900.0),
+                )),
+                time: Some(1.0 + frame as f64 * 0.05),
+                ..Default::default()
+            };
+            output = Some(ctx.run(input, |ctx| {
+                focus.begin_frame(ctx);
+                let _ = stock_moves(ctx, &theme, &texts, &mut focus, &mut state, &store, 1_000);
+                focus.finish_frame();
+            }));
+        }
+        let painted = crate::snapshot::signature(&output.expect("frames")).join("\n");
+        for key in [
+            "inventory_title",
+            "inventory_col_product",
+            "inventory_col_counted",
+            "inventory_save",
+        ] {
+            assert!(
+                painted.contains(texts.get(key)),
+                "the stocktake dialog must paint {key}"
+            );
+        }
+        assert!(painted.contains("Coffee"));
     }
 }
 
