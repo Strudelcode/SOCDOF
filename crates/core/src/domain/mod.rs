@@ -27,6 +27,7 @@ pub mod product;
 pub mod project;
 pub mod purchase;
 pub mod quick_billing;
+pub mod recurring_appointment;
 pub mod recurring_invoice;
 pub mod recurring_offer;
 pub mod recurring_purchase;

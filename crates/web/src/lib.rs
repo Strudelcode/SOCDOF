@@ -23,6 +23,7 @@
 #![allow(clippy::incompatible_msrv)]
 
 mod audio;
+mod desktop_folders;
 mod desktop_pins;
 mod feedback_host;
 mod storage;
@@ -1264,6 +1265,23 @@ impl WebApp {
                 self.app_store.error = None;
             } else {
                 self.app_store.error = Some("permission_denied");
+            }
+        }
+        // The App Store's bundle button drops a folder with the bundle's apps on the next free
+        // desktop cell; the host owns the grid, so it creates the folder and stores it here.
+        if let Some(bundle_id) = self.app_store.folder_request.take() {
+            if let Some(bundle) = desktop_folders::bundle(bundle_id) {
+                let name = texts.get(bundle.folder_key).to_owned();
+                if desktop_folders::create_bundle_folder(
+                    &mut self.shell.folders,
+                    bundle_id,
+                    &name,
+                    self.icons.icons().len() as u32,
+                )
+                .is_some()
+                {
+                    self.save_desktop_state(false, false, false, true, false, false);
+                }
             }
         }
         // The desktop owns the windows: the active window is the module the host shows. Closing the

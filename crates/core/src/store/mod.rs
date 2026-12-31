@@ -21,6 +21,7 @@ use crate::domain::product::Product;
 use crate::domain::project::{Project, ProjectTask};
 use crate::domain::purchase::PurchaseOrder;
 use crate::domain::quick_billing::{QuickDish, QuickReceipt};
+use crate::domain::recurring_appointment::RecurringAppointment;
 use crate::domain::recurring_invoice::RecurringInvoice;
 use crate::domain::recurring_offer::RecurringOffer;
 use crate::domain::recurring_purchase::RecurringPurchase;
@@ -53,6 +54,7 @@ pub mod products;
 pub mod projects;
 pub mod purchase_orders;
 pub mod quick_billing;
+pub mod recurring_appointments;
 pub mod recurring_invoices;
 pub mod recurring_offers;
 pub mod recurring_purchases;
@@ -69,7 +71,7 @@ pub mod users;
 pub mod workspace;
 
 /// Schema version written to `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 36;
+pub const SCHEMA_VERSION: i64 = 37;
 
 const SCHEMA_V10: &str = r#"
 -- Contact persons of a company ("sub-contacts" in the legacy application). They belong to exactly
@@ -864,6 +866,11 @@ impl Store {
             version = 36;
         }
 
+        if version < 37 {
+            self.conn.execute_batch(SCHEMA_V37)?;
+            version = 37;
+        }
+
         self.conn.pragma_update(None, "user_version", version)?;
 
         // The built-in roles exist in every database, including fresh ones, so permission checks
@@ -1543,6 +1550,94 @@ impl Store {
                 periods += 1;
             }
             self.update_recurring_offer(&schedule)?;
+        }
+        Ok(created)
+    }
+
+    /// Lists all recurring appointment schedules ordered by next run start.
+    pub fn recurring_appointments(&self) -> CoreResult<Vec<RecurringAppointment>> {
+        recurring_appointments::list(&self.conn)
+    }
+
+    /// Inserts one recurring appointment schedule.
+    pub fn insert_recurring_appointment(&self, schedule: &RecurringAppointment) -> CoreResult<()> {
+        recurring_appointments::insert(&self.conn, schedule)
+    }
+
+    /// Updates one recurring appointment schedule.
+    pub fn update_recurring_appointment(&self, schedule: &RecurringAppointment) -> CoreResult<()> {
+        recurring_appointments::update(&self.conn, schedule)
+    }
+
+    /// Deletes one recurring appointment schedule.
+    pub fn delete_recurring_appointment(&self, id: uuid::Uuid) -> CoreResult<()> {
+        recurring_appointments::delete(&self.conn, id)
+    }
+
+    /// Creates one appointment from a schedule right now and moves its next run forward.
+    ///
+    /// This also works while the schedule is paused: it is an explicit one-off action. The next
+    /// start advances from the later of the stored next start and `now`, so a manual run never
+    /// pulls the plan into the past. A timed open slot that collides with an existing open
+    /// appointment is rejected with the validation code `appointments_error_conflict` without
+    /// changing the schedule.
+    pub fn run_recurring_appointment_now(
+        &self,
+        id: uuid::Uuid,
+        now: i64,
+    ) -> CoreResult<Appointment> {
+        let mut schedule = self
+            .recurring_appointments()?
+            .into_iter()
+            .find(|schedule| schedule.id == id)
+            .ok_or_else(|| CoreError::NotFound(format!("recurring_appointment {id}")))?;
+        let appointment = schedule.appointment_at(now, now);
+        if appointment.status.is_open()
+            && !appointment.all_day
+            && !self.appointment_conflicts(&appointment)?.is_empty()
+        {
+            return Err(CoreError::Validation(
+                "appointments_error_conflict".to_string(),
+            ));
+        }
+        self.insert_appointment(&appointment)?;
+        schedule.last_run_at = Some(now);
+        schedule.last_appointment_id = Some(appointment.id);
+        schedule.next_run_at = schedule.advance_from(schedule.next_run_at.max(now));
+        self.update_recurring_appointment(&schedule)?;
+        Ok(appointment)
+    }
+
+    /// Creates appointments for every due active schedule and advances each schedule.
+    ///
+    /// One appointment is created per elapsed period, capped at 24 periods per schedule and call
+    /// so a long-idle schedule cannot create an unbounded batch; the remaining periods stay due
+    /// for the next call. Timed open occurrences that collide with an existing open appointment
+    /// are skipped while the schedule still advances, matching the editor's overlap rule.
+    /// All-day entries always run because all-day entries may overlap intentionally.
+    pub fn run_recurring_appointments_due(&self, now: i64) -> CoreResult<Vec<Appointment>> {
+        let mut created = Vec::new();
+        for mut schedule in self.recurring_appointments()? {
+            if !schedule.active || schedule.next_run_at > now {
+                continue;
+            }
+            let mut periods = 0;
+            while schedule.next_run_at <= now && periods < 24 {
+                let issued_at = schedule.next_run_at;
+                let appointment = schedule.appointment_at(issued_at, now);
+                let conflict = appointment.status.is_open()
+                    && !appointment.all_day
+                    && !self.appointment_conflicts(&appointment)?.is_empty();
+                if !conflict {
+                    self.insert_appointment(&appointment)?;
+                    schedule.last_appointment_id = Some(appointment.id);
+                    created.push(appointment);
+                }
+                schedule.last_run_at = Some(now);
+                schedule.next_run_at = schedule.advance_from(issued_at);
+                periods += 1;
+            }
+            self.update_recurring_appointment(&schedule)?;
         }
         Ok(created)
     }
@@ -3024,6 +3119,32 @@ CREATE TABLE IF NOT EXISTS recurring_offers (
 );
 
 CREATE INDEX IF NOT EXISTS idx_recurring_offers_next ON recurring_offers(active, next_run_at);
+"#;
+
+/// Schema v37: recurring appointment schedules copied from a calendar appointment template.
+const SCHEMA_V37: &str = r#"
+CREATE TABLE IF NOT EXISTS recurring_appointments (
+    id                      TEXT PRIMARY KEY,
+    name                    TEXT NOT NULL,
+    template_appointment_id TEXT,
+    contact_id              TEXT REFERENCES contacts(id) ON DELETE SET NULL,
+    title                   TEXT NOT NULL,
+    location                TEXT,
+    notes                   TEXT,
+    category                TEXT NOT NULL DEFAULT 'general',
+    all_day                 INTEGER NOT NULL DEFAULT 0,
+    status                  TEXT NOT NULL DEFAULT 'scheduled',
+    duration_ms             INTEGER NOT NULL,
+    interval                TEXT NOT NULL DEFAULT 'weekly',
+    next_run_at             INTEGER NOT NULL,
+    active                  INTEGER NOT NULL DEFAULT 1,
+    last_run_at             INTEGER,
+    last_appointment_id     TEXT,
+    created_at              INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_recurring_appointments_next
+    ON recurring_appointments(active, next_run_at);
 "#;
 
 /// Schema v28: planned practice appointments of the therapy appointments tab.

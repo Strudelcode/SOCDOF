@@ -18,6 +18,9 @@ use socdof_core::domain::appointment::{
     InvoiceEvent,
 };
 use socdof_core::domain::contact::Contact;
+use socdof_core::domain::recurring_appointment::{
+    RecurringAppointment, RecurringAppointmentInterval,
+};
 use socdof_core::store::Store;
 use uuid::Uuid;
 
@@ -98,6 +101,8 @@ pub enum AppointmentsDetail {
     Detail,
     /// Create or edit form.
     Form,
+    /// Recurring appointment schedules.
+    Recurring,
 }
 
 /// Identity of a calendar entry: a stored appointment or a read-only invoice due date.
@@ -364,6 +369,21 @@ impl AppointmentDraft {
     }
 }
 
+/// Editable values of a new recurring appointment schedule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecurringAppointmentEditor {
+    /// Template appointment the schedule is copied from.
+    pub template_appointment: Option<Uuid>,
+    /// Display name of the series.
+    pub name: String,
+    /// Next run date as `DD.MM.YYYY`.
+    pub next_run: String,
+    /// Cadence of the series.
+    pub interval: RecurringAppointmentInterval,
+    /// Catalogue key of the validation error shown inside the dialog.
+    pub error: Option<&'static str>,
+}
+
 fn non_empty(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -520,6 +540,14 @@ pub struct AppointmentsState {
     pub invoice_events: Vec<InvoiceEvent>,
     /// Contacts selectable in the form.
     pub contacts: Vec<Contact>,
+    /// Stored recurring appointment schedules.
+    pub recurring: Vec<RecurringAppointment>,
+    /// All stored appointments selectable as schedule templates.
+    pub recurring_templates: Vec<Appointment>,
+    /// Open editor of a new recurring appointment schedule.
+    pub recurring_editor: Option<RecurringAppointmentEditor>,
+    /// Schedule waiting for the delete confirmation.
+    pub recurring_delete: Option<Uuid>,
     /// Current view.
     pub view: AppointmentsView,
     /// Day the calendar is centred on.
@@ -577,6 +605,10 @@ impl Default for AppointmentsState {
             appointments: Vec::new(),
             invoice_events: Vec::new(),
             contacts: Vec::new(),
+            recurring: Vec::new(),
+            recurring_templates: Vec::new(),
+            recurring_editor: None,
+            recurring_delete: None,
             view: AppointmentsView::Month,
             // The reference opens on today, not on the month of the demo seed.
             calendar: CalendarState::from_millis(socdof_core::now_millis()),
@@ -632,6 +664,8 @@ impl AppointmentsState {
             store.search_appointments_between(&self.query, from, to)?
         };
         self.contacts = store.list_contacts()?;
+        self.recurring = store.recurring_appointments()?;
+        self.recurring_templates = store.list_appointments()?;
         let invoices = store.list_invoices()?;
         self.invoice_events = invoice_events(&invoices, &self.contacts, socdof_core::now_millis())
             .into_iter()
@@ -1033,6 +1067,174 @@ impl AppointmentsState {
         self.refresh(store)?;
         Ok(())
     }
+
+    /// Opens the dialog for a new recurring appointment schedule.
+    pub fn open_recurring_appointment_editor(&mut self, now: i64) {
+        let template = self.recurring_templates.first();
+        let (template_id, name) = match template {
+            Some(appointment) => (Some(appointment.id), appointment.title.clone()),
+            None => (None, String::new()),
+        };
+        self.recurring_editor = Some(RecurringAppointmentEditor {
+            template_appointment: template_id,
+            name,
+            next_run: format_date(now),
+            interval: RecurringAppointmentInterval::Monthly,
+            error: None,
+        });
+        self.error = None;
+        self.status = None;
+    }
+
+    fn set_recurring_appointment_editor_error(&mut self, key: &'static str) {
+        if let Some(editor) = self.recurring_editor.as_mut() {
+            editor.error = Some(key);
+        }
+    }
+
+    /// Saves the open recurring appointment dialog. Validation errors stay inside the dialog.
+    pub fn save_recurring_appointment_editor(&mut self, store: &Store, now: i64) -> bool {
+        let Some(editor) = self.recurring_editor.clone() else {
+            return false;
+        };
+        let Some(template_id) = editor.template_appointment else {
+            self.set_recurring_appointment_editor_error("recurring_appointments_error_template");
+            return false;
+        };
+        let Some(template) = self
+            .recurring_templates
+            .iter()
+            .find(|appointment| appointment.id == template_id)
+            .cloned()
+        else {
+            self.set_recurring_appointment_editor_error("recurring_appointments_error_template");
+            return false;
+        };
+        if editor.name.trim().is_empty() {
+            self.set_recurring_appointment_editor_error("recurring_appointments_error_name");
+            return false;
+        }
+        let Some(day) = parse_date(&editor.next_run) else {
+            self.set_recurring_appointment_editor_error("recurring_appointments_error_date");
+            return false;
+        };
+        let duration_ms = template.ends_at - template.starts_at;
+        if duration_ms <= 0 {
+            self.set_recurring_appointment_editor_error("recurring_appointments_error_template");
+            return false;
+        }
+        let next_run_at = if template.all_day {
+            day
+        } else {
+            day + template.starts_at.rem_euclid(DAY_MS)
+        };
+        let status = if template.status.is_open() {
+            template.status
+        } else {
+            AppointmentStatus::Scheduled
+        };
+        let schedule = RecurringAppointment {
+            id: Uuid::new_v4(),
+            name: editor.name.trim().to_string(),
+            template_appointment_id: Some(template.id),
+            contact_id: template.contact_id,
+            title: template.title.clone(),
+            location: template.location.clone(),
+            notes: template.notes.clone(),
+            category: template.category,
+            all_day: template.all_day,
+            status,
+            duration_ms,
+            interval: editor.interval,
+            next_run_at,
+            active: true,
+            last_run_at: None,
+            last_appointment_id: None,
+            created_at: now,
+        };
+        match store.insert_recurring_appointment(&schedule) {
+            Ok(()) => {
+                self.recurring_editor = None;
+                self.status = Some("recurring_appointments_created");
+                self.error = None;
+                self.reload = true;
+                if self.refresh(store).is_err() {
+                    self.error = Some("recurring_appointments_error_load");
+                }
+                true
+            }
+            Err(_) => {
+                self.set_recurring_appointment_editor_error("recurring_appointments_error_load");
+                false
+            }
+        }
+    }
+
+    /// Creates every appointment that is due across all active schedules.
+    pub fn run_recurring_appointments_due(&mut self, store: &Store, now: i64) {
+        match store.run_recurring_appointments_due(now) {
+            Ok(created) => {
+                self.status = Some(if created.is_empty() {
+                    "recurring_appointments_ran_none"
+                } else {
+                    "recurring_appointments_ran"
+                });
+                self.error = None;
+            }
+            Err(_) => {
+                self.status = None;
+                self.error = Some("recurring_appointments_error_load");
+            }
+        }
+        self.reload = true;
+        let _ = self.refresh(store);
+    }
+
+    /// Creates one appointment from a schedule right now.
+    pub fn run_recurring_appointment_now(&mut self, store: &Store, now: i64, id: Uuid) {
+        match store.run_recurring_appointment_now(id, now) {
+            Ok(_) => {
+                self.status = Some("recurring_appointments_ran");
+                self.error = None;
+            }
+            Err(socdof_core::CoreError::Validation(code))
+                if code == "appointments_error_conflict" =>
+            {
+                self.status = None;
+                self.error = Some("appointments_error_conflict");
+            }
+            Err(_) => {
+                self.status = None;
+                self.error = Some("recurring_appointments_error_load");
+            }
+        }
+        self.reload = true;
+        let _ = self.refresh(store);
+    }
+
+    /// Pauses or resumes a recurring appointment schedule.
+    pub fn toggle_recurring_appointment(&mut self, store: &Store, id: Uuid) {
+        if let Some(mut schedule) = self.recurring.iter().find(|item| item.id == id).cloned() {
+            schedule.active = !schedule.active;
+            if store.update_recurring_appointment(&schedule).is_ok() {
+                self.status = Some("recurring_appointments_saved");
+                self.error = None;
+            }
+            self.reload = true;
+            let _ = self.refresh(store);
+        }
+    }
+
+    /// Deletes a recurring appointment schedule. Generated appointments stay.
+    pub fn delete_recurring_appointment(&mut self, store: &Store, id: Uuid) {
+        if store.delete_recurring_appointment(id).is_ok() {
+            self.status = Some("recurring_appointments_deleted");
+            self.error = None;
+        }
+        self.recurring_delete = None;
+        self.reload = true;
+        let _ = self.refresh(store);
+    }
 }
 
 fn appointment_from_entry(entry: &CalendarEntry) -> Appointment {
@@ -1252,6 +1454,8 @@ pub fn appointments_window(
     if active
         && !state.confirm_delete
         && !state.print_open
+        && state.recurring_editor.is_none()
+        && state.recurring_delete.is_none()
         && ctx.input(|input| input.key_pressed(egui::Key::Escape))
     {
         if state.quick_sheet {
@@ -1261,6 +1465,7 @@ pub fn appointments_window(
                 AppointmentsDetail::Calendar => state.back = true,
                 AppointmentsDetail::Detail => state.screen = AppointmentsDetail::Calendar,
                 AppointmentsDetail::Form => state.cancel_edit(),
+                AppointmentsDetail::Recurring => state.screen = AppointmentsDetail::Calendar,
             }
         }
     }
@@ -1273,6 +1478,7 @@ pub fn appointments_window(
         AppointmentsDetail::Calendar => calendar_view(ui, theme, texts, focus, state, store, now),
         AppointmentsDetail::Detail => detail_view(ui, theme, texts, focus, state, store, now),
         AppointmentsDetail::Form => form_view(ui, theme, texts, focus, state, store, now),
+        AppointmentsDetail::Recurring => recurring_view(ui, theme, texts, focus, state, store, now),
     });
 
     if state.quick_sheet && ui.available_width() >= QUICK_SHEET_WIDTH {
@@ -1280,6 +1486,8 @@ pub fn appointments_window(
     }
     quick_sheet(ctx, theme, texts, focus, state, store, now);
     print_dialog(ctx, theme, texts, focus, state);
+    recurring_appointment_editor_dialog(ctx, theme, texts, focus, state, store, now);
+    recurring_appointment_delete_dialog(ctx, theme, texts, focus, state, store);
 
     let mut open = state.confirm_delete;
     let mut confirm = false;
@@ -1493,6 +1701,7 @@ fn calendar_view(
 
     let mut create = false;
     let mut print = false;
+    let mut recurring = false;
     #[cfg(feature = "dialogs")]
     let mut export_ics = false;
     ui.horizontal_wrapped(|ui| {
@@ -1579,6 +1788,17 @@ fn calendar_view(
             ui,
             theme,
             focus,
+            texts.get("recurring_appointments_open"),
+            ButtonVariant::Secondary,
+        )
+        .activated
+        {
+            recurring = true;
+        }
+        if button(
+            ui,
+            theme,
+            focus,
             texts.get("appointments_new"),
             ButtonVariant::Primary,
         )
@@ -1623,6 +1843,12 @@ fn calendar_view(
 
     if create {
         state.start_new();
+        return;
+    }
+    if recurring {
+        state.screen = AppointmentsDetail::Recurring;
+        state.error = None;
+        state.status = None;
         return;
     }
     if print {
@@ -1720,6 +1946,432 @@ fn calendar_view(
                 state.start_quick_sheet(now);
             }
         });
+    }
+}
+
+/// Renders the list of recurring appointment schedules.
+fn recurring_view(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut AppointmentsState,
+    store: &Store,
+    now: i64,
+) {
+    screen_header(
+        ui,
+        theme,
+        texts,
+        focus,
+        state,
+        texts.get("recurring_appointments_title"),
+        texts.get("recurring_appointments_hint"),
+    );
+    ui.add_space(8.0);
+    messages(ui, theme, texts, state);
+    ui.add_space(6.0);
+
+    let mut create = false;
+    let mut back = false;
+    let mut run_due = false;
+    let mut run_now: Option<Uuid> = None;
+    let mut toggle: Option<Uuid> = None;
+    let mut delete: Option<Uuid> = None;
+    ui.horizontal_wrapped(|ui| {
+        if button(
+            ui,
+            theme,
+            focus,
+            texts.get("recurring_appointments_back"),
+            ButtonVariant::Secondary,
+        )
+        .activated
+        {
+            back = true;
+        }
+        if button(
+            ui,
+            theme,
+            focus,
+            texts.get("recurring_run_due"),
+            ButtonVariant::Secondary,
+        )
+        .activated
+        {
+            run_due = true;
+        }
+        if button(
+            ui,
+            theme,
+            focus,
+            texts.get("recurring_new"),
+            ButtonVariant::Primary,
+        )
+        .activated
+        {
+            create = true;
+        }
+    });
+    if back {
+        state.screen = AppointmentsDetail::Calendar;
+        state.error = None;
+        state.status = None;
+        return;
+    }
+    if create {
+        state.open_recurring_appointment_editor(now);
+        return;
+    }
+    if run_due {
+        state.run_recurring_appointments_due(store, now);
+    }
+    ui.add_space(10.0);
+    let schedules = state.recurring.clone();
+    if schedules.is_empty() {
+        card(ui, theme, |ui| {
+            if crate::components::empty_state_action(
+                ui,
+                theme,
+                focus,
+                texts.get("recurring_appointments_empty_title"),
+                texts.get("recurring_appointments_empty_hint"),
+                texts.get("recurring_empty_action"),
+            )
+            .activated
+            {
+                create = true;
+            }
+        });
+        if create {
+            state.open_recurring_appointment_editor(now);
+        }
+        return;
+    }
+    for schedule in &schedules {
+        card(ui, theme, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(&schedule.name)
+                            .size(FONT_BODY)
+                            .family(crate::theme::semibold())
+                            .color(theme.palette.text),
+                    );
+                    ui.label(
+                        RichText::new(&schedule.title)
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if schedule.active {
+                        badge(ui, theme, texts.get("recurring_active"), Tone::Success);
+                    } else {
+                        badge(ui, theme, texts.get("recurring_paused"), Tone::Neutral);
+                    }
+                    ui.label(
+                        RichText::new(texts.get(schedule.interval.label_key()))
+                            .size(FONT_SMALL)
+                            .color(theme.palette.text_muted),
+                    );
+                });
+            });
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                let next_run = if schedule.all_day {
+                    format_date(schedule.next_run_at)
+                } else {
+                    format!(
+                        "{} {}",
+                        format_date(schedule.next_run_at),
+                        format_time(schedule.next_run_at)
+                    )
+                };
+                ui.label(
+                    RichText::new(format!("{}: {next_run}", texts.get("recurring_next_run")))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                );
+                if let Some(last_run) = schedule.last_run_at {
+                    ui.label(
+                        RichText::new(format!(
+                            "{}: {}",
+                            texts.get("recurring_appointments_last_run"),
+                            format_date(last_run)
+                        ))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.text_muted),
+                    );
+                }
+            });
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("recurring_run_now"),
+                    ButtonVariant::Primary,
+                )
+                .activated
+                {
+                    run_now = Some(schedule.id);
+                }
+                let toggle_label = if schedule.active {
+                    texts.get("recurring_pause")
+                } else {
+                    texts.get("recurring_resume")
+                };
+                if button(ui, theme, focus, toggle_label, ButtonVariant::Secondary).activated {
+                    toggle = Some(schedule.id);
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("recurring_delete"),
+                    ButtonVariant::Ghost,
+                )
+                .activated
+                {
+                    delete = Some(schedule.id);
+                }
+            });
+        });
+        ui.add_space(8.0);
+    }
+    if let Some(id) = run_now {
+        state.run_recurring_appointment_now(store, now, id);
+    }
+    if let Some(id) = toggle {
+        state.toggle_recurring_appointment(store, id);
+    }
+    if let Some(id) = delete {
+        state.recurring_delete = Some(id);
+    }
+}
+
+/// Foreground dialog for a new recurring appointment schedule.
+fn recurring_appointment_editor_dialog(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut AppointmentsState,
+    store: &Store,
+    now: i64,
+) {
+    if state.recurring_editor.is_none() {
+        return;
+    }
+    let templates = state.recurring_templates.clone();
+    let labels: Vec<String> = templates
+        .iter()
+        .map(|appointment| {
+            let when = if appointment.all_day {
+                format_date(appointment.starts_at)
+            } else {
+                format!(
+                    "{} {}",
+                    format_date(appointment.starts_at),
+                    format_time(appointment.starts_at)
+                )
+            };
+            format!("{when} · {}", appointment.title)
+        })
+        .collect();
+    let title = texts.get("recurring_new");
+    let mut open = true;
+    let mut save = false;
+    let mut cancel = false;
+    if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        crate::motion::begin_dialog_close(ctx, title);
+    }
+    let still_open =
+        crate::components::modal_foreground(ctx, theme, &mut open, title, 720.0, |ui| {
+            let Some(editor) = state.recurring_editor.as_mut() else {
+                return false;
+            };
+            ui.label(
+                RichText::new(texts.get("recurring_appointments_template"))
+                    .size(FONT_SMALL)
+                    .family(crate::theme::semibold())
+                    .color(theme.palette.text_muted),
+            );
+            ui.add_space(4.0);
+            if templates.is_empty() {
+                ui.label(
+                    RichText::new(texts.get("recurring_appointments_error_template"))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.danger),
+                );
+            } else {
+                egui::ScrollArea::vertical()
+                    .id_source("recurring-appointment-templates")
+                    .max_height(150.0)
+                    .show(ui, |ui| {
+                        for (appointment, label) in templates.iter().zip(labels.iter()) {
+                            let selected = editor.template_appointment == Some(appointment.id);
+                            let variant = if selected {
+                                ButtonVariant::Primary
+                            } else {
+                                ButtonVariant::Secondary
+                            };
+                            if button(ui, theme, focus, label, variant).activated {
+                                editor.template_appointment = Some(appointment.id);
+                                if editor.name.trim().is_empty() {
+                                    editor.name = appointment.title.clone();
+                                }
+                            }
+                        }
+                    });
+            }
+            ui.add_space(8.0);
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut editor.name,
+                texts.get("recurring_name"),
+                texts.get("recurring_appointments_name_hint"),
+                None,
+            );
+            ui.add_space(6.0);
+            text_field(
+                ui,
+                theme,
+                focus,
+                &mut editor.next_run,
+                texts.get("recurring_next_run"),
+                "TT.MM.JJJJ",
+                None,
+            );
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(texts.get("recurring_interval"))
+                    .size(FONT_SMALL)
+                    .family(crate::theme::semibold())
+                    .color(theme.palette.text_muted),
+            );
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                for interval in RecurringAppointmentInterval::all() {
+                    let variant = if editor.interval == interval {
+                        ButtonVariant::Primary
+                    } else {
+                        ButtonVariant::Secondary
+                    };
+                    if button(ui, theme, focus, texts.get(interval.label_key()), variant).activated
+                    {
+                        editor.interval = interval;
+                    }
+                }
+            });
+            if let Some(key) = editor.error {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(texts.get(key))
+                        .size(FONT_SMALL)
+                        .color(theme.palette.danger),
+                );
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("appointments_save"),
+                    ButtonVariant::Primary,
+                )
+                .activated
+                {
+                    save = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("appointments_cancel"),
+                    ButtonVariant::Ghost,
+                )
+                .activated
+                {
+                    cancel = true;
+                }
+            });
+            false
+        });
+    if save && state.save_recurring_appointment_editor(store, now) {
+        return;
+    }
+    if cancel {
+        crate::motion::begin_dialog_close(ctx, title);
+    }
+    if !still_open || !open {
+        state.recurring_editor = None;
+    }
+}
+
+/// Confirmation dialog before a recurring appointment schedule is deleted.
+fn recurring_appointment_delete_dialog(
+    ctx: &Context,
+    theme: &Theme,
+    texts: &UiTexts,
+    focus: &mut FocusState,
+    state: &mut AppointmentsState,
+    store: &Store,
+) {
+    let Some(id) = state.recurring_delete else {
+        return;
+    };
+    if !state.recurring.iter().any(|schedule| schedule.id == id) {
+        state.recurring_delete = None;
+        return;
+    }
+    let title = texts.get("recurring_appointments_delete_title");
+    if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        state.recurring_delete = None;
+        return;
+    }
+    let mut open = true;
+    let mut delete = false;
+    let mut cancel = false;
+    let still_open =
+        crate::components::modal_foreground(ctx, theme, &mut open, title, 480.0, |ui| {
+            ui.label(texts.get("recurring_appointments_delete_body"));
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("appointments_delete_confirm"),
+                    ButtonVariant::Danger,
+                )
+                .activated
+                {
+                    delete = true;
+                }
+                if button(
+                    ui,
+                    theme,
+                    focus,
+                    texts.get("appointments_delete_cancel"),
+                    ButtonVariant::Secondary,
+                )
+                .activated
+                {
+                    cancel = true;
+                }
+            });
+            false
+        });
+    if delete {
+        state.delete_recurring_appointment(store, id);
+    } else if !still_open || !open || cancel {
+        state.recurring_delete = None;
     }
 }
 
@@ -3274,5 +3926,95 @@ mod tests {
             &[],
         );
         assert!(String::from_utf8_lossy(&empty).contains(texts.get("appointments_print_empty")));
+    }
+
+    #[test]
+    fn creates_runs_pauses_and_deletes_recurring_appointments() {
+        let (store, mut state, _texts) = seeded();
+        let before = store.list_appointments().expect("list").len();
+
+        state.open_recurring_appointment_editor(SAMPLE_NOW_MS);
+        let editor = state.recurring_editor.as_mut().expect("editor");
+        assert!(editor.template_appointment.is_some());
+        editor.name = " ".to_string();
+        assert!(!state.save_recurring_appointment_editor(&store, SAMPLE_NOW_MS));
+        assert_eq!(
+            state.recurring_editor.as_ref().expect("editor").error,
+            Some("recurring_appointments_error_name")
+        );
+
+        let editor = state.recurring_editor.as_mut().expect("editor");
+        editor.name = "Wöchentliches Team-Meeting".to_string();
+        editor.next_run = "32.11.2026".to_string();
+        assert!(!state.save_recurring_appointment_editor(&store, SAMPLE_NOW_MS));
+        assert_eq!(
+            state.recurring_editor.as_ref().expect("editor").error,
+            Some("recurring_appointments_error_date")
+        );
+
+        let editor = state.recurring_editor.as_mut().expect("editor");
+        editor.next_run = "14.11.2026".to_string();
+        editor.interval = RecurringAppointmentInterval::Weekly;
+        assert!(state.save_recurring_appointment_editor(&store, SAMPLE_NOW_MS));
+        assert!(state.recurring_editor.is_none());
+        assert_eq!(state.status, Some("recurring_appointments_created"));
+        assert_eq!(state.recurring.len(), 1);
+        let schedule = state.recurring[0].clone();
+        assert_eq!(schedule.name, "Wöchentliches Team-Meeting");
+        assert_eq!(schedule.interval, RecurringAppointmentInterval::Weekly);
+        assert_eq!(format_date(schedule.next_run_at), "14.11.2026");
+        assert_eq!(schedule.duration_ms, 60 * MINUTE_MS);
+        assert!(state
+            .recurring_templates
+            .iter()
+            .any(|appointment| Some(appointment.id) == schedule.template_appointment_id));
+
+        state.run_recurring_appointments_due(&store, schedule.next_run_at);
+        assert_eq!(state.status, Some("recurring_appointments_ran"));
+        assert_eq!(store.list_appointments().expect("list").len(), before + 1);
+        assert_eq!(format_date(state.recurring[0].next_run_at), "21.11.2026");
+        let created = state.recurring[0]
+            .last_appointment_id
+            .expect("created appointment");
+        assert!(store.find_appointment(created).expect("find").is_some());
+
+        state.run_recurring_appointment_now(&store, SAMPLE_NOW_MS, schedule.id);
+        assert_eq!(state.status, Some("recurring_appointments_ran"));
+        assert_eq!(store.list_appointments().expect("list").len(), before + 2);
+
+        state.toggle_recurring_appointment(&store, schedule.id);
+        assert!(!state.recurring[0].active);
+        state.toggle_recurring_appointment(&store, schedule.id);
+        assert!(state.recurring[0].active);
+
+        state.delete_recurring_appointment(&store, schedule.id);
+        assert!(state.recurring.is_empty());
+        assert_eq!(state.status, Some("recurring_appointments_deleted"));
+        assert_eq!(store.list_appointments().expect("list").len(), before + 2);
+    }
+
+    #[test]
+    fn renders_recurring_schedules_editor_and_delete_dialog() {
+        let (store, mut state, texts) = seeded();
+        state.screen = AppointmentsDetail::Recurring;
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("recurring_appointments_title")));
+        assert!(painted.contains(texts.get("recurring_appointments_empty_title")));
+
+        state.open_recurring_appointment_editor(SAMPLE_NOW_MS);
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("recurring_appointments_template")));
+        assert!(painted.contains(texts.get("recurring_interval_weekly")));
+        let editor = state.recurring_editor.as_mut().expect("editor");
+        editor.name = "Monatlicher Check-in".to_string();
+        editor.next_run = "14.11.2026".to_string();
+        assert!(state.save_recurring_appointment_editor(&store, SAMPLE_NOW_MS));
+        let painted = render(&mut state, &store);
+        assert!(painted.contains("Monatlicher Check-in"));
+        assert!(painted.contains(texts.get("recurring_active")));
+
+        state.recurring_delete = Some(state.recurring[0].id);
+        let painted = render(&mut state, &store);
+        assert!(painted.contains(texts.get("recurring_appointments_delete_title")));
     }
 }

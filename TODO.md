@@ -1251,7 +1251,7 @@
 - [x] Browser-Belege hell/dunkel `r187-*` und `docs/artifacts/gui-parity/r187-browser-proof.md`; Klickpfad App Store → Therapie → Kontakte → Dashboard; 0 JS-Ausnahmen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/App/CLI und Web wasm, `cargo test -p socdof-ui --lib` (657), `trunk build --release`, `node freebuff-status/render.mjs`
 - [x] Erledigt in Runde 188/189 (vorher offen, Runde 188): Leerzustände Einkauf, Rechnungen, Berichte (R188) sowie Lagerbewegungen, Flotte, Projekte, Benutzer, Studio, Support, Galerie, Einstellungen (R189) auf `empty_state_action`; Spezial-Controls umgestellt
-- [ ] Offen (Altbestand, nicht im Gate): `cargo test -p socdof-ui --test visual` hat veraltete Golden-Snapshots aus Vorrunden (1 von 2 Tests grün, viele Szenen-Goldens passen nicht mehr zur App); mit `UPDATE_SNAPSHOTS=1` in einer eigenen Runde neu aufnehmen
+- [x] Erledigt in Runde 188/191: `cargo test -p socdof-ui --test visual` ist 2/2 grün und im Gate (Goldens mit `UPDATE_SNAPSHOTS=1` neu aufgenommen, seitdem unverändert)
 
 ## Runde 189 — Restliche Leerzustände und Browser-Lücken (2026-12-26)
 
@@ -1260,7 +1260,7 @@
 - [x] Browser-Lücken aus Runde 188 geschlossen: Einkauf hell, Angebote hell (leer, Filter `zzz`, Filter zurücksetzen) und dunkel, Berichte hell/dunkel (Aktion **Aktuelles Jahr** geklickt); zusätzlich Projekte hell + Aktion und Einstellungen Sicherung hell/dunkel; 0 JS-Ausnahmen
 - [x] Belege `r189-*` und `docs/artifacts/gui-parity/r189-browser-proof.md`; 0 JS-Ausnahmen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy UI/App/CLI und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (658), `cargo test -p socdof-ui --test visual` (2/2), `trunk build --release`, `node freebuff-status/render.mjs`
-- [ ] Offen: native Sichtprüfung am echten Fenster (hell/dunkel); Lagerbewegungen, Flotte, Benutzer, Studio, Support und Galerie sind im Browser nicht einzeln belegt (nur Code/Tests)
+- [x] Browser-Einzelbelege Lagerbewegungen, Flotte, Benutzer, Studio, Support in Runde 190 nachgeholt, Galerie in Runde 192 repariert und belegt; offen bleibt nur die native Sichtprüfung am echten Fenster (hell/dunkel)
 
 ## Runde 188 — Spezial-Controls, Leerzustände und Goldens (2026-12-26)
 
@@ -1270,14 +1270,14 @@
 - [x] Golden-Snapshots mit `UPDATE_SNAPSHOTS=1 cargo test -p socdof-ui --test visual` neu erzeugt (124 Dateien; Grund: nachgeportete Screens, gemeinsame Kit-Bausteine, Tab-Leiste, Dialogbreiten und neue Leerzustände); danach ist `cargo test -p socdof-ui --test visual` ohne Update grün und im Gate
 - [x] Browser-Belege hell/dunkel `r188-*` und `docs/artifacts/gui-parity/r188-browser-proof.md`; Tastaturfokus in Widgets, Restaurant und Textwerk, Leerzustände Einkauf/Rechnungen/Berichte; 0 JS-Ausnahmen
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/App/CLI und Web wasm `-D warnings`, `cargo test -p socdof-ui --lib` (658), `cargo test -p socdof-ui --test visual`, `trunk build --release`, `node freebuff-status/render.mjs`
-- [ ] Offen: native Sichtprüfung am echten Fenster (hell/dunkel); weitere Leerzustände ohne Aktion (z. B. Lagerbewegungen, Flotte, Projekte, Benutzer, Studio, Support, Galerie, Einstellungen) auf `empty_state_action` heben
+- [x] Erledigt in Runde 189: die restlichen Leerzustände (Lagerbewegungen, Flotte, Projekte, Benutzer, Studio, Support, Galerie, Einstellungen) sind auf `empty_state_action` gehoben; offen bleibt nur die native Sichtprüfung am echten Fenster (hell/dunkel)
 
 ## Runde 190 — Serienrechnungen und Testlücke (2026-12-26)
 
 - [x] `empty_stock_states_offer_an_action` läuft im Standardlauf mit (Modul ohne Feature-Gate, 660 UI-Tests)
 - [x] Browser-Einzelbelege hell: Lagerbewegungen, Flotte, Benutzer, Studio, Support
 - [x] Galerie im Web-Build erreichbar machen (erledigt Runde 192: eigener `GalleryState` im Web-Host)
-- [ ] Serienrechnungen im Browser mit Vorlage-Rechnung durchklicken (Anlegen, Fällige erzeugen, Pausieren, Löschen); im frischen Browserkonto fehlte eine Vorlage-Rechnung
+- [x] Serienrechnungen im Browser mit Vorlage-Rechnung durchklicken (Anlegen, Fällige erzeugen, Pausieren, Löschen) — erledigt Runde 191 hell und dunkel
 - [x] Funktionsrunde: drei Vorschläge geprüft (Serienrechnungen, wiederkehrende Bestellungen beim Lieferanten, Wartungsverträge mit Terminplan); **Serienrechnungen** als größte gewählt und gebaut
 - [x] Serienrechnungen: Core-Domäne, Store (Schema v34), UI-Reiter, Toolbar-Knopf, Dialoge, 35 i18n-Schlüssel, Tests, Goldens, Doku
 - [ ] Native Sichtprüfung der neuen Dialoge bleibt offen
@@ -1314,4 +1314,16 @@
 - [x] Belege `r193-01..19` und `docs/artifacts/gui-parity/r193-browser-proof.md`; 0 JS-Ausnahmen (nur 404 `/favicon.ico`)
 - [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/App/CLI und Web wasm `-D warnings`, `cargo test -p socdof-core`, `cargo test -p socdof-ui --lib` (664), `cargo test -p socdof-ui --test visual` (2/2), `trunk build --release`, `node freebuff-status/render.mjs`
 - [ ] Offen: native Sichtprüfung der Inventur (Dialog, Fehlerhinweis, Journal) am echten Fenster
-- [ ] Offen (neu gefunden): `AppStoreState::folder_request` („Desktop-Ordner“) wertet der Web-Host ebenfalls nicht aus
+- [x] Erledigt in Runde 194: `AppStoreState::folder_request` („Desktop-Ordner“) legt im Web-Host einen Ordner mit allen Paketmodulen auf die nächste freie Zelle und speichert ihn (`desktop_folders.rs`, Test `desktop_folders.rs`, Browser-Belege `r194-01..08`)
+
+## Runde 194 — Desktop-Ordner im Web-Host und Serientermine (2026-12-30/31)
+
+- [x] Bug behoben: `crates/web/src/lib.rs` wertet `AppStoreState::folder_request` aus; neues browserfreies Modul `crates/web/src/desktop_folders.rs` (`bundle`, `create_bundle_folder`) sucht das Paket in `socdof_core::app_store::BUNDLES`, bildet die Modul-Slugs auf `AppId` ab und legt den Ordner mit `FolderSet::free_cell` an; Name aus `bundle.folder_key`, Speicherung über `save_desktop_state(..., folders = true, ...)` in `DesktopLayout::folders`/`hidden_folders`
+- [x] Nativer Web-Test `crates/web/tests/desktop_folders.rs`: Ordner auf freier Zelle mit allen Paketmodulen, zweiter Ordner weicht aus, unbekanntes Paket ändert nichts, Layout speichern und neu laden, alle vier Pakete mit eigenem Namen und Modulen; `cargo test -p socdof-web` 4 grün
+- [x] Browser-Belege hell und dunkel (`r194-01..08`): Desktop → App Store → „App-Pakete (4)“ → „Desktop-Ordner“ bei „Schule & Bildung“ → Escape → Ordnerkachel auf dem Desktop → Neuladen (Kachel bleibt) → Klick öffnet den Ordner mit 5 Modulen (Tabellen, Kalender, Handbuch, Texteditor, Kontakte); 0 JS-Ausnahmen
+- [x] Funktionsrunde: **Serientermine** im Kalender: `crates/core/src/domain/recurring_appointment.rs`, `crates/core/src/store/recurring_appointments.rs` (Schema v37, Tabelle `recurring_appointments`), UI in `crates/ui/src/appointments.rs` (`AppointmentsDetail::Recurring`, Knopf „Serientermine“ in der Kalender-Leiste, Ansicht mit „Zurück“/„Fällige erzeugen“/„Neue Serie“, Karten mit Rhythmus, Aktiv/Pausiert, nächstem Datum und letztem Lauf, „Jetzt erzeugen“, Pausieren/Fortsetzen, Löschen mit Rückfrage, Dialog „Neue Serie“ mit Vorlagenauswahl, Bezeichnung, nächstem Datum und Rhythmus); 21 neue Schlüssel `recurring_appointments_*` und `recurring_interval_weekly` in de/en/fr/es, Katalog 4167; Kalender-Goldens um den Knopf „Serientermine“ erneuert
+- [x] Core-Tests (Serientermine: Anlegen, Fällige, Jetzt, Pausieren, Löschen, Kollision, 24er-Grenze) und UI-Tests `creates_runs_pauses_and_deletes_recurring_appointments`, `renders_recurring_schedules_editor_and_delete_dialog` (UI-Lib 666)
+- [x] Serientermine im Web-Build hell und dunkel belegt (`r194-09..18`, `r194-19..26`): Vorlage-Termin „Wöchentliches Team-Meeting“ anlegen, leere Serienliste, Dialog „Neue Serie“, ungültiges Datum `32.11.2026` meldet Fehler im Dialog, Serie wöchentlich ab 30.12.2026, „Fällige erzeugen“ legt Termin an und schreibt fort (nächste Ausführung 06.01.2027, letzter Lauf 31.12.2026), Pausieren/Fortsetzen, Löschen mit Rückfrage, danach wieder leere Liste und im Kalender weiter 2 Termine (Vorlage und erzeugter Termin bleiben erhalten); 0 JS-Ausnahmen
+- [x] Belege `r194-01..26` und `docs/artifacts/gui-parity/r194-browser-proof.md`
+- [x] Lokal grün: `cargo fmt --all -- --check`, Clippy Core/UI/App/CLI sowie UI `--features dialogs` und Web (Host und wasm) `-D warnings`, `cargo test -p socdof-core`, `cargo test -p socdof-ui --lib` (666), `cargo test -p socdof-ui --test visual` (2/2), `cargo test -p socdof-web` (4), `trunk build --release`, `node freebuff-status/render.mjs`
+- [ ] Offen: native Sichtprüfung der Serientermine (Liste, Dialog, Löschdialog) und der übrigen offenen Punkte am echten Fenster; der App-Store-„Desktop-Ordner“ ist im Browser belegt, am echten Fenster noch nicht geprüft

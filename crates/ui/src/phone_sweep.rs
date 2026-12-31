@@ -441,6 +441,7 @@ fn appointments_detail(state: &mut AppointmentsState, detail: AppointmentsDetail
             }
         }
         AppointmentsDetail::Form => state.start_new(),
+        AppointmentsDetail::Recurring => state.screen = AppointmentsDetail::Recurring,
     }
 }
 
@@ -981,6 +982,7 @@ fn sweep_appointments(
     for detail in [
         AppointmentsDetail::Detail,
         AppointmentsDetail::Form,
+        AppointmentsDetail::Recurring,
         AppointmentsDetail::Calendar,
     ] {
         appointments_detail(&mut state, detail);

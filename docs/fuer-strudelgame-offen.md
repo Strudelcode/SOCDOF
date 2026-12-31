@@ -1,6 +1,6 @@
 # Für Strudelgame offen — was nur du tun kannst
 
-Stand: 29. Dezember 2026, Runde 193. Alles, was ohne dich machbar war, ist im Repository auf
+Stand: 31. Dezember 2026, Runde 194. Alles, was ohne dich machbar war, ist im Repository auf
 `main` erledigt und lokal geprüft. Dieses Dokument listet die Handgriffe, die deinen Account, deinen
 Rechner oder dein GitHub brauchen. Jeder Schritt ist für Einsteiger beschrieben.
 
@@ -273,4 +273,6 @@ Zum Schluss prüfe Runde 192 am echten Fenster: Öffne **Rechnungen → Angebote
 
 Zum Schluss prüfe Runde 193 am echten Fenster: Öffne **Lager** und klicke **Inventur**. Prüfe den Dialog **Inventur zählen** mit einer Zeile je Artikel (Name, SKU, Buchbestand, Eingabefeld „Gezählt“, Live-Differenz). Gib Werte gleich dem Buchbestand ein und klicke **Inventur buchen** — es erscheint „Keine Abweichungen gefunden – nichts gebucht.“ Gib `x` ein — es erscheint „Bitte eine ganze Zahl ab 0 eingeben.“ Gib einen kleineren und einen größeren Wert ein und klicke **Inventur buchen** — es erscheint „Inventur gebucht.“, und im Journal stehen die neuen Buchungen mit dem Beleg **Inventur <Datum>** (Inventurverlust und Zugang vom Lieferanten). Öffne außerdem **App Store**, suche **Benutzer** und klicke **Öffnen**: Im Web-Build öffnet der Knopf jetzt die Benutzerverwaltung; im echten Fenster prüfe denselben Klick. Im Browser sind diese Wege mit `r193-01..19` hell und dunkel belegt (siehe `r193-browser-proof.md`).
 
-Hinweis Runde 193: Der Knopf **Desktop-Ordner** im App Store (`AppStoreState::folder_request`) wirkt im Web-Build noch nicht. Das ist bekannt und steht in `TODO.md`.
+Hinweis Runde 194: Der Knopf **Desktop-Ordner** im App Store (`AppStoreState::folder_request`) wirkt jetzt auch im Web-Build (Runde 194, vorher offen). Prüfe am echten Fenster: Öffne **App Store** → Reiter **App-Pakete**, klicke bei einem Paket **Desktop-Ordner**, schließe den App Store (Escape) und prüfe, dass die Ordnerkachel auf der nächsten freien Zelle liegt, nach einem Neustart noch da ist und sich mit einem Klick öffnet (Module des Pakets). Im Browser ist das mit `r194-01..08` hell und dunkel belegt (siehe `r194-browser-proof.md`).
+
+Zum Schluss prüfe Runde 194 am echten Fenster: Öffne **Kalender** und klicke **Serientermine**. Lege zuerst einen Termin an („Neuer Termin“, z. B. „Wöchentliches Team-Meeting“), öffne dann **Serientermine**, klicke **Neue Serie** und prüfe Vorlagenauswahl, Bezeichnung, nächstes Datum und Rhythmus (wöchentlich, monatlich, vierteljährlich, jährlich); ein ungültiges Datum wie `32.11.2026` muss einen Fehler im Dialog melden. Speichere die Serie, prüfe die Karte (Rhythmus, Aktiv, nächstes Datum), klicke **Fällige erzeugen** (Termin wird angelegt, nächstes Datum und letzter Lauf werden fortgeschrieben), **Pausieren**/**Fortsetzen** und **Löschen** mit Rückfrage — die Liste ist danach leer, die erzeugten Termine bleiben im Kalender erhalten. Im Browser sind diese Wege mit `r194-09..18` hell und `r194-19..26` dunkel belegt (siehe `r194-browser-proof.md`).
